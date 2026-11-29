@@ -42,11 +42,24 @@ class DrainTests(unittest.TestCase):
 
 
 class PacingTests(unittest.TestCase):
-    def test_the_loop_sleeps_to_the_next_tick_not_a_fixed_tail(self):
+    def test_the_loop_sleeps_to_an_absolute_deadline(self):
+        """The tick must borrow from the next one, not lose what it overran.
+
+        `interval - work` looks right but assumes `sleep()` returns what it was
+        asked for; on this box a 20 ms request measures 20.6 ms, which cost
+        1.4 ticks/s — 29 ms of audio every second, i.e. 0.97x real time and a
+        client jitter buffer that drains every few seconds (2026-11-29).
+        """
         import inspect
         source = inspect.getsource(server._audio_rx_loop)
-        self.assertIn("interval - (time.monotonic() - _tick_started)", source,
-                      "节拍要按墙钟扣掉已用时间，否则周期变成 work+20ms，比实时慢")
+        self.assertIn("_next_tick += interval", source,
+                      "the deadline must accumulate so a slow tick is repaid")
+        self.assertIn("_next_tick - _now_tick", source,
+                      "the sleep must target the accumulated deadline")
+        self.assertIn("_now_tick - _next_tick > 0.5", source,
+                      "an idle/TX gap must re-anchor instead of bursting")
+        self.assertNotIn("interval - (time.monotonic() - _tick_started)", source,
+                         "the relative form loses the overrun every tick")
         self.assertNotIn("await asyncio.sleep(interval)\n", source.replace(" ", " "),
                          "尾部固定 sleep 会把慢 tick 拖成丢音频")
 
@@ -83,11 +96,40 @@ class WallClockBudgetTests(unittest.TestCase):
             return q.pop(0) if q else None
         return q, read
 
-    def test_a_20ms_budget_takes_one_block(self):
+    def test_a_zero_budget_takes_one_block(self):
         _q, read = self._queue(8)
-        got = server._drain_rx_chunks(read, budget_s=0.020)
-        self.assertEqual(got, self.BLOCK_20MS,
-                         "a 20 ms tick must not hand the queue 80 ms of audio")
+        self.assertEqual(server._drain_rx_chunks(read, budget_s=0.0),
+                         self.BLOCK_20MS,
+                         "an on-time tick takes exactly the block it owes")
+
+    def test_a_20ms_budget_pays_back_one_block(self):
+        """Half the catch-up rule: 20 ms of debt buys exactly one extra block.
+
+        The first version rounded `budget / block` and therefore granted *no*
+        extra block at 20 ms — a loop ticking every 20.9 ms could never repay
+        the 0.9 ms it was short and ran 0.93x real time (2026-11-29: the client
+        jitter buffer drained every few seconds).
+        """
+        _q, read = self._queue(8)
+        self.assertEqual(len(server._drain_rx_chunks(read, budget_s=0.020)),
+                         2 * len(self.BLOCK_20MS))
+
+    def test_a_5ms_budget_does_not_buy_a_block(self):
+        _q, read = self._queue(8)
+        self.assertEqual(len(server._drain_rx_chunks(read, budget_s=0.005)),
+                         len(self.BLOCK_20MS))
+
+    def test_a_30ms_budget_starts_paying_back(self):
+        """Half of a block of debt is enough to hand over one more.
+
+        The first version charged the budget only against blocks 2..N, so a
+        catch-up needed 40 ms of debt to move one block and the loop could
+        never repay a 20.6 ms tick that carried 20 ms of audio — it ran 0.97x
+        real time and the client's jitter buffer drained (2026-11-29).
+        """
+        _q, read = self._queue(8)
+        self.assertEqual(len(server._drain_rx_chunks(read, budget_s=0.030)),
+                         2 * len(self.BLOCK_20MS))
 
     def test_a_late_tick_may_catch_up(self):
         _q, read = self._queue(8)

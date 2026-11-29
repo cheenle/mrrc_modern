@@ -707,7 +707,15 @@ class AudioHandler:
                 count = stream.get_read_available()
                 if count >= self._rx_chunk:
                     # Read one chunk's worth, or at most 4 chunks to prevent lag
-                    to_read = min(count, self._rx_chunk * 4)
+                    # One block per call.  Handing over up to four blocks
+                    # (80 ms) made the *frame* granularity whatever the device
+                    # buffer happened to hold, even after the loop's pacing was
+                    # fixed: measured 2026-11-29, a 90 s PCM48 session arrived
+                    # as 898 frames of 100 ms instead of 4500 of 20 ms.  The
+                    # catch-up a late tick needs is expressed in blocks by
+                    # server._drain_rx_chunks(budget_s=...), which calls this
+                    # repeatedly — so the caller decides, not the device.
+                    to_read = min(count, self._rx_chunk)
                     data = stream.read(to_read, exception_on_overflow=False)
                     if data and len(data) >= 2:
                         # Device already at the 48 kHz Opus wire rate (IC-7300):

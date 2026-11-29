@@ -907,7 +907,17 @@ class TerminalAudioFanoutTests(_TerminalTestBase):
         for frame in frames:
             self.assertEqual(frame[0], server.TERMINAL_CHAN_RX_AUDIO)
             self.assertEqual(frame[1], server.AUDIO_TAG_PCM)
-            self.assertEqual(frame[2:], self.BLOCK * server.RX_DRAIN_MAX_CHUNKS)
+            # PCM48 is variable length by design: the loop carries as many
+            # whole blocks as its wall-clock budget allows, one at minimum and
+            # RX_DRAIN_MAX_CHUNKS at most.  This used to assert exactly four,
+            # because `_drain_rx_chunks` emptied the device buffer every tick —
+            # which is what ran the stream 1.05-1.11x real time (2026-11-29).
+            payload = len(frame) - 2
+            self.assertGreaterEqual(payload, len(self.BLOCK))
+            self.assertLessEqual(payload,
+                                 len(self.BLOCK) * server.RX_DRAIN_MAX_CHUNKS)
+            self.assertEqual(payload % len(self.BLOCK), 0,
+                             "a PCM48 frame must be a whole number of blocks")
         self.assertEqual(self.audio.encode_calls, 0)   # Opus 一次都没跑
 
     async def test_pcm16_terminal_gets_640_byte_frames(self):

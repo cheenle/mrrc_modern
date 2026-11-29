@@ -2736,16 +2736,28 @@ def _drain_rx_chunks(read, limit: int = RX_DRAIN_MAX_CHUNKS,
     first = read()
     if not first:
         return None
+    if budget_s is not None:
+        # Convert the budget into whole blocks *including* the one already
+        # read.  The old form charged the budget only against blocks 2..N, so a
+        # 20 ms budget took one block but a catch-up needed 40 ms — half the
+        # loop's shortfall went unpaid and the stream ran 0.97x real time
+        # (measured 2026-11-29 after the first version of this fix: 202.4 s of
+        # audio in 208 s, i.e. the client's jitter buffer drained and hitched
+        # every few seconds).
+        block_s = len(first) / 2 / RX_RATE
+        # One block is always allowed (the read that already happened), and the
+        # budget buys *additional* blocks.  `round(budget / block)` was wrong:
+        # 20 ms of debt rounded to one block, i.e. no catch-up at all, so a loop
+        # ticking every 20.9 ms could never repay the 0.9 ms it was short and
+        # ran 0.93x real time (measured 2026-11-29).
+        allowed = (1 + int(budget_s / block_s)) if block_s > 0 else limit
+        limit = min(limit, max(1, allowed))
     chunks = [first]
-    emitted = len(first)
     while len(chunks) < limit:
-        if budget_s is not None and emitted >= budget_s * 2 * RX_RATE:
-            break
         nxt = read()
         if not nxt:
             break
         chunks.append(nxt)
-        emitted += len(nxt)
     return first if len(chunks) == 1 else b"".join(chunks)
 
 
@@ -2794,6 +2806,7 @@ async def _audio_rx_loop():
     # (2026-11-29, box 192.168.1.217: 1435 then 1895 frames, heard as stutter).
     _emit_debt_s = 0.0
     _last_emit_mono = time.monotonic()
+    _next_tick = time.monotonic()
     _tick_started = time.monotonic()
     while True:
         try:
@@ -3111,7 +3124,16 @@ async def _audio_rx_loop():
             _shape_read_s = 0.0
             _shape_read_max_s = 0.0
             _shape_work_max_s = 0.0
-        await asyncio.sleep(max(0.0, interval - (time.monotonic() - _tick_started)))
+        # Absolute deadline, not "interval - work": the latter assumes sleep()
+        # returns exactly what it was asked for, and it does not (measured
+        # 20.6 ms for a 20 ms request on this box), which cost 1.4 ticks/s —
+        # 29 ms of audio every second.  Accumulating the deadline makes a slow
+        # tick borrow from the next one instead of losing it outright.
+        _next_tick += interval
+        _now_tick = time.monotonic()
+        if _now_tick - _next_tick > 0.5:
+            _next_tick = _now_tick          # idle/TX gap: re-anchor, don't burst
+        await asyncio.sleep(max(0.0, _next_tick - _now_tick))
 
 
 #: TX audio writes get their **own** worker thread, never the default executor.

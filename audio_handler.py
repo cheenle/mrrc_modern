@@ -321,7 +321,11 @@ class AudioHandler:
             except Exception:
                 pass
             self._pa = None
-        self._init_pyaudio()
+            # Building the replacement context stays inside the lock as well:
+            # the open path now holds it, so nobody can observe a half-built
+            # handler (``_pa is None`` with a fresh stream index) and drive
+            # PortAudio through it.
+            self._init_pyaudio()
 
     # ── RX: Capture from sound card → Opus frames ──────────────────
 
@@ -544,7 +548,25 @@ class AudioHandler:
                    self._rx_dev_rate * int(RX_HOST_BUFFER_MS) // 1000)
 
     def start_rx(self) -> bool:
-        """Start capturing RX audio from the sound card."""
+        """Start capturing RX audio from the sound card.
+
+        Runs end to end under the lifecycle lock: every branch below reads
+        ``self._pa`` and the last one calls ``Pa_OpenStream``.  ``_reinit_pyaudio()``
+        runs on a worker thread and terminates that context — opening a stream on
+        a terminated context is a native access violation, not a Python exception
+        (field 2026-11-29, box 192.168.1.217: the radio's USB hub dropped, the RX
+        stall watchdog's ``restart_rx()`` and the open-failure path met, and
+        systemd recorded ``status=11/SEGV`` with no traceback).
+
+        ``read_rx_chunk()`` takes the same lock non-blockingly, so a read tick
+        during a rebuild returns None instead of touching a stream being closed
+        underneath it.
+        """
+        with self._stream_lock():
+            return self._start_rx_locked()
+
+    def _start_rx_locked(self) -> bool:
+        """Body of :meth:`start_rx`; the caller holds ``_stream_lock()``."""
         if self._rx_running:
             return True
         if self._pa is None:

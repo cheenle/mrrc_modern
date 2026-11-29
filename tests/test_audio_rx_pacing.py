@@ -53,8 +53,76 @@ class PacingTests(unittest.TestCase):
     def test_the_loop_reads_through_the_draining_helper(self):
         import inspect
         source = inspect.getsource(server._audio_rx_loop)
-        self.assertIn("_drain_rx_chunks(audio.read_rx_chunk)", source)
+        self.assertIn("_drain_rx_chunks(audio.read_rx_chunk", source)
         self.assertNotIn("pcm = audio.read_rx_chunk()", source)
+
+
+class WallClockBudgetTests(unittest.TestCase):
+    """The drain must be capped by elapsed time, not by what the buffer holds.
+
+    Field 2026-11-29 09:42 (box 192.168.1.217, terminal on PCM48):
+
+        Terminal media losses: 570s, audio 50.0 frames/s,
+        598.5s of audio = 1.05x realtime, dropped 1435 (28.7s)
+        Terminal media losses: 350s, audio 50.0 frames/s,
+        387.9s of audio = 1.11x realtime, dropped 1895 (37.9s)
+
+    `_drain_rx_chunks` read until the device buffer was empty, and
+    `read_rx_chunk()` hands over up to four blocks per call while the box's host
+    buffer is 100 ms deep.  A tick that ran 20.6 ms therefore emitted 21 ms on
+    average (the shape line said so: "48.6 ticks/s, 21 ms of audio per tick"),
+    which the per-socket queue could only absorb by dropping its oldest frames.
+    """
+
+    BLOCK_20MS = b"\x00\x00" * 960        # 20 ms of int16 at 48 kHz
+
+    def _queue(self, n):
+        q = [self.BLOCK_20MS] * n
+
+        def read():
+            return q.pop(0) if q else None
+        return q, read
+
+    def test_a_20ms_budget_takes_one_block(self):
+        _q, read = self._queue(8)
+        got = server._drain_rx_chunks(read, budget_s=0.020)
+        self.assertEqual(got, self.BLOCK_20MS,
+                         "a 20 ms tick must not hand the queue 80 ms of audio")
+
+    def test_a_late_tick_may_catch_up(self):
+        _q, read = self._queue(8)
+        got = server._drain_rx_chunks(read, budget_s=0.080)
+        self.assertEqual(len(got), 4 * len(self.BLOCK_20MS),
+                         "a tick that is 80 ms late may take 80 ms — starving "
+                         "the device buffer is the 2026-11-16 defect")
+
+    def test_the_cap_still_applies_to_a_huge_budget(self):
+        _q, read = self._queue(8)
+        got = server._drain_rx_chunks(read, budget_s=5.0)
+        self.assertEqual(len(got),
+                         server.RX_DRAIN_MAX_CHUNKS * len(self.BLOCK_20MS),
+                         "the burst cap is independent of the budget")
+
+    def test_no_budget_keeps_the_original_behaviour(self):
+        _q, read = self._queue(8)
+        got = server._drain_rx_chunks(read)
+        self.assertEqual(len(got),
+                         server.RX_DRAIN_MAX_CHUNKS * len(self.BLOCK_20MS))
+
+    def test_an_empty_device_is_still_none(self):
+        self.assertIsNone(server._drain_rx_chunks(lambda: None, budget_s=0.020))
+
+    def test_the_loop_charges_the_read_against_the_clock(self):
+        """Structural: the budget must come from elapsed time, not a constant."""
+        import inspect
+        source = inspect.getsource(server._audio_rx_loop)
+        self.assertIn("budget_s=max(0.0, -_emit_debt_s)", source,
+                      "the RX loop must cap each tick by its wall-clock debt")
+        self.assertIn("_emit_debt_s += len(pcm) / 2 / RX_RATE", source,
+                      "sent audio has to be charged back to the debt")
+        self.assertIn("if _gap_s > 0.25:", source,
+                      "a long gap (idle or transmitting) must re-anchor instead "
+                      "of bursting to catch up")
 
 
 class LoopShapeTests(unittest.TestCase):
@@ -93,7 +161,7 @@ class LoopShapeTests(unittest.TestCase):
         self.assertIn('logger.info("%s", _rx_loop_shape(', src,
                       "形状行没接线，下次又只能靠客户端量")
         self.assertGreater(src.index('logger.info("%s", _rx_loop_shape('),
-                           src.index("_drain_rx_chunks(audio.read_rx_chunk)"),
+                           src.index("_drain_rx_chunks(audio.read_rx_chunk"),
                            "读的计时必须包住真实的那次读（"
                            "报告点得在它后面）")
 

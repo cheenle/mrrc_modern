@@ -2715,23 +2715,37 @@ def _rx_loop_shape(ticks: int, elapsed_s: float, audio_s: float,
             f"tick work {work_max_ms:.0f} ms max")
 
 
-def _drain_rx_chunks(read, limit: int = RX_DRAIN_MAX_CHUNKS):
+def _drain_rx_chunks(read, limit: int = RX_DRAIN_MAX_CHUNKS,
+                     budget_s: Optional[float] = None):
     """Read up to ``limit`` queued blocks; return them as one block or None.
 
     ``read`` is ``audio.read_rx_chunk`` passed as a callable, so this stays
     testable without a sound card or an event loop.  Concatenating is safe
     because every consumer downstream (Opus, the recorder, the FT8 tap, the
     local speaker) takes a byte stream and re-blocks it itself.
+
+    ``budget_s`` is the wall-clock budget for this tick — how many seconds of
+    audio the tick is allowed to emit.  Without it the helper empties the device
+    buffer, which is only correct when the loop's period is exactly the audio it
+    carries: on the box the host buffer is 100 ms deep and ``read_rx_chunk()``
+    hands over up to four blocks per call, so a tick that ran 20.6 ms could emit
+    21 ms (measured 2026-11-29: 1.05x, then 1.11x real time, 1435 → 1895 frames
+    dropped, heard as constant stutter).  At least one block is always returned
+    when the device has data, so a late tick catches up instead of starving.
     """
     first = read()
     if not first:
         return None
     chunks = [first]
+    emitted = len(first)
     while len(chunks) < limit:
+        if budget_s is not None and emitted >= budget_s * 2 * RX_RATE:
+            break
         nxt = read()
         if not nxt:
             break
         chunks.append(nxt)
+        emitted += len(nxt)
     return first if len(chunks) == 1 else b"".join(chunks)
 
 
@@ -2772,6 +2786,14 @@ async def _audio_rx_loop():
     _shape_read_s = 0.0
     _shape_read_max_s = 0.0
     _shape_work_max_s = 0.0
+    # Wall-clock emitter debt (see `_drain_rx_chunks(budget_s=...)`): positive
+    # means the loop has sent more audio than the clock has elapsed, negative
+    # means it owes.  Without this the tick emitted whatever the 100 ms host
+    # buffer happened to hold — 21 ms against a 20.6 ms tick, i.e. 1.05-1.11x
+    # real time, and the per-socket queue could only answer by dropping frames
+    # (2026-11-29, box 192.168.1.217: 1435 then 1895 frames, heard as stutter).
+    _emit_debt_s = 0.0
+    _last_emit_mono = time.monotonic()
     _tick_started = time.monotonic()
     while True:
         try:
@@ -2830,7 +2852,23 @@ async def _audio_rx_loop():
                 # may be asked for four chunks (80 ms), so on Linux the loop's
                 # period ends up being whatever the read asked for.
                 _read_started = time.monotonic()
-                pcm = _drain_rx_chunks(audio.read_rx_chunk)
+                # Charge this tick against the wall clock before reading: a
+                # tick may emit at most what has elapsed since the previous one,
+                # so a device buffer that always has four blocks ready cannot
+                # turn 50 frames/s into 55.  A gap longer than a few ticks means
+                # the loop was idle or transmitting (nobody was listening), which
+                # is not a debt — re-anchor instead of bursting to catch up.
+                _read_at = time.monotonic()
+                _gap_s = _read_at - _last_emit_mono
+                _last_emit_mono = _read_at
+                if _gap_s > 0.25:
+                    _emit_debt_s = 0.0
+                else:
+                    _emit_debt_s -= _gap_s
+                pcm = _drain_rx_chunks(audio.read_rx_chunk,
+                                       budget_s=max(0.0, -_emit_debt_s))
+                if pcm:
+                    _emit_debt_s += len(pcm) / 2 / RX_RATE
                 _read_cost = time.monotonic() - _read_started
                 _shape_ticks += 1
                 _shape_read_s += _read_cost

@@ -128,6 +128,49 @@
       <p class="muted">相关代码：<code>macos/launcher.py:load_env（相对 FTDI 目录经 runtime_path 解析）</code></p>
     </article>
   <h2>按编号的答复</h2>
+    <article class="card" id="20261130-115602-afe8">
+      <header>
+        <span class="id">20261130-115602-afe8</span>
+        <span class="badge ok">已答复</span>
+        <span class="muted">环境 · 2026-11-30 12:11</span>
+      </header>
+      <h3>SQL和 RF Gain拟深度分析下，今早开始没生音了突然</h3>
+      <p class="verdict">电台的 USB 声卡在盒子上已完全不可见（RX/TX 设备列表皆为空），RX 音频链路没有输入，所以「没声音」与 SQL / RF Gain 无关</p>
+      <h4>诊断</h4>
+      <ul>
+        <li>诊断包生成时的快照里一个音频设备都没有：`env.json` 的 `audio.devices.rx: []`、`audio.devices.tx: []`，且 `configured_rx` / `configured_tx` 都是空（自动检测，不是指错了名字）。没有采集设备 ⇒ RX 不可能有声。</li>
+        <li>同一时段日志里连续两次音频失败成对出现：`RX open failed ([Errno -9993] Illegal combination of I/O devices) — re-initializing PortAudio`（2026-11-30 11:43:36）之后紧接 `No audio input device found`（11:44:14）——PortAudio 重初始化后设备表依然为空，说明设备是从 USB 层消失的，不是被占用。</li>
+        <li>音频确实没在下发：11:47:52 就有 `Audio RX client connected`，但 11:49:18 与 11:54:18 两次 `Session metrics` 都是 `audio_rx 0.0 kbps`（11-29 23:49 那次同一行是 238.3 kbps，可作对照）。</li>
+        <li>SQL / RF Gain 可以排除：日志显示 11:48:19 `SQ0100`、11:52:17 `SQ0000`（全开）、11:52:00 `RG0000`、11:52:33 `RG0255`（增益恢复），之后仍无音频；`SQ0000`+`RG0255` 是「静噪全开、增益全开」的状态，此时还没有声音只可能是音频设备不在。</li>
+        <li>CAT 与频谱是好的，所以不是整根 USB 线掉了：`serial_connected=True`、`CAT set: PS1` 成功、`Power-on verified (PS1 attempt 1)`，并且 `scope_pipe: spi_ready:attempt_4` → `first frame received — spectrum active`。同一根 USB 上的 FT4222（频谱）与 CP2105（CAT）都在，唯独 USB Audio 类接口没有枚举出来。</li>
+        <li>11-29 23:45–23:51 已有一轮同方向的前兆：`RX capture stalled: no PCM for 3 s … reopening the capture stream` 反复出现（这是 `server.py:_audio_rx_loop` 的停滞守卫），说明采集接口在这两天里反复掉过，今早彻底消失。</li>
+        <li>历史比对（`CHANGELOG.md` + `SDD/14-version-history.md` + `server.py` 注释）：最接近的三条都不是本签名 —— SDD V3.24（Windows + G7250 的 `Configured audio device … not found` + `-9999`）、SDD V2.79（采集接口静默停摆，但 PyAudio 仍报流是开的）、CHANGELOG 2684（启动时一次假 `RX capture stalled`）。本条是「设备完全不在设备表里、而同一根线上的 CAT/FT4222 正常」，按环境/硬件枚举问题定性，当前 1.29.3 不含需要改代码的缺陷。</li>
+      </ul>
+      <h4>你要做的</h4>
+      <ul>
+        <li>先在盒子上确认系统层面能不能看到电台声卡：`arecord -l` 与 `aplay -l`（或设置页「音频设备」下拉）。若里面没有 `USB Audio Device`，就不是 MRRC 的问题，不要去调 SQL / RF Gain。</li>
+        <li>把电台电源彻底断掉（关机后拔电 10 秒）再上电，然后重启 MRRC 服务（☰ 菜单里的重启服务，或 `sudo systemctl restart mrrc`）。不要只用「重开电台…」这种软件 `PS1` 唤醒 —— USB 音频接口需要一次真正的 USB 重新枚举才能回到设备表。</li>
+        <li>换一根 USB 数据线、并换到盒子上的另一个 USB 口直连（不要经过只供电的 hub）；插好后看 `dmesg | grep -i -e audio -e usb` 是否有 `snd-usb-audio` 报错或未绑定。</li>
+        <li>恢复的判据有两条：日志出现 `RX audio started: … USB Audio Device`，且 `Session metrics` 里的 `audio_rx` 不再是 `0.0 kbps`。</li>
+        <li>若断电重启 + 换线换口后仍是 `No audio input device found`，把电台直接用 USB 接到电脑上确认有没有出现 USB 声卡；仍然没有就是电台侧 USB 音频故障（按 Yaesu 手册检查 USB 音频相关菜单 / 送修），期间发射也不会有调制音，建议先不要发射。</li>
+        <li>排查期间如果想确认是音频设备而不是静噪：把 SQL 归零、RF Gain 拉满（你已试过 SQ0000 / RG0255），此时若仍无声且 `audio_rx` 为 0，就锁定在音频设备这一层。</li>
+      </ul>
+      <details><summary>原始证据</summary>
+      <ul>
+        <li class="ev">env.json → &quot;audio&quot;: {&quot;devices&quot;: {&quot;rx&quot;: [], &quot;tx&quot;: []}, &quot;configured_rx&quot;: &quot;&quot;, &quot;configured_tx&quot;: &quot;&quot;}</li>
+        <li class="ev">2026-11-30 11:43:36,202 [WARNING] mrrc.audio: RX open failed ([Errno -9993] Illegal combination of I/O devices) — re-initializing PortAudio</li>
+        <li class="ev">2026-11-30 11:44:14,440 [WARNING] mrrc.audio: No audio input device found</li>
+        <li class="ev">2026-11-30 11:49:18,159 [INFO] mrrc: Session metrics: … | audio_rx 0.0 kbps | spectrum frames high=3161</li>
+        <li class="ev">2026-11-30 11:54:18,161 [INFO] mrrc: Session metrics: … | audio_rx 0.0 kbps | spectrum frames high=12769</li>
+        <li class="ev">2026-11-30 11:48:19,793 [INFO] mrrc.backend.ft710.cat: CAT set: SQ0100 / 11:52:17,190 CAT set: SQ0000</li>
+        <li class="ev">2026-11-30 11:52:00,976 [INFO] mrrc.backend.ft710.cat: CAT set: RG0000 / 11:52:33,030 CAT set: RG0255</li>
+        <li class="ev">2026-11-30 11:47:37,882 [INFO] … scope_pipe: spi_ready:attempt_4:clk_div_6 / 11:47:37,973 first frame received — spectrum active (span=6, s_meter=255, wf1_max=150)</li>
+        <li class="ev">2026-11-30 11:47:38,813 [INFO] mrrc: Power-on verified (PS1 attempt 1)（配 env.json &quot;serial_connected&quot;: true）</li>
+        <li class="ev">2026-11-29 23:45:30,928 [WARNING] mrrc: RX capture stalled: no PCM for 3 s (audio clients=1, FT8 tap=False, recording=False) — reopening the capture stream</li>
+      </ul>
+      </details>
+      <p class="muted">相关代码：<code>audio_handler.py:start_rx/_find_rx_device（当前 1.29.3 已含 -9993 重初始化与 RX 停滞重开守卫，未定位到新缺陷；根因在设备枚举层）</code></p>
+    </article>
     <article class="card" id="20261126-235638-f157">
       <header>
         <span class="id">20261126-235638-f157</span>
@@ -318,7 +361,7 @@
       <h4>诊断</h4>
       <ul>
         <li>这是『什么时候加』的问题，答案是不用等：CHANGELOG v1.28.62 写明『设置页新增「SCU-LAN10 网络接入」卡片：开关 + 地址/账号/口令 + 只握手不落盘的「测试连接」』，并写明『不再需要串口与声卡，MRRC_SCU_LAN=1 一个开关同时点亮四台』。该诊断包 env.json 的 version=1.28.95，server.log 有『update: applying 1.28.95』，说明这条能力已在用户手上的版本里。</li>
-        <li>这条卡片不是盒子专属：server.py 里 GET/POST /api/box/scu-lan、/api/box/scu-lan/test、/api/box/scu-lan/rx-source 只做 _verify_auth，没有任何『必须是盒子』的判定；static/settings.html 的卡片加载时直接调 /api/box/scu-lan。所以桌面版打开 https://127.0.0.1:8888/settings 就是同一页。</li>
+        <li>这条卡片不是盒子专属：server.py 里 GET/POST /api/box/scu-lan、/api/box/scu-lan/test、/api/box/scu-lan/rx-source 只做 _verify_auth，没有任何『必须是盒子』的判定；static/settings.html 的卡片加载时直接调 /api/box/scu-lan。所以桌面版打开 http://127.0.0.1:8888/settings 就是同一页。</li>
         <li>但官方文档把桌面版记成 env 入口：docs/scu_lan.md §4.2 标题是『env 文件（无设置页的环境，例如桌面版）』，CHANGELOG v1.28.63（FP50）也写着『主界面仍不显示这条链路状态（只在盒子设置页的卡片上），桌面版仍只有 env 入口』——文档与页面代码对桌面版的说法不一致，属于文档滞后，不是功能缺失（这一点不作为用户要等的理由）。</li>
         <li>支持范围只有四台：server.py 的 SCU_LAN_MODELS = (&quot;ft710&quot;, &quot;ftdx10&quot;, &quot;ftdx101d&quot;, &quot;ftdx101mp&quot;)；其它机型卡片会提示『这台盒子选的机型不支持 SCU-LAN10 接入』。</li>
         <li>顺带一个更该先解决的问题（同一份日志里 35573 条 ERROR 的来源）：server-prev.log 有『yaesu.scu_lan: SCU-LAN10 auth failed on [已隐去]:50000 — no auth answer within 5.0s (user &#x27;king7565&#x27;; the unit answers nothing on bad credentials)』，紧接着全是『Serial write error for &#x27;FA&#x27;/&#x27;MD0&#x27;/&#x27;SM0&#x27;: SCU-LAN10 session is down』。docs/scu_lan.md §7 第一条：单位对错口令不回应任何包，静默就是全部证据，出厂是 defaultuser/defaultuser。</li>
@@ -328,7 +371,7 @@
       <h4>你要做的</h4>
       <ul>
         <li>确认版本 ≥ 1.28.62（这台已是 1.28.95，够了）；桌面版直接装同一版本号的新包即可，不需要等新功能。</li>
-        <li>桌面版入口：浏览器打开 https://127.0.0.1:8888/settings（就是盒子的同一个设置页），找「SCU-LAN10 网络接入」卡片：勾上开关 → 填单位地址(IPv4) / 用户名 / 口令（出厂 defaultuser/defaultuser，留空表示不改动已存口令）→ 先点「测试连接」（只握手、不落盘，会回报会话号、CAT 回话、频谱/音频包数）→ 再点「保存」→ 按提示重启服务。</li>
+        <li>桌面版入口：浏览器打开 http://127.0.0.1:8888/settings（就是盒子的同一个设置页），找「SCU-LAN10 网络接入」卡片：勾上开关 → 填单位地址(IPv4) / 用户名 / 口令（出厂 defaultuser/defaultuser，留空表示不改动已存口令）→ 先点「测试连接」（只握手、不落盘，会回报会话号、CAT 回话、频谱/音频包数）→ 再点「保存」→ 按提示重启服务。</li>
         <li>如果页面上没有这张卡（旧版本，或提示机型不支持）：改桌面版用户数据目录里的 mrrc_modern.env，写入四行后重启服务：MRRC_SCU_LAN=1、MRRC_SCU_LAN_HOST=&lt;单位IPv4&gt;、MRRC_SCU_LAN_USER=defaultuser、MRRC_SCU_LAN_PASS=&lt;口令&gt;（如需改基址再加 MRRC_SCU_LAN_PORT=50000）。启动日志出现『CAT/scope/audio over the SCU-LAN10 at x.x.x.x:50000 (no serial port, no sound card)』即为生效；三个键缺任何一个会回落串口并在日志点名缺哪个。</li>
         <li>先修掉手上那台的登录失败：把你填的账号 king7565 换回单位真实账号（出厂 defaultuser/defaultuser，或雅司 FT-Control 里登录成功的那组）；单位端口 50000 起（+0..+3 由程序自己加），必须是 IPv4、同一网段、UDP 不被防火墙拦。</li>
         <li>电台侧菜单三件套（缺一条单位就不通）：CAT RATE=38400、CAT TIMEOUT=10 ms、CAT RTS=ON；并把电台的 scope display 打开，否则有 CAT 没瀑布。</li>
@@ -417,7 +460,7 @@
       </ul>
       <h4>你要做的</h4>
       <ul>
-        <li>先别在「连接设置」里找：用浏览器打开本机 `https://127.0.0.1:8888/settings`（局域网另一台机器用 `http://&lt;这台电脑IP&gt;:8888/settings`），滚到接近底部找「SCU-LAN10 网络接入」卡（顺序约为 音频电平 → CQ 录音 → 电台 → 实验机型的发射 → SCU-LAN10 网络接入 → 安全门禁）。</li>
+        <li>先别在「连接设置」里找：用浏览器打开本机 `http://127.0.0.1:8888/settings`（局域网另一台机器用 `http://&lt;这台电脑IP&gt;:8888/settings`），滚到接近底部找「SCU-LAN10 网络接入」卡（顺序约为 音频电平 → CQ 录音 → 电台 → 实验机型的发射 → SCU-LAN10 网络接入 → 安全门禁）。</li>
         <li>在卡片里勾上「用 SCU-LAN10 代替串口与声卡」，填单位的 IPv4 地址、用户名、口令、端口 50000（只填这一个，程序按 +1..+3 自己加），先点「测试连接」看是否回报会话号 / CAT 回话 / 频谱与音频包数，成功后再「保存」并等它自动重启。</li>
         <li>若卡片显示「这台盒子选的机型不支持 SCU-LAN10 接入」：去「连接设置」把机型选成 Yaesu FTDX101MP（实验性、仅接收）后再回来；若整页打不开或没有该卡，桌面版可退到 env：在 `%LOCALAPPDATA%\MRRC-Modern\mrrc_modern.env` 里加 `MRRC_SCU_LAN=1`、`MRRC_SCU_LAN_HOST`、`MRRC_SCU_LAN_USER`、`MRRC_SCU_LAN_PASS`、`MRRC_SCU_LAN_PORT=50000`，保存后重启程序（每个键在文件里只能出现一次）。</li>
         <li>同一时刻只能有一个客户端连单位：用我们的软件时先退出雅司官方 SCU-LAN10 软件（反之亦然），否则会互相顶掉会话；串口可以留空/留旧值（走 SCU-LAN 时被忽略）。</li>
@@ -2641,7 +2684,7 @@
     </article>
   <p class="muted">工作流看板：<a href="../board/">FDE 看板</a>（bug/需求分类 · 排期 · 后台实施结果）</p>
 
-  <p class="muted">最后更新：2026-11-27 00:11（自动生成，勿手改）</p>
+  <p class="muted">最后更新：2026-11-30 12:11（自动生成，勿手改）</p>
 
 <script>
   var cards = Array.prototype.slice.call(document.querySelectorAll('.card'));

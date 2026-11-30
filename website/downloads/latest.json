@@ -19,8 +19,8 @@
   "boxLine": {
     "version": "1.29.4",
     "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.4.tar.gz",
-    "sha256": "0f6aafa6780a8eda59540ea703f72763fa196c7670a90f6c75c8dd0833ca9cab",
-    "size": 8748799,
+    "sha256": "4c245bb133295961b5d8646a3bf762807e1c76e6eae66210cb5f82df6e2fee27",
+    "size": 8748984,
     "fixpack": "FP91",
     "notes": "RX 音频按墙钟走：累积 deadline 取代相对休眠（47.9→50.0 ticks/s）、预算改为额外块数（0.93x→1.00x）、单次只交一块（帧粒度 100ms→20ms）；补上 11-29 SEGV 的 lifecycle 锁；启动后 gc.freeze()；PTT 释放守卫；终端丢帧按 channel 剥离后计价；每条操作者 CAT 命令写入日志（电台 USB 音频静默的下一次现场能指认元凶）。"
   }

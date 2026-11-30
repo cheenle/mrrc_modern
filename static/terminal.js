@@ -224,11 +224,32 @@ const SCOPE_CEIL = 220;
 
 function jet(v) {
     let r, g, b;
-    if (v < 0.125) { const u = v / 0.125; r = 0; g = 0; b = Math.floor(128 + u * 127); }
-    else if (v < 0.375) { const u = (v - 0.125) / 0.25; r = 0; g = Math.floor(u * 255); b = 255; }
-    else if (v < 0.625) { const u = (v - 0.375) / 0.25; r = Math.floor(u * 255); g = 255; b = Math.floor(255 * (1 - u)); }
-    else if (v < 0.875) { const u = (v - 0.625) / 0.25; r = 255; g = Math.floor(255 * (1 - u)); b = 0; }
-    else { const u = (v - 0.875) / 0.125; r = Math.floor(255 * (1 - u * 0.5)); g = 0; b = 0; }
+    if (v < 0.125) {
+        const u = v / 0.125;
+        r = 0;
+        g = 0;
+        b = Math.floor(128 + u * 127);
+    } else if (v < 0.375) {
+        const u = (v - 0.125) / 0.25;
+        r = 0;
+        g = Math.floor(u * 255);
+        b = 255;
+    } else if (v < 0.625) {
+        const u = (v - 0.375) / 0.25;
+        r = Math.floor(u * 255);
+        g = 255;
+        b = Math.floor(255 * (1 - u));
+    } else if (v < 0.875) {
+        const u = (v - 0.625) / 0.25;
+        r = 255;
+        g = Math.floor(255 * (1 - u));
+        b = 0;
+    } else {
+        const u = (v - 0.875) / 0.125;
+        r = Math.floor(255 * (1 - u * 0.5));
+        g = 0;
+        b = 0;
+    }
     return [r, g, b];
 }
 
@@ -238,7 +259,7 @@ function scopeValue(wf1, x, w) {
     const idx = Math.floor(srcPos);
     const frac = srcPos - idx;
     const v1 = wf1[idx] || 0;
-    const v2 = (idx + 1 < wf1.length) ? wf1[idx + 1] : v1;
+    const v2 = idx + 1 < wf1.length ? wf1[idx + 1] : v1;
     const raw = v1 + (v2 - v1) * frac;
     const mapped = (raw - SCOPE_FLOOR) / Math.max(1, SCOPE_CEIL - SCOPE_FLOOR);
     return Math.max(0, Math.min(1, mapped));
@@ -286,8 +307,8 @@ function drawSpectrum(wf1) {
         const idx = Math.floor(srcPos);
         const frac = srcPos - idx;
         const v1 = fftSmooth[idx] || 0;
-        const v2 = (idx + 1 < fftSmooth.length) ? fftSmooth[idx + 1] : v1;
-        const mapped = ((v1 + (v2 - v1) * frac) - SCOPE_FLOOR) / dynRange;
+        const v2 = idx + 1 < fftSmooth.length ? fftSmooth[idx + 1] : v1;
+        const mapped = (v1 + (v2 - v1) * frac - SCOPE_FLOOR) / dynRange;
         const y = h - Math.max(0, Math.min(1, mapped * 2.0)) * h;
         if (x === 0) fftCtx.moveTo(x + 0.5, y);
         else fftCtx.lineTo(x + 0.5, y);
@@ -296,9 +317,9 @@ function drawSpectrum(wf1) {
     fftCtx.lineWidth = 1.0;
     fftCtx.stroke();
 
-    // ── 瀑布：整屏上移一行，新行画在**底部**（与主界面同方向）──────
+    // ── 瀑布：整屏下移一行，新行画在**顶部**（与主界面同方向：从上到下）──────
     const wfH = el.waterfall.height;
-    wfCtx.drawImage(el.waterfall, 0, 1, w, wfH - 1, 0, 0, w, wfH - 1);
+    wfCtx.drawImage(el.waterfall, 0, 0, w, wfH - 1, 0, 1, w, wfH - 1);
     const row = wfCtx.createImageData(w, 1);
     for (let x = 0; x < w; x++) {
         const [r, g, b] = jet(scopeValue(wf1, x, w));
@@ -307,7 +328,7 @@ function drawSpectrum(wf1) {
         row.data[x * 4 + 2] = b;
         row.data[x * 4 + 3] = 255;
     }
-    wfCtx.putImageData(row, 0, wfH - 1);
+    wfCtx.putImageData(row, 0, 0);
 }
 
 // ── RX audio ───────────────────────────────────────────────────────
@@ -453,8 +474,10 @@ function sendTxPacket(packet) {
     // `OpusEncoder.encode_float()` 返回的是 **ArrayBuffer**（没有 .length）——
     // 当成 typed array 用会得到 0 长度的目标缓冲，set() 抛 RangeError，而
     // catch 里只加一个丢弃计数：症状就是「PTT 键上了，一个字节都没发出去」。
-    const opus = packet instanceof ArrayBuffer ? new Uint8Array(packet)
-        : new Uint8Array(packet.buffer || packet);
+    const opus =
+        packet instanceof ArrayBuffer
+            ? new Uint8Array(packet)
+            : new Uint8Array(packet.buffer || packet);
     if (opus.length === 0) return;
     const body = new Uint8Array(1 + 1 + opus.length);
     body[0] = CHAN_TX_AUDIO;

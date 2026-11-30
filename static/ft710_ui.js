@@ -1054,8 +1054,11 @@ function renderWaterfallRow(wf1) {
         return;
     }
 
-    // Scroll canvas content up by 1px
-    ctx.drawImage(canvas, 0, 1, w, h - 1, 0, 0, w, h - 1);
+    // Scroll canvas content DOWN by 1px: the newest row is drawn at the top (y=0)
+    // and history flows downwards, which is the 从上到下 direction operators here
+    // expect. Same self-draw as before — the browser snapshots the source, so the
+    // overlapping copy does not smear.
+    ctx.drawImage(canvas, 0, 0, w, h - 1, 0, 1, w, h - 1);
 
     // ── Color palette & floor/ceiling ────────────────────────────
     const palette = WF_PALETTES[scopeTheme] || WF_PALETTES.jet;
@@ -1063,7 +1066,7 @@ function renderWaterfallRow(wf1) {
     const ceil = scopeCeil;
     const dynRange = Math.max(1, ceil - floor);
 
-    // Draw new row at the bottom (1px high)
+    // Draw new row at the top (1px high)
     const srcLen = wf1.length;
     for (let x = 0; x < w; x++) {
         // Linear interpolation from source data to canvas width
@@ -1081,7 +1084,7 @@ function renderWaterfallRow(wf1) {
         // Apply color palette
         const [r, g, b] = palette(v);
         ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
-        ctx.fillRect(x, h - 1, 1, 1);
+        ctx.fillRect(x, 0, 1, 1);
     }
 
     // VFO 红线的位置 = 它在这段跨度里的比例。CENTER 模式（FT-710/CI-V）下就是正中；

@@ -499,7 +499,7 @@ class TerminalFanoutTests(_TerminalTestBase):
         ws = _Broken(token="op-token")
         q: asyncio.Queue = asyncio.Queue()
         q.put_nowait((time.monotonic(), b"x"))
-        await server._terminal_pump(ws, q, server._TerminalMailbox())   # 不抛，直接返回
+        await server._terminal_pump(cast(Any, ws), q, server._TerminalMailbox())   # 不抛，直接返回
 
 
 class TerminalSpectrumAndRoleTests(_TerminalTestBase):
@@ -577,12 +577,12 @@ class TerminalPageGateTests(unittest.TestCase):
     def test_listen_session_is_refused(self):
         server._listen_tokens.add("listen-token")
         try:
-            self.assertIsNotNone(server._terminal_forbidden(_PageReq(listen=True)))
+            self.assertIsNotNone(server._terminal_forbidden(cast(Any, _PageReq(listen=True))))
         finally:
             server._listen_tokens.discard("listen-token")
 
     def test_operator_session_is_allowed(self):
-        self.assertIsNone(server._terminal_forbidden(_PageReq()))
+        self.assertIsNone(server._terminal_forbidden(cast(Any, _PageReq())))
 
 
 if __name__ == "__main__":
@@ -636,10 +636,11 @@ class TerminalPageWaterfallRateTests(unittest.TestCase):
         self.assertIn("const WF_ROWS = 80;", self.js)
         self.assertIn('height="80"', self.html)
 
-    def test_scrolls_up_and_paints_the_new_row_at_the_bottom(self):
-        # 与 ft710_ui.js 同方向：新数据在底部
-        self.assertIn("drawImage(el.waterfall, 0, 1, w, wfH - 1, 0, 0, w, wfH - 1)", self.js)
-        self.assertIn("putImageData(row, 0, wfH - 1)", self.js)
+    def test_scrolls_down_and_paints_the_new_row_at_the_top(self):
+        # 与 ft710_ui.js 同方向：新数据在顶部，历史向下流（2026-12-01 起；
+        # 两个页面必须一起改，否则同一份帧在两边看到的运动方向相反）
+        self.assertIn("drawImage(el.waterfall, 0, 0, w, wfH - 1, 0, 1, w, wfH - 1)", self.js)
+        self.assertIn("putImageData(row, 0, 0)", self.js)
 
     def test_uses_the_product_palette_and_window(self):
         # jet + scopeFloor/scopeCeil（5..220）—— 不套窗口就只有一片黑
@@ -657,7 +658,7 @@ class TerminalPageWaterfallRateTests(unittest.TestCase):
         self.assertIn("el.waterfall.height = WF_ROWS", self.js)
 
     def test_the_page_asks_for_a_new_js_build(self):
-        self.assertIn("terminal.js?v=5", self.html)
+        self.assertIn("terminal.js?v=6", self.html)
 
 
 class TerminalSpectrumParityTests(_TerminalTestBase):

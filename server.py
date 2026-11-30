@@ -90,6 +90,7 @@ import env_store
 import net_bt
 import net_wifi
 import passport_flash
+import watch_flash
 import cloud_hub
 import help_session
 import net_tls
@@ -651,6 +652,25 @@ _ptt_foreign_releases = 0   # releases ignored because another client keyed
 def _ptt_release_allowed(ws) -> bool:
     """True when `ws` may drop the carrier (it keyed, or nobody did)."""
     return _ptt_key_ws is None or ws is _ptt_key_ws
+
+
+def _honours_own_release(ws) -> bool:
+    """True for a session with proof it is a transmitting client, not a tab.
+
+    Both marks are set by traffic only a real transmitting client sends: a
+    `txhb` capability declaration, or an uplink mic frame
+    (``_feed_tx_uplink_frame``).  The MRRC terminal also carries control *and*
+    audio on one socket, so TCP delivers whichever arrived first before the
+    release this guard is deciding about — there is no ordering race.
+
+    Why it matters (2026-11-29, field): the terminal keyed and let go inside
+    200 ms (``frames=1``), the release landed in the 400 ms bounce window, was
+    logged as a client watchdog, and the carrier stayed up until the TX-liveness
+    watchdog forced RX 5.0 s later.  The operator sees "PTT will not release".
+    A browser tab that re-sends stale ``ptt:false`` never declares capability and
+    never sends mic frames on its control socket, so it keeps the guard.
+    """
+    return ws in _tx_hb_capable or ws in _tx_hb_last
 
 
 def _promote_tx_owner():
@@ -2724,12 +2744,12 @@ def _drain_rx_chunks(read, limit: int = RX_DRAIN_MAX_CHUNKS,
     because every consumer downstream (Opus, the recorder, the FT8 tap, the
     local speaker) takes a byte stream and re-blocks it itself.
 
-    ``budget_s`` is the wall-clock budget for this tick — how many seconds of
+    ``budget_s`` is the wall-clock budget for this tick - how many seconds of
     audio the tick is allowed to emit.  Without it the helper empties the device
     buffer, which is only correct when the loop's period is exactly the audio it
-    carries: on the box the host buffer is 100 ms deep and ``read_rx_chunk()``
-    hands over up to four blocks per call, so a tick that ran 20.6 ms could emit
-    21 ms (measured 2026-11-29: 1.05x, then 1.11x real time, 1435 → 1895 frames
+    carries: the host buffer is 100 ms deep and ``read_rx_chunk()`` hands over up
+    to four blocks per call, so a tick that ran 20.6 ms could emit 21 ms
+    (measured 2026-11-29: 1.05x, then 1.11x real time, 1435 -> 1895 frames
     dropped, heard as constant stutter).  At least one block is always returned
     when the device has data, so a late tick catches up instead of starving.
     """
@@ -2739,11 +2759,10 @@ def _drain_rx_chunks(read, limit: int = RX_DRAIN_MAX_CHUNKS,
     if budget_s is not None:
         # Convert the budget into whole blocks *including* the one already
         # read.  The old form charged the budget only against blocks 2..N, so a
-        # 20 ms budget took one block but a catch-up needed 40 ms — half the
-        # loop's shortfall went unpaid and the stream ran 0.97x real time
-        # (measured 2026-11-29 after the first version of this fix: 202.4 s of
-        # audio in 208 s, i.e. the client's jitter buffer drained and hitched
-        # every few seconds).
+        # catch-up needed 40 ms of debt to move one block and the loop could
+        # never repay a 20.6 ms tick that carried 20 ms of audio - it ran 0.97x
+        # real time and the client jitter buffer drained every few seconds
+        # (measured 2026-11-29: 202.4 s of audio in 208 s).
         block_s = len(first) / 2 / RX_RATE
         # One block is always allowed (the read that already happened), and the
         # budget buys *additional* blocks.  `round(budget / block)` was wrong:
@@ -2801,9 +2820,9 @@ async def _audio_rx_loop():
     # Wall-clock emitter debt (see `_drain_rx_chunks(budget_s=...)`): positive
     # means the loop has sent more audio than the clock has elapsed, negative
     # means it owes.  Without this the tick emitted whatever the 100 ms host
-    # buffer happened to hold — 21 ms against a 20.6 ms tick, i.e. 1.05-1.11x
+    # buffer happened to hold - 21 ms against a 20.6 ms tick, i.e. 1.05-1.11x
     # real time, and the per-socket queue could only answer by dropping frames
-    # (2026-11-29, box 192.168.1.217: 1435 then 1895 frames, heard as stutter).
+    # (2026-11-29: 1435 then 1895 frames, heard as stutter).
     _emit_debt_s = 0.0
     _last_emit_mono = time.monotonic()
     _next_tick = time.monotonic()
@@ -2870,7 +2889,7 @@ async def _audio_rx_loop():
                 # so a device buffer that always has four blocks ready cannot
                 # turn 50 frames/s into 55.  A gap longer than a few ticks means
                 # the loop was idle or transmitting (nobody was listening), which
-                # is not a debt — re-anchor instead of bursting to catch up.
+                # is not a debt - re-anchor instead of bursting to catch up.
                 _read_at = time.monotonic()
                 _gap_s = _read_at - _last_emit_mono
                 _last_emit_mono = _read_at
@@ -3126,9 +3145,8 @@ async def _audio_rx_loop():
             _shape_work_max_s = 0.0
         # Absolute deadline, not "interval - work": the latter assumes sleep()
         # returns exactly what it was asked for, and it does not (measured
-        # 20.6 ms for a 20 ms request on this box), which cost 1.4 ticks/s —
-        # 29 ms of audio every second.  Accumulating the deadline makes a slow
-        # tick borrow from the next one instead of losing it outright.
+        # 20.6 ms for a 20 ms request), which cost 1.4 ticks/s - 29 ms of audio
+        # every second.  A slow tick borrows from the next one.
         _next_tick += interval
         _now_tick = time.monotonic()
         if _now_tick - _next_tick > 0.5:
@@ -4235,6 +4253,7 @@ async def _execute_set_command(field: str, value, ws: WebSocket):
                 # 0.1 s transmissions (`frames=5`) whenever a browser tab was
                 # open, and the operator saw "PTT terminates by itself".
                 if (ws is _ptt_key_ws and _ptt_keyed_at
+                        and not _honours_own_release(ws)
                         and (time.monotonic() - _ptt_keyed_at) < _PTT_BOUNCE_S):
                     logger.warning(
                         "PTT release %.0f ms after key-up ignored (client watchdog)",
@@ -7275,8 +7294,15 @@ def _terminal_offer(queue: asyncio.Queue, chan: int, payload: bytes,
     except asyncio.QueueEmpty:
         return False
     if mailbox is not None:
-        mailbox.audio_drops += 1
-        mailbox.audio_drop_ms += frame_duration_ms(_queued_frame(evicted))
+        # `evicted` is channel-prefixed ([chan][tag][body]).  Count only slots
+        # that are actually RX audio and strip the 0x00 channel byte before
+        # pricing: frame_duration_ms() otherwise reads the channel byte as the
+        # PCM48 tag and under-counts a 20 ms PCM16 frame as ~6 ms
+        # (2026-11-29: "dropped 9.4 s" was really ~30 s of audio).
+        evicted_wire = _queued_frame(evicted)
+        if evicted_wire[:1] == bytes((TERMINAL_CHAN_RX_AUDIO,)):
+            mailbox.audio_drops += 1
+            mailbox.audio_drop_ms += frame_duration_ms(evicted_wire[1:])
     try:
         queue.put_nowait(item)
         return True
@@ -8811,6 +8837,198 @@ async def passport_page(request: Request):
     page = STATIC_DIR / "passport.html"
     if not page.exists():
         raise HTTPException(status_code=404, detail="passport.html missing")
+    response = FileResponse(page, media_type="text/html")
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+# ── MRRC Watch flashing (ESP32-S3) ─────────────────────────────────────
+WATCH_HOME = Path(os.environ.get("MRRC_WATCH_DIR", str(_runtime_dir() / "watch")))
+WATCH_CATALOG_URL = os.environ.get(
+    "MRRC_WATCH_CATALOG",
+    "https://www.vlsc.net/mrrc_modern/downloads/watch/firmware.json")
+_watch_lock = threading.Lock()
+_watch_job: dict = {"state": "idle", "lines": [], "version": "", "port": "",
+                    "ok": None, "reason": ""}
+
+
+def _watch_catalog() -> list:
+    try:
+        return passport_flash.parse_catalog(
+            (WATCH_HOME / "firmware.json").read_text(encoding="utf-8"))
+    except (OSError, passport_flash.CatalogError):
+        return []
+
+
+def _watch_firmware_path(build) -> Path:
+    return WATCH_HOME / f"mrrc-watch-{build.version}-merged.bin"
+
+
+def _watch_download(build) -> Path:
+    target = _watch_firmware_path(build)
+    if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == build.sha256:
+        return target
+    WATCH_HOME.mkdir(parents=True, exist_ok=True)
+    with net_tls.urlopen(build.url, timeout=60) as response:
+        blob = response.read()
+    if len(blob) != build.size:
+        raise RuntimeError(f"download is {len(blob)} B, catalog says {build.size} B")
+    got = hashlib.sha256(blob).hexdigest()
+    if got != build.sha256:
+        raise RuntimeError("Watch firmware sha256 mismatch")
+    tmp = target.with_suffix(".part")
+    tmp.write_bytes(blob)
+    tmp.replace(target)
+    return target
+
+
+def _watch_flash_worker(port: str, build, values: dict) -> None:
+    try:
+        merged = str(_watch_download(build))
+        workspace = WATCH_HOME / "work"
+        workspace.mkdir(parents=True, exist_ok=True)
+        result = watch_flash.run_flash(
+            port=port, merged=merged, values=values, build=build,
+            runner=_passport_esptool, workspace=str(workspace))
+    except Exception as e:                                     # noqa: BLE001
+        _watch_job.update(state="failed", ok=False,
+                          reason=watch_flash.redact(str(e), values))
+        logger.warning("Watch flash failed: %s", watch_flash.redact(str(e), values))
+        return
+    lines = [watch_flash.redact(line, values) for line in result.lines]
+    _watch_job.update(state="done" if result.ok else "failed", ok=result.ok,
+                      reason=watch_flash.redact(result.reason, values),
+                      lines=lines[-passport_flash.LOG_LINES_MAX:])
+    if result.ok:
+        logger.info("Watch flashed on %s: %s, wifi=%s host=%s",
+                    port, build.version, values.get("ssid"), values.get("host"))
+    else:
+        logger.warning("Watch flash failed on %s: %s", port,
+                       watch_flash.redact(result.reason, values))
+
+
+@app.get("/api/watch/state", include_in_schema=False)
+async def api_watch_state(request: Request):
+    if not _verify_auth(request):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    reason = _passport_forbidden(request)
+    if reason is not None:
+        return JSONResponse({"error": reason[1]}, status_code=reason[0])
+    builds = _watch_catalog()
+    return JSONResponse({
+        "esptool": _passport_esptool_available(),
+        "catalogUrl": WATCH_CATALOG_URL,
+        "ports": _passport_ports(),
+        "suggest": {
+            "ssid": _passport_wifi_ssid(),
+            "host": _passport_server_host(request),
+            "port": WEB_PORT,
+            "mic_gain_db": 18,
+            "volume": 60,
+            "backlight": 80,
+            "passwordFromBox": bool(WEB_PASSWORD),
+        },
+        "firmware": [{
+            "version": b.version, "size": b.size, "notes": b.notes,
+            "chip": b.chip, "flashMode": b.flash_mode, "flashSize": b.flash_size,
+            "downloaded": _watch_firmware_path(b).is_file(),
+        } for b in builds],
+        "job": dict(_watch_job, lines=list(_watch_job.get("lines", []))),
+    })
+
+
+@app.post("/api/watch/firmware", include_in_schema=False)
+async def api_watch_firmware(request: Request):
+    if not _verify_auth(request):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    reason = _passport_forbidden(request)
+    if reason is not None:
+        return JSONResponse({"error": reason[1]}, status_code=reason[0])
+    try:
+        with net_tls.urlopen(WATCH_CATALOG_URL, timeout=20) as response:
+            blob = response.read()
+        builds = passport_flash.parse_catalog(blob)
+    except Exception as e:                                     # noqa: BLE001
+        return JSONResponse({"ok": False, "reason": f"catalog: {e}"}, status_code=502)
+    WATCH_HOME.mkdir(parents=True, exist_ok=True)
+    (WATCH_HOME / "firmware.json").write_bytes(blob)
+    return JSONResponse({"ok": True, "builds": [
+        {"version": b.version, "size": b.size, "notes": b.notes} for b in builds]})
+
+
+@app.post("/api/watch/download", include_in_schema=False)
+async def api_watch_download(request: Request):
+    if not _verify_auth(request):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    reason = _passport_forbidden(request)
+    if reason is not None:
+        return JSONResponse({"error": reason[1]}, status_code=reason[0])
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    build = {b.version: b for b in _watch_catalog()}.get(str(body.get("version") or ""))
+    if build is None:
+        return JSONResponse({"ok": False, "reason": "固件版本不在目录里"}, status_code=400)
+    try:
+        path = await asyncio.to_thread(_watch_download, build)
+    except Exception as e:                                     # noqa: BLE001
+        return JSONResponse({"ok": False, "reason": str(e)}, status_code=502)
+    return JSONResponse({"ok": True, "size": path.stat().st_size})
+
+
+@app.post("/api/watch/flash", include_in_schema=False)
+async def api_watch_flash(request: Request):
+    if not _verify_auth(request):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    reason = _passport_forbidden(request)
+    if reason is not None:
+        return JSONResponse({"error": reason[1]}, status_code=reason[0])
+    if not _passport_esptool_available():
+        return JSONResponse({"ok": False, "reason": "本机没有 esptool"}, status_code=501)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    port = str(body.get("port") or "")
+    version = str(body.get("version") or "")
+    values = {key: str(body.get(key) or "") for key in watch_flash.STRING_KEYS}
+    if not values["srv_pass"]:
+        values["srv_pass"] = str(WEB_PASSWORD or "")
+    try:
+        values["port"] = int(body.get("srv_port") or WEB_PORT)
+        values["mic_gain"] = int(body.get("mic_gain_db") or 18)
+        values["volume"] = int(body.get("volume") if body.get("volume") is not None else 60)
+        values["backlight"] = int(body.get("backlight") or 80)
+        watch_flash.build_nvs_image(values)
+    except (TypeError, ValueError) as e:
+        return JSONResponse({"ok": False, "reason": str(e)}, status_code=400)
+    if port not in {p["path"] for p in _passport_ports()}:
+        return JSONResponse({"ok": False, "reason": "那个串口不在可选列表里"}, status_code=400)
+    build = {b.version: b for b in _watch_catalog()}.get(version)
+    if build is None:
+        return JSONResponse({"ok": False, "reason": "固件版本不在目录里"}, status_code=400)
+    if not _watch_lock.acquire(blocking=False):
+        return JSONResponse({"ok": False, "reason": "已经有一次刷写在进行"}, status_code=409)
+    _watch_job.clear()
+    _watch_job.update(state="running", ok=None, reason="", port=port,
+                      version=version, lines=[])
+    try:
+        threading.Thread(target=_watch_flash_worker, args=(port, build, values),
+                         name="watch-flash", daemon=True).start()
+    finally:
+        _watch_lock.release()
+    return JSONResponse({"ok": True, "state": "running"})
+
+
+@app.get("/watch", include_in_schema=False)
+async def watch_page(request: Request):
+    reason = _passport_forbidden(request)
+    if reason is not None:
+        raise HTTPException(status_code=reason[0], detail=reason[1])
+    page = STATIC_DIR / "watch.html"
+    if not page.exists():
+        raise HTTPException(status_code=404, detail="watch.html missing")
     response = FileResponse(page, media_type="text/html")
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -11598,4 +11816,14 @@ if __name__ == "__main__":
     import multiprocessing
 
     multiprocessing.freeze_support()
+
+    # Move the import-time object graph (uvicorn/starlette/routes, ~10^5
+    # long-lived containers) out of the generational GC's scan set.  Without
+    # this, every 30 Hz state broadcast re-scans the whole heap and the gen-2
+    # collections showed up as multi-ms pauses in the audio tick histogram.
+    # collect() first so only objects still reachable at startup are frozen.
+    import gc
+    gc.collect()
+    gc.freeze()
+
     main()

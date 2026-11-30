@@ -1,0 +1,17 @@
+{
+  "product": "MRRC-Watch",
+  "builds": [
+    {
+      "version": "1.0.0",
+      "chip": "esp32s3",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/watch/mrrc-watch-1.0.0-merged.bin",
+      "size": 1339392,
+      "sha256": "2fdc85c8270a81eee3160012c80082be37f0fff5714eda675d03c3e99ff48310",
+      "notes": "远程配置页 + TLS/NVS 配网 + ESP32-S3 AMOLED Watch",
+      "flashSize": "16MB",
+      "flashMode": "dout",
+      "flashFreq": "80m",
+      "nvsSize": 16384
+    }
+  ]
+}

@@ -119,7 +119,7 @@ def build_is_dirty(build_dir: Path) -> bool:
     catalog and the one inside the flash are the same string, so it lies to
     whoever reads it later looking for what shipped.
     """
-    for name in ("mrrc-terminal.bin",):
+    for name in ("mrrc-terminal.bin", "mrrc_watch.bin"):
         path = build_dir / name
         if not path.is_file():
             continue

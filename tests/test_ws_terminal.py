@@ -1152,7 +1152,11 @@ class TerminalMailboxTests(_TerminalTestBase):
         box = server._TerminalMailbox()
         server._terminal_mailboxes[ws] = box
         q = asyncio.Queue(maxsize=1)
-        q.put_nowait((time.monotonic(), b"\x02" + b"\x00" * 640))   # 20 ms
+        # Wire shape is [channel][tag][body]: 0x00 = RX audio, 0x02 = PCM16,
+        # then 640 B = one 20 ms frame.  The old fixture started at 0x02, which
+        # is the *spectrum* channel, so the drop accountant correctly refused to
+        # price it as audio (2026-11-30).
+        q.put_nowait((time.monotonic(), bytes((0x00, 0x02)) + b"\x00" * 640))
         server._terminal_out[ws] = q
         await server._send_audio_frames_to_clients([b"\x00" + b"\x00" * 7680], {ws})
         self.assertEqual((box.audio_drops, box.audio_drop_ms), (1, 20))

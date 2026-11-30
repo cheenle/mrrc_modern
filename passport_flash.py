@@ -307,6 +307,7 @@ class Build:
     # `detect` asks the chip (8 MB XMC on the 2026-11-27 unit) and leaves the
     # header alone when the sizes agree, which is right for both variants.
     flash_size: str = "detect"
+    nvs_size: int = NVS_SIZE
     notes: str = ""
 
     @property
@@ -355,12 +356,19 @@ def parse_catalog(data) -> list[Build]:
             raise CatalogError(f"bad size for {row.get('version')!r}") from e
         if size <= 0:
             raise CatalogError(f"bad size for {row.get('version')!r}")
+        try:
+            nvs_size = int(row.get("nvsSize") or NVS_SIZE)
+        except (TypeError, ValueError) as e:
+            raise CatalogError(f"bad nvsSize for {row.get('version')!r}") from e
+        if nvs_size <= 0 or nvs_size % NVS_PAGE_SIZE:
+            raise CatalogError(f"bad nvsSize for {row.get('version')!r}")
         out.append(Build(
             version=str(row["version"]), url=url, sha256=sha, size=size,
             chip=str(row.get("chip") or "esp32c3"),
             flash_mode=str(row.get("flashMode") or "dio"),
             flash_freq=str(row.get("flashFreq") or "80m"),
             flash_size=str(row.get("flashSize") or "detect"),
+            nvs_size=nvs_size,
             notes=str(row.get("notes") or ""),
         ))
     return sorted(out, key=lambda b: _version_key(b.version), reverse=True)
@@ -560,7 +568,7 @@ def plan_flash(port: str, merged: str, nvs: str, build: Build) -> list[Step]:
         ]),
         Step("read back", esptool_cmd(port) + [
             "--chip", build.chip, "--baud", "460800", "read_flash",
-            f"0x{NVS_OFFSET:x}", f"0x{NVS_SIZE:x}", readback_path(nvs),
+            f"0x{NVS_OFFSET:x}", f"0x{build.nvs_size:x}", readback_path(nvs),
         ]),
         Step("reset", esptool_cmd(port) + ["--after", "hard_reset", "run"]),
     ]
@@ -580,15 +588,18 @@ class FlashResult:
 
 
 def run_flash(*, port: str, merged: str, values: dict, build: Build,
-              runner: Runner, workspace: str, namespace: str = CFG_NAMESPACE) -> FlashResult:
+              runner: Runner, workspace: str, namespace: str = CFG_NAMESPACE,
+              image: bytes | None = None, expected: dict | None = None) -> FlashResult:
     """Build the NVS image, flash both regions, read the config back.
 
     `runner(argv) -> (returncode, output_bytes)` is injected: the tests drive the
     whole sequence with a fake runner and a fake serial port, so nothing here can
-    open a real device by accident.
+    open a real device by accident.  `image` and `expected` let other MRRC devices
+    reuse the transport with a different NVS schema.
     """
     result = FlashResult()
-    image = build_nvs_image(values, namespace=namespace)
+    if image is None:
+        image = build_nvs_image(values, namespace=namespace)
     nvs_path = os.path.join(workspace, "nvs.bin")
     try:
         with open(nvs_path, "wb") as fh:
@@ -633,7 +644,10 @@ def run_flash(*, port: str, merged: str, values: dict, build: Build,
                 for line in text.splitlines():
                     if "Chip is" in line:
                         result.chip = line.split("Chip is", 1)[1].strip()
-                if result.chip and "ESP32-C3" not in result.chip:
+                expected_chip = build.chip.upper()
+                if expected_chip.startswith("ESP32") and not expected_chip.startswith("ESP32-"):
+                    expected_chip = "ESP32-" + expected_chip[5:]
+                if result.chip and expected_chip not in result.chip:
                     result.reason = f"unexpected chip: {result.chip}"
                     return result
                 break
@@ -654,8 +668,11 @@ def run_flash(*, port: str, merged: str, values: dict, build: Build,
                     continue
                 result.reason = f"read-back is not a valid NVS image: {e}"
                 return result
-            want = {k: values[k] for k in CFG_KEYS}
-            want[CFG_PORT_KEY] = int(values[CFG_PORT_KEY])
+            if expected is None:
+                want = {k: values[k] for k in CFG_KEYS}
+                want[CFG_PORT_KEY] = int(values[CFG_PORT_KEY])
+            else:
+                want = dict(expected)
             have = got.get(namespace, {})
             if have != want:
                 diff = sorted(set(want.items()) ^ set(have.items()))

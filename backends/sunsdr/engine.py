@@ -73,6 +73,7 @@ from .protocol import (
     CmdID,
     IF_OFFSET_HZ,
     IQ_PAYLOAD_BYTES,
+    IQ_SAMPLES_PER_PACKET,
     IQ_SUBTYPE,
     SAMPLE_RATES,
     STREAM_COUNTER_START,
@@ -219,8 +220,12 @@ class SunSDREngine:
         # yields no audio; assemble this many IQ samples per demod call
         # (~40 ms at 78k — Task 2's chunked invariance covers the seams).
         self.rx_demod_block = max(200, int(rx_demod_block))
-        self._rx_buf = np.zeros(0, dtype=np.complex64)
-        self._spec_iq = np.zeros(0, dtype=np.complex64)
+        self._rx_buf = np.empty(
+            self.rx_demod_block + IQ_SAMPLES_PER_PACKET, dtype=np.complex64)
+        self._rx_len = 0
+        self._spec_iq = np.zeros(SPECTRUM_FFT_SIZE, dtype=np.complex64)
+        self._spec_head = 0
+        self._spec_count = 0
         self.latest_telemetry: Optional[dict] = None
 
         # State flags.
@@ -321,15 +326,24 @@ class SunSDREngine:
     @property
     def latest_iq(self) -> np.ndarray:
         """Newest IQ samples retained for the spectrum adapter."""
-        return self._spec_iq
+        return self._spec_ordered()
+
+    def _spec_ordered(self) -> np.ndarray:
+        """Ring contents in chronological order (oldest -> newest)."""
+        if self._spec_count < SPECTRUM_FFT_SIZE:
+            return self._spec_iq[:self._spec_count]
+        if self._spec_head == 0:
+            return self._spec_iq
+        return np.concatenate(
+            [self._spec_iq[self._spec_head:], self._spec_iq[:self._spec_head]])
 
     def get_spectrum(self, bins: int = 850) -> list:
         # +IF shift: the device's IQ is LO-centred (VFO at -30500 Hz).  The
         # browser's CENTER mode and click-to-tune both treat the returned
         # frame as VFO-centred, so this must match the RX demodulator's own
         # +IF mix.  Without it every waterfall label is 30.5 kHz off.
-        return iq_to_spectrum(self._spec_iq, self.sample_rate, bins=bins,
-                              if_shift_hz=IF_OFFSET_HZ)
+        return iq_to_spectrum(self._spec_ordered(), self.sample_rate,
+                              bins=bins, if_shift_hz=IF_OFFSET_HZ)
 
     def _new_tx_modulator(self) -> TXModulator:
         # Device fact (PROTOCOL.md §17.3): TX IQ runs at HALF the RX rate.
@@ -637,15 +651,35 @@ class SunSDREngine:
 
     def _handle_iq(self, samples: np.ndarray):
         self._last_iq_ts = time.monotonic()
-        if samples.size:
-            combined = np.concatenate([self._spec_iq, samples])
-            self._spec_iq = (combined[-SPECTRUM_FFT_SIZE:]
-                             if combined.size > SPECTRUM_FFT_SIZE
-                             else combined)
-        self._rx_buf = np.concatenate([self._rx_buf, samples])
-        if self._rx_buf.size < self.rx_demod_block:
+        n = int(samples.size)
+        if n:
+            # Spectrum: keep the newest SPECTRUM_FFT_SIZE samples in a ring
+            # buffer (no per-packet concatenate / realloc).
+            if n >= SPECTRUM_FFT_SIZE:
+                self._spec_iq[:] = samples[-SPECTRUM_FFT_SIZE:]
+                self._spec_head = 0
+                self._spec_count = SPECTRUM_FFT_SIZE
+            else:
+                if self._spec_head + n <= SPECTRUM_FFT_SIZE:
+                    self._spec_iq[self._spec_head:self._spec_head + n] = samples
+                else:
+                    first = SPECTRUM_FFT_SIZE - self._spec_head
+                    self._spec_iq[self._spec_head:] = samples[:first]
+                    self._spec_iq[:n - first] = samples[first:]
+                self._spec_head = (self._spec_head + n) % SPECTRUM_FFT_SIZE
+                self._spec_count = min(SPECTRUM_FFT_SIZE, self._spec_count + n)
+            # RX block accumulation into a preallocated buffer.
+            if self._rx_len + n > self._rx_buf.size:
+                new_cap = max(self._rx_buf.size * 2, self._rx_len + n)
+                grown = np.empty(new_cap, dtype=np.complex64)
+                grown[:self._rx_len] = self._rx_buf[:self._rx_len]
+                self._rx_buf = grown
+            self._rx_buf[self._rx_len:self._rx_len + n] = samples
+            self._rx_len += n
+        if self._rx_len < self.rx_demod_block:
             return
-        block, self._rx_buf = self._rx_buf, np.zeros(0, dtype=np.complex64)
+        block = self._rx_buf[:self._rx_len].copy()
+        self._rx_len = 0
         try:
             pcm = self.demodulator.demodulate(block)
         except Exception as e:
@@ -909,8 +943,10 @@ class SunSDREngine:
             # span: the reference server resets its FFT accumulation buffer
             # on a rate switch for exactly this reason (2026-07-03 field
             # fix: ~4 frames of the previous span smeared into the new one).
-            self._spec_iq = np.zeros(0, dtype=np.complex64)
-            self._rx_buf = np.zeros(0, dtype=np.complex64)
+            self._spec_iq[:] = 0
+            self._spec_head = 0
+            self._spec_count = 0
+            self._rx_len = 0
             # TX runs at RX/2 — rebuild the whole chain for the new rate,
             # then re-apply the RX mode's TX sideband.  The fresh modulator
             # defaults to USB; without this a span change silently flipped

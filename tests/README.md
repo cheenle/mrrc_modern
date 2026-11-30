@@ -6,11 +6,8 @@ Automated test suite covering the core backend modules for MRRC Web Control
 (FT-710, the Icom CI-V family, the Yaesu SDR profile family, Xiegu, the
 SunSDR2 DX native network backend and the FlexRadio SmartSDR backend). All tests run
 **without hardware** — no radio, no serial port, no USB audio device needed.
-4497 tests across 202 test modules (totals re-read from the full `unittest discover` run on
-2026-11-23, macOS, after the 2026-11-19 uplink-liveness fix, the 2026-11-22 terminal audio-duration
-metering (16 new: `FrameDurationTests`, `TerminalAudioRateTests`, two `TerminalMailboxTests`), the
-keyed-socket downlink gate (`KeyedTerminalDownlinkTests` + 4 in `TerminalFanoutTests`) and the
-2026-11-23 delivery instruments (`TerminalPumpInstrumentationTests` 3, `LoopShapeTests` 5);
+4527 tests across 204 test modules (totals re-read from the full `unittest discover` run on
+2026-11-28, macOS, including the AD-044 Watch flash schema, catalog and publisher tests;
 re-measure with the snippet below after any lane lands). **That total is the `unittest` suite only** — the FT8 work-mode suite is pytest-only,
 so `unittest discover` collects none of it (see [FT8 Suite](#ft8-suite-pytest) below). The
 per-module sections below itemise 70 modules by number (1–70, plus one retired-section
@@ -1389,3 +1386,9 @@ PCM16 是按音频 socket 协商的边界档位（`0x02` = 16 kHz Int16 mono，6
 | ------ | ------ |
 | `test_passport_flash.py` | 32 项：**NVS 镜像与 ESP-IDF 官方生成器逐字节相等**（同一组输入 SHA-256 相同）——格式写错不会报错，设备只会静默退回编译期默认值，也就是刚写进去的 Wi-Fi 悄悄丢了；回读解析、篡改一字节必须报错、截断回读不算成功、长值跨多个 entry；目录的 https/sha/大小/版本四条校验与"新版本在前"的排序；**电台自己的串口永远不在候选里**；刷写计划（0x0 合并镜像 → 0x9000 NVS → 回读 → 硬复位、`--verify` 在位）；假 runner 驱动的四条失败路径（错芯片在第一次写之前就停、回读不符、回读过短、连不上要提示按住 BOOT）；**日志行里没有口令** |
 | `test_make_passport_firmware.py` | 11 项：合并镜像的三个 magic 各在其偏移（0x0 bootloader / 0x8000 分区表 / 0x10000 app）、间隙与 0x9000 为擦除态、尾部按扇区对齐、重叠放置与缺分区表被拒、`flash_args` 当数据解析（不 `eval`）、`-dirty` 构建默认拒发、目录按版本倒序且同版本替换、内部字段不落地、**产出的目录能被盒子侧解析器直接接受** |
+
+### 本轮新增（盒子代刷 Watch 固件 AD-044，2026-11-28）
+
+| 测试 | 覆盖 |
+| ------ | ------ |
+| `test_watch_flash.py` | 6 项：Watch `mrrc` NVS 的字符串/I32 往返与 0x4000 分区尺寸、PEM 证书校验、麦克风/音量/亮度/端口范围、Wi-Fi 与服务器口令双脱敏、S3/DOUT/16 MB 目录与 `nvsSize`、发布工具产出能被共享目录解析器接受。共享 `passport_flash` 的 30 项与发布工具 11 项同时回归，共 47 项。 |

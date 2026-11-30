@@ -45,9 +45,9 @@ Runtime facts are derived from the current `server.py`, `backends/*`, audio/stat
 | Attribute | Value |
 | --- | --- |
 | Document ID | SDD-MRRC-MODERN-2026-001 |
-| SDD Version | V3.31 |
-| Baseline Date | 2026-11-23 |
-| Status | Comprehensive current-source resync: 15 registry keys, native/tunnelled network backends, AD-038 PCM16 implemented offline and AD-039 `/WSterminal` released in box 1.28.86 · FP73. PCM16/terminal/terminal-audio merge result: unittest **4497** cases / **202** modules · AD-040/041/042/043 已进设计记录 |
+| SDD Version | V3.32 |
+| Baseline Date | 2026-11-28 |
+| Status | AD-044 MRRC Watch box flashing implemented and deployed to production. Independent `/watch`, ESP32-S3 16 MB/DOUT catalog, expanded `mrrc` NVS provisioning and read-back verification. Passport behavior preserved; 47 focused flash/publish tests pass; production `/api/watch/flash` verified on hardware. |
 | Verified Models | Yaesu FT-710 / FT-991A; Icom IC-7300 / IC-7300MK2 |
 | TX-gated Models | Icom IC-705 / IC-7610 / IC-7760; Yaesu FTDX10 / FTDX101D / FTDX101MP / FTX-1F / FT-891; Xiegu G7250; SunSDR2 DX; FlexRadio |
 | Backend Selection | `MRRC_RADIO_MODEL=ft710\|ic7300\|ic7300mk2\|ic705\|ic7610\|ic7760\|ftdx10\|ftdx101d\|ftdx101mp\|ftx1\|ft891\|ft991a\|g7250\|sunsdr2dx\|flex` |

@@ -359,6 +359,12 @@ class CatController:
                 return False
 
             raw = (cmd + ";").encode("ascii")
+            # Every operator action lands here, and until 2026-11-30 none of it
+            # was logged: when the radio's USB audio path went dead and stayed
+            # dead across a server restart, there was no record of which
+            # command had been sent beforehand (the radio keeps the state, so
+            # the trigger is a one-shot write, not a stream of them).
+            logger.info("CAT set: %s", cmd)
             try:
                 await self._write(raw)
                 return True

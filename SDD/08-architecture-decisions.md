@@ -310,6 +310,7 @@ The setter's own 1 s `skip_next_poll("if")` was in force at .920, and both read-
 | AD-041 | Terminal media observability: audio metered in **milliseconds** (queue items carry their enqueue time), the two kinds of stall counted separately (`max pump stall` = one write, settled in `finally`; `max queue wait` = how long a frame sat in the queue), and `RX loop shape` logged once a minute so a 100 ms-quantized delivery is visible at all | Implemented (1.28.97 · FP84, 2026-11-23) |
 | AD-042 | Terminal media queue overflow: spectrum never displaces audio, audio evicts the **oldest** slot (freshness wins), the evicted frame is still counted as a loss at its own duration, and a keyed socket receives no spectrum either (half duplex) | Implemented (1.28.98 · FP85, 2026-11-25) |
 | AD-043 | The box is the flashing station for MRRC-Passport: `esptool` runs on the box (`python -m esptool`), the firmware catalog lives in `downloads/passport/firmware.json` (never inside `latest.json`), provisioning is written as an NVS page at `0x9000` by ~80 lines of stdlib code that are **byte-identical** to ESP-IDF's own generator, and every failure (wrong chip, hash mismatch, read-back mismatch, no esptool) is reported as a failure — never as "done" | Implemented offline (2026-11-25); real-board acceptance pending |
+| AD-044 | The same flashing station serves MRRC Watch: one shared plan/flash/read-back framework (`watch_flash` reuses `passport_flash`), but 16 MB/DOUT, an NVS page at `0x9000` whose namespace is `mrrc` and which additionally carries the box's current public TLS certificate plus mic/volume/backlight gains; wrong chip, wrong SHA, illegal certificate or parameter, and read-back mismatch all fail rather than report success | Implemented offline (2026-11-29); real-board acceptance pending |
 
 ## AD-018: Yaesu 多机型走 profile 驱动的共享 ASCII-CAT 核心（FT-710 验证路径保持独立）
 
@@ -648,6 +649,16 @@ git commit 并**单文件 rsync** 上线（全站部署仍是交互式的，不�
 | Decision | ①**盒子当烧录站**：设备插盒子的 USB，`/passport` 页面点一次，`esptool` 在盒子进程里跑（`[sys.executable, "-m", "esptool"]`，venv 与 systemd 都能用）；②**固件目录独立** —— `downloads/passport/firmware.json`，不塞进 `latest.json`（后者是升级通道，一条坏记录能让一整版盒子升不了级；两个文件 = 两处爆炸半径）；③**配网写进 NVS**（`0x9000`，ns `cfg`，键 `ssid`/`pass`/`host`/`srv_pass`），由 `passport_flash.build_nvs_image()` 生成，与 ESP-IDF 的 `esp-idf-nvs-partition-gen` **逐字节相等**（测试钉住 SHA-256）；④写入顺序 **合并镜像@0x0（`--verify`）→ NVS@0x9000 → 回读 0x9000 并解析比对 → 硬复位**，回读不符即失败。 |
 | Alternatives | ① **浏览器 Web Serial**（esptool-js）⇒ 只有 Chrome/Edge 有、必须安全上下文、设备要插在操作员那台往往不在同一网段的电脑上；② 让用户用设备自己的热点配网页手输四个值 ⇒ 那正是要消除的三步（且 iOS 会警告「本网络无法上网」）；③ 把 Passport 固件塞进 `latest.json` ⇒ 见上；④ 用 `esptool merge_bin` 生成发布件 ⇒ 发布机就要装 ESP 工具链，且字节布局无法被离线测试钉住（现在 `dev_tools/make_passport_firmware.py` 自己按 `flash_args` 铺，重叠/缺件即报错）；⑤ NVS 写失败时假装成功 ⇒ 用户会得到一台"配好了但连不上"的设备，且没有任何线索。 |
 | Consequences | ①`esptool` 必须进镜像（`requirements.txt`）——**热修补丁投递不了包**，所以老盒子会明确回 `501`「本机没有 esptool」；②**电台自己的串口永远不在候选里**（排除 `cat.port` 与 `MRRC_SERIAL_PORT`）：把 1.7 MB 写进 FT-710 的 CAT 口不是失败，是事故；③W103D 只有两个 USB 口且都被 FT-710 占着，页面因此要求先拔电台线（拔掉会掉线、插回自动恢复）；④Wi-Fi 口令**必须手输**——`nmcli` 不把 PSK 交给非 root，本盒子也刻意不落一份；盒子网页口令从不出现在 `GET /api/passport/state` 里，留空即由服务端取自己的 `WEB_PASSWORD`；⑤`job.lines` 里所有文本过 `redact(line, psk)`，回读的二进制**永不**进日志面板（那个面板会被截图、会进支持包）；⑥同一时刻只允许一次刷写（模块锁 + `409`）；⑦发布件默认拒绝 `-dirty` 构建（`git describe` 烧在镜像里，`-dirty` 意味着版本号和字节对不上）。 |
+
+## AD-044: 盒子代刷 MRRC Watch —— 复用 Passport 刷写链，扩展 NVS schema 与芯片参数
+
+| Attribute | Value |
+| --- | --- |
+| Type | Deployment / Provisioning / Safety |
+| Status | Implemented + 生产盒子/官网部署 + Watch 真机回读验证（2026-11-28） |
+| Decision | ①新增独立 `/watch`、`/api/watch/*` 与 `downloads/watch/firmware.json`，不污染 Passport 目录或 `latest.json`；②`passport_flash.Build` 增加 `nvs_size`，`run_flash()` 接受可选 `image`/`expected`，共享下载、串口过滤、esptool 计划、芯片识别与回读逻辑，Passport 默认输入输出不变；③Watch 使用 ESP32-S3、16 MB/DOUT、NVS `0x9000/0x4000`、namespace `mrrc`，写入 Wi-Fi、服务器、`port`、`tls_cert`、`mic_gain`、`volume`、`backlight`；④盒子当前实际提供服务的公开 PEM 作为默认证书，密码只从请求或服务端环境取得；⑤写入后解析整个 NVS，字符串和 I32 均与意图一致才报告成功。 |
+| Alternatives | 复制一套 Watch 刷机器件 ⇒ 串口安全与回读修复会分叉；把 Watch 当 Passport 的固定 ESP32-C3 处理 ⇒ 错芯片与 flash 参数可直接造成启动循环；不写证书 ⇒ Watch 的 TLS 固定校验会主动离线；回显密码或把 PEM 当秘密 ⇒ 前者扩大泄露面，后者妨碍公开证书配置。 |
+| Consequences | ①`dev_tools/make_watch_firmware.py` 从 `flash_args` 生成合并镜像，目录显式携带 `chip=esp32s3`、`flashMode=dout`、`flashSize=16MB`、`nvsSize=16384`；②盒子 API 复用 `_passport_forbidden`，listen/SDR 均 403，电台串口及同 USB 设备的其他接口永不可选；③Wi-Fi 与服务器口令在页面、异常和服务端日志中均脱敏，证书可公开但不进日志；④`tests/test_watch_flash.py` 覆盖 NVS 往返、参数/证书校验、双口令脱敏、S3 目录与发布件，Passport 原测试保持全绿。 |
 
 ## AD-042: 终端下行队列的溢出策略 —— 保最新、频谱让路、持键静默
 

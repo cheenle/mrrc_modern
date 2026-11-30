@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="description" content="TS-940S 接入 MRRC Modern 的深入研究：作为一等 ts940s backend，由 MRRC 统一管理 CAT、48kHz 音频、IF 频谱与 FT8；ESP32-S3 只做透明硬件边缘，不依赖 SDR++、WSJT-X、Hamlib 或虚拟声卡。">
+    <meta name="author" content="BG1SB">
+    <meta name="theme-color" content="#0a0a0a">
+    <title>TS-940S 如何成为 MRRC 的一个原生电台 — MRRC Modern</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/octen.css?v=5">
+    <link rel="stylesheet" href="css/sunsdrmobile.css?v=1">
+    <link rel="stylesheet" href="css/ft710.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="js/global-nav.js?v=6" defer data-gn="1"></script>
+    <style>
+        .wrap{max-width:880px;margin:0 auto;padding:0 1.5rem 5rem}
+        .wrap h2{margin:2.75rem 0 1rem;padding-top:1.25rem;border-top:1px solid var(--border,#2a2a2a);color:var(--text-primary,#eee);font-size:1.4rem}
+        .wrap h2:first-child{border-top:none;padding-top:0;margin-top:0}
+        .wrap h3{margin:2rem 0 .75rem;color:var(--text-primary,#eee);font-size:1.1rem}
+        .wrap p,.wrap li{color:var(--text-secondary,#b8b8b8);line-height:1.85}
+        .wrap ul,.wrap ol{padding-left:1.5rem}
+        .wrap li{margin:.35rem 0}
+        .wrap strong{color:var(--text-primary,#eee)}
+        .wrap a{color:var(--accent,#f0a020);overflow-wrap:anywhere}
+        .wrap code{background:var(--bg-card,#1a1a1a);border:1px solid var(--border,#2a2a2a);border-radius:4px;padding:.1rem .35rem;font-size:.87em;overflow-wrap:break-word}
+        .wrap pre{background:var(--bg-card,#141414);border:1px solid var(--border,#2a2a2a);border-radius:10px;padding:1rem 1.15rem;overflow-x:auto;margin:1rem 0;white-space:pre-wrap;overflow-wrap:anywhere}
+        .wrap pre code{background:none;border:none;padding:0;font-size:.84rem;line-height:1.7;white-space:inherit}
+        .table-scroll{overflow-x:auto;margin:1.15rem 0}
+        .wrap table{border-collapse:collapse;width:100%;font-size:.9rem}
+        .wrap th,.wrap td{border:1px solid var(--border,#2a2a2a);padding:.55rem .75rem;text-align:left;color:var(--text-secondary,#b8b8b8);vertical-align:top}
+        .wrap th{background:var(--bg-card,#1a1a1a);color:var(--text-primary,#eee)}
+        .wrap blockquote{margin:1.15rem 0;padding:.85rem 1.15rem;border-left:3px solid var(--accent,#f0a020);background:var(--bg-card,#171717);border-radius:0 8px 8px 0}
+        .wrap blockquote p{margin:0}
+        .finding{background:var(--bg-card,#171717);border-left:3px solid var(--accent,#f0a020);padding:.85rem 1rem;margin:1rem 0;border-radius:0 8px 8px 0}
+        .bad{border-left-color:#ef4444}
+        .good{border-left-color:#22c55e}
+        .arch-figure{margin:1.8rem 0 .8rem}
+        .arch-scroll{width:100vw;margin-left:calc(50% - 50vw);padding:.75rem max(1rem,calc((100vw - 1600px) / 2));overflow-x:auto;box-sizing:border-box;background:#090909;border-top:1px solid var(--border,#222);border-bottom:1px solid var(--border,#222)}
+        .arch-scroll img{display:block;width:100%;min-width:2200px;height:auto;border:1px solid var(--border,#2a2a2a);border-radius:14px;background:#090909}
+        .arch-actions{display:flex;flex-wrap:wrap;gap:.45rem 1rem;margin-top:.7rem;color:var(--text-muted,#888);font-size:.9rem}
+        @media(max-width:768px){.table-scroll{overflow:visible;margin:1rem 0}.wrap table{overflow-x:visible;white-space:normal}.wrap th,.wrap td{white-space:normal;overflow-wrap:break-word}}
+        @media(max-width:640px){.wrap table,.wrap tbody,.wrap tr,.wrap th,.wrap td{display:block;width:auto}.wrap thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}.wrap tr{border:1px solid var(--border,#2a2a2a);border-radius:10px;margin:0 0 .85rem;padding:.3rem 0;background:var(--bg-card,#171717)}.wrap td{border:none;padding:.45rem .9rem}.wrap td+td{border-top:1px dashed var(--border,#2a2a2a)}.wrap td::before{content:attr(data-label);display:block;color:var(--text-muted,#888);font-size:.72rem;letter-spacing:.04em;margin-bottom:.15rem}.wrap td:first-child::before{color:var(--accent,#f0a020)}}
+    </style>
+</head>
+<body data-site="mrrc_modern">
+<nav class="navbar">
+    <div class="container navbar-content">
+        <a href="index.html" class="logo">
+            <span class="logo-icon"><i class="fas fa-microchip"></i></span>
+            <span>MRRC <span style="color: var(--accent)">Modern</span></span>
+        </a>
+        <ul class="nav-links">
+            <li><a href="index.html#features">Features</a></li>
+            <li><a href="index.html#download">Download</a></li>
+            <li><a href="guide.html">操作指南</a></li>
+            <li><a href="sdd.html">SDD</a></li>
+            <li><a href="https://github.com/cheenle/mrrc_modern" target="_blank" rel="noopener"><i class="fab fa-github"></i></a></li>
+        </ul>
+    </div>
+</nav>
+
+<header class="guide-hero">
+    <div class="guide-hero-inner">
+        <span class="badge"><i class="fas fa-microchip"></i> 研究报告 V2 · 2026-11-15</span>
+        <h1>TS-940S 不是外部软件的项目，而是 MRRC 的一等电台</h1>
+        <p>如果目标是 MRRC Modern，那么“SDR++ + WSJT-X + rigctld + 虚拟声卡”这条路线本身就不该出现在推荐架构里。正确的目标只有一个：新增 <code>ts940s</code> backend，让浏览器、FT8、频谱、PTT、录音和原生客户端继续走 MRRC 已有协议；ESP32-S3 只作为机内硬件边缘。</p>
+        <div class="hero-actions">
+            <a class="btn btn-primary" href="#architecture"><i class="fas fa-diagram-project"></i> 看目标架构</a>
+            <a class="btn" href="#boundary"><i class="fas fa-scale-balanced"></i> 软件边界</a>
+            <a class="btn" href="#roadmap"><i class="fas fa-route"></i> 实施门槛</a>
+        </div>
+    </div>
+</header>
+
+<main class="wrap">
+
+<h2>1. 先纠正架构方向</h2>
+<div class="finding good">
+    <p><strong>唯一电台产品逻辑归 MRRC server；唯一硬件动作归 ESP32；原机始终保留独立操作能力。</strong>这就是本方案能否成为 MRRC 功能，而不是又一个桌面集成项目的分水岭。</p>
+</div>
+<div class="finding bad">
+    <p>此前“电脑运行 SDR++/WSJT-X，再由网关和虚拟声卡桥接 ESP32”的设计虽然可工作，却违反了 MRRC 的产品边界：它把状态权威、PTT、频谱和数字模式分散到了多个外部程序。</p>
+</div>
+<div class="table-scroll"><table>
+<thead><tr><th>外部软件路线</th><th>MRRC 原生路线</th><th>已有代码依据</th></tr></thead>
+<tbody>
+<tr><td data-label="外部软件路线">Hamlib / rigctld</td><td data-label="MRRC 原生路线"><code>RadioBackend</code> 的 Kenwood CAT 状态机</td><td data-label="已有代码依据">SDD AD-002 已明确拒绝 Hamlib</td></tr>
+<tr><td data-label="外部软件路线">SDR++</td><td data-label="MRRC 原生路线"><code>ScopeProducer → ScopeHandler → /WSspectrum</code></td><td data-label="已有代码依据"><code>backends/base.py</code>、<code>server.py</code></td></tr>
+<tr><td data-label="外部软件路线">WSJT-X</td><td data-label="MRRC 原生路线">现有 <code>ft8/runtime.py</code> 与 FT8 页面</td><td data-label="已有代码依据"><code>ft8/</code> 已集成</td></tr>
+<tr><td data-label="外部软件路线">虚拟声卡</td><td data-label="MRRC 原生路线">backend 返回 AudioHandler-compatible 音频适配器</td><td data-label="已有代码依据"><code>SunSDRAudioHandler</code> 先例</td></tr>
+<tr><td data-label="外部软件路线">另一套 Web 服务</td><td data-label="MRRC 原生路线">同一认证、同一状态、同一 PTT gate</td><td data-label="已有代码依据">server endpoints 与 session metrics</td></tr>
+</tbody></table></div>
+
+<h2 id="architecture">2. 推荐目标架构</h2>
+<figure class="arch-figure">
+    <div class="arch-scroll">
+        <img src="images/ts940s-reference-architecture.svg?v=4"
+             alt="TS-940S 接入 MRRC Modern 的高字号详细架构图：用户端只连接 MRRC；server 的 ts940s backend 管理 CAT、48 kHz 音频、IF 频谱与 FT8；经 Wi-Fi mTLS 控制 ESP32 硬件边缘；ESP32 只连接 IF-10B、ACC2、隔离 PTT；IF SDR 通过主机本地 USB 接入 ScopeProducer" />
+    </div>
+    <div class="arch-actions">
+        <a href="images/ts940s-reference-architecture.svg?v=4" target="_blank" rel="noopener">打开可无损缩放 SVG</a>
+        <a href="images/ts940s-reference-architecture.png?v=4" target="_blank" rel="noopener">下载 8000×7000 PNG</a>
+        <a href="images/ts940s-reference-architecture-compact.svg?v=3" target="_blank" rel="noopener">手机速览版</a>
+        <span>桌面端可拖动底部滚动条；浏览器缩放后文字仍保持矢量锐利</span>
+    </div>
+</figure>
+<p>这张图只有一个需要反复强调的边界：<strong>ESP32 不拥有 UI，不维护电台状态，也不决定谁可以发射。</strong>它只是 MRRC server 的硬件远端。</p>
+
+<h2 id="boundary">3. 三层所有权</h2>
+<div class="table-scroll"><table>
+<thead><tr><th>层</th><th>所有者</th><th>负责什么</th><th>禁止什么</th></tr></thead>
+<tbody>
+<tr><td data-label="层">产品层</td><td data-label="所有者">MRRC Modern server</td><td data-label="负责什么">Kenwood CAT 语义、状态广播、认证、Opus、频谱、FT8、CQ、PTT gate、录音、诊断</td><td data-label="禁止什么">把产品真相交给 ESP32 或外部软件</td></tr>
+<tr><td data-label="层">硬件边缘层</td><td data-label="所有者">ESP32-S3</td><td data-label="负责什么">UART 透传、48 kHz PCM、GPIO、session fencing、看门狗、fail-open</td><td data-label="禁止什么">解析 CAT、保存频率/模式、自行决定发射</td></tr>
+<tr><td data-label="层">原机层</td><td data-label="所有者">TS-940S</td><td data-label="负责什么">射频、功放、本地旋钮/麦克风/扬声器、原厂保护</td><td data-label="禁止什么">依赖新增模块才能独立收发</td></tr>
+</tbody></table></div>
+
+<h2>4. 为什么 MRRC 已有能力足以承载 TS-940S</h2>
+<h3>4.1 backend 不是只有串口命令</h3>
+<p>当前 <code>RadioBackend</code> 契约已经能承载三种硬件来源：</p>
+<ul>
+    <li><strong>控制：</strong>实现抽象命令面后，server 的 dirty-state 广播和 poll scheduler 不需要知道 Kenwood、Icom 或网络协议。</li>
+    <li><strong>音频：</strong><code>create_audio_handler()</code> 返回兼容适配器时，server 不再创建 PyAudio。</li>
+    <li><strong>频谱：</strong><code>create_scope_producer()</code> 可写入标准 <code>ScopeHandler</code>，浏览器仍使用既有 <code>/WSspectrum</code>。</li>
+    <li><strong>能力：</strong><code>RadioCapabilities</code> 让 UI 按真实支持情况显示/隐藏控件。</li>
+</ul>
+<p><code>backends/sunsdr</code> 已同时验证“网络控制 + 自定义音频 + 自定义 spectrum”这条抽象；<code>backends/icom_net</code> 又证明网络 transport 可以接入 MRRC。TS-940S 不需要重造框架。</p>
+
+<h3>4.2 FT8 已经是 MRRC 的工作模式</h3>
+<p>当前 FT8 路径已经包含：</p>
+<pre><code>backend audio PCM
+→ 48 kHz codec domain
+→ RxTap 48 kHz → 12 kHz
+→ UtcRing / decode
+→ /WSft8
+→ TX waveform
+→ platform TX gate
+→ backend PTT</code></pre>
+<p>所以 TS-940S 的 FT8 工作不是安装 WSJT-X，而是让现有 FT8 runtime 使用 TS-940S 的真实模式/滤波能力。</p>
+
+<h2>5. 硬件研究仍然有效，但目的变了</h2>
+<h3>5.1 CAT：IF-10B 是物理边界，不是产品协议</h3>
+<div class="table-scroll"><table>
+<thead><tr><th>事实</th><th>影响</th><th>放行证据</th></tr></thead>
+<tbody>
+<tr><td data-label="事实">IF-10B 使用 Digital A 19/20 线束并需要 PROM</td><td data-label="影响">ESP32 UART 桥只传字节，CAT 解析仍在 MRRC</td><td data-label="放行证据">M0 照片、通断、PROM、<code>IF;</code></td></tr>
+<tr><td data-label="事实">初值 4800 8N1、无流控</td><td data-label="影响">server polling 必须从低频开始</td><td data-label="放行证据">idle level、polarity、timeout distribution</td></tr>
+<tr><td data-label="事实">Kenwood 老机命令面有限</td><td data-label="影响">UI capability 必须逐项开放，不能照抄 FT-710</td><td data-label="放行证据">每命令请求/响应记录</td></tr>
+</tbody></table></div>
+<p>ESP32 的 UART channel 只做透明桥。所有命令事务、response matching、poll lock 和 retry 都由 <code>backends/ts940s/controller.py</code> 完成。</p>
+
+<h3>5.2 ACC2：音频和麦克风路由是 backend 原子操作</h3>
+<p>原厂资料将 ACC2-3、9、11 分别关联 RX AFSK、麦克风控制和 TX AFSK；ACC2-13 是 PTT/STBY 候选，但必须本机复核。</p>
+<pre><code>backend.set_ptt(True)
+→ 原子设置麦克风路由
+→ 启动 48 kHz TX PCM
+→ priority edge PTT key
+→ 等待 edge ACK</code></pre>
+<p>MRRC 的 TX gate 是调用者，所有应用仍通过同一 <code>ptt</code> 语义；ESP32 不另开一套 PTT API。</p>
+
+<h3>5.3 IF：8.83 MHz 只是验证，45.05 MHz 才有宽带价值</h3>
+<div class="table-scroll"><table>
+<thead><tr><th>路径</th><th>结论</th><th>MRRC 使用方式</th></tr></thead>
+<tbody>
+<tr><td data-label="路径">背板 IF OUT1</td><td data-label="结论">8.83 MHz，位于 MCF 后</td><td data-label="MRRC 使用方式">M1/M2 免焊验证，不宣传宽带</td></tr>
+<tr><td data-label="路径">45.05 MHz 第一中频</td><td data-label="结论">真正的宽带候选</td><td data-label="MRRC 使用方式">高阻缓冲 → 本地 USB SDR → ScopeProducer</td></tr>
+<tr><td data-label="路径">MCF 后取样</td><td data-label="结论">受约 6 kHz 屋顶滤波限制</td><td data-label="MRRC 使用方式">实测后决定 span table</td></tr>
+</tbody></table></div>
+<p>这里仍然不能把模块标称采样率当成可用瀑布宽度。<code>scope_start_freq = vfo - half_span</code>，再经频率方向与偏移校准，最后生成 MRRC 标准 850 点频谱。</p>
+
+<h2>6. 边缘协议：薄，但有版本和权威</h2>
+<p>建议 <code>backends/ts940s/edge_protocol.py</code> 固定一个窄协议：</p>
+<div class="table-scroll"><table>
+<thead><tr><th>subchannel</th><th>内容</th><th>设计纪律</th></tr></thead>
+<tbody>
+<tr><td data-label="subchannel">0x01 / 0x02</td><td data-label="内容">透明 CAT bytes</td><td data-label="设计纪律">ESP32 不解析命令</td></tr>
+<tr><td data-label="subchannel">0x03 / 0x04</td><td data-label="内容">48 kHz PCM blocks</td><td data-label="设计纪律">seq + epoch，不二次编解码</td></tr>
+<tr><td data-label="subchannel">0x05</td><td data-label="内容">PTT / MIC route / status</td><td data-label="设计纪律">只有当前 MRRC session 能请求</td></tr>
+<tr><td data-label="subchannel">其他</td><td data-label="内容">hello / health / watchdog</td><td data-label="设计纪律">未知版本拒绝启动</td></tr>
+</tbody></table></div>
+<ul>
+    <li>使用 WSS + mTLS，设备证书与服务端 session nonce 互相绑定。</li>
+    <li>edge 重连第一动作永远是释放 PTT，再读状态。</li>
+    <li>PCM 空洞不拼接旧样本；FT8 tap 按平台现有 re-anchor 规则跳过不可信时隙。</li>
+    <li>ESP32 原生 USB 只烧录/维修，运行期不暴露 CDC/UAC。</li>
+</ul>
+
+<h2>7. MRRC 内部数据流</h2>
+<h3>7.1 RX</h3>
+<pre><code>ACC2 → PCM1808 → I2S → ESP32
+→ 48 kHz PCM frame → MRRC EdgeAudioHandler
+→ platform AudioHandler contract
+→ Opus → browser / recorder
+                         ↘ RxTap → 12 kHz → FT8</code></pre>
+
+<h3>7.2 TX / FT8</h3>
+<pre><code>browser Opus 或 FT8 waveform
+→ server TX queue (48 kHz PCM)
+→ EdgeAudioHandler
+→ ESP32 I2S → PCM5102A → ACC2
+→ TX gate → edge GPIO PTT → TS-940S</code></pre>
+<p>浏览器协议仍是现有 tagged Opus/PCM；只有 MRRC ↔ ESP32 内部段使用 PCM。这样避免 browser→ESP32 的二次编解码和时钟链，也避免依赖虚拟声卡。</p>
+
+<h3>7.3 Spectrum</h3>
+<pre><code>45.05 MHz IF buffer
+→ USB IF SDR（主机本地）
+→ backend if_pipe
+→ 850 点标准频谱
+→ ScopeHandler
+→ /WSspectrum
+→ 浏览器 / Android / iOS</code></pre>
+<p>独立 <code>/WSsdr</code> 如果同时启用，必须与 backend scope 争用保护分开处理；同一物理 SDR 不得被两个入口同时打开。</p>
+
+<h2>8. PTT 安全：继承原链条，再加边缘层</h2>
+<p>SDD 第 15 章的 touch release、browser watchdog、server dead-man、audio owner disconnect、max TX、restart release、unverified gate 全部保留。新增：</p>
+<div class="table-scroll"><table>
+<thead><tr><th>层</th><th>机制</th><th>覆盖故障</th></tr></thead>
+<tbody>
+<tr><td data-label="层">E0</td><td data-label="机制">session fencing</td><td data-label="覆盖故障">两个 MRRC 实例抢控制</td></tr>
+<tr><td data-label="层">E1</td><td data-label="机制">edge heartbeat 500 ms / 1.5 s</td><td data-label="覆盖故障">半开 WSS、server 冻结</td></tr>
+<tr><td data-label="层">E2</td><td data-label="机制">PCM seq / TX 活动门</td><td data-label="覆盖故障">音频流停摆但载波仍在</td></tr>
+<tr><td data-label="层">E3</td><td data-label="机制">MCU watchdog + fail-open</td><td data-label="覆盖故障">ESP32 主固件死锁</td></tr>
+<tr><td data-label="层">E4</td><td data-label="机制">原机 TOT 或独立硬件超时</td><td data-label="覆盖故障">输出级卡死且软件全部失效</td></tr>
+</tbody></table></div>
+<p>FT8、CQ 和浏览器麦克风必须仍通过同一个 platform TX gate。backend 的 <code>set_ptt()</code> 是最后硬件出口，不是第二个发射入口。</p>
+
+<h2>9. 必须修正的现有代码假设</h2>
+<div class="finding bad">
+    <p><strong>FT8 目前不能把“backend 没有窄滤波表”误判成“使用 FT-710 表”。</strong>TS-940S 如果没有可验证的 CAT 滤波命令，runtime 必须明确跳过并说明，或拒绝进入依赖该能力的流程；不能发送未知命令。</p>
+</div>
+<p>实施前至少检查：</p>
+<ul>
+    <li><code>PlatformRig</code> 的 mode/filter table fallback 边界。</li>
+    <li>TS-940S 的实际 DATA/USB 工作方式与 passband 校准。</li>
+    <li><code>model_connection()</code> 对网络 backend 的 host 要求。</li>
+    <li>backend 与独立 SDR 页面的设备独占。</li>
+    <li>scope span、频率方向和点击调谐的校准数据。</li>
+    <li>server 重启路径能否及时释放 edge PTT。</li>
+</ul>
+
+<h2 id="roadmap">10. 实施路线</h2>
+<div class="table-scroll"><table>
+<thead><tr><th>阶段</th><th>交付</th><th>出口</th></tr></thead>
+<tbody>
+<tr><td data-label="阶段">M0</td><td data-label="交付">硬件证据 + 协议冻结</td><td data-label="出口">IF-10B/PROM、ACC2、UART 电平、边缘版本、backend registry</td></tr>
+<tr><td data-label="阶段">M1</td><td data-label="交付">无射频边缘台架</td><td data-label="出口">CAT loop、PCM seq、edge PTT、watchdog、重连 100 次</td></tr>
+<tr><td data-label="阶段">M2</td><td data-label="交付">只接收真机</td><td data-label="出口">browser/Android 状态一致；audio + waterfall + FT8 decode 2 h</td></tr>
+<tr><td data-label="阶段">M3</td><td data-label="交付">假负载发射</td><td data-label="出口">所有 PTT 释放层；queue_drops=0；CQ/FT8/browser 互斥</td></tr>
+<tr><td data-label="阶段">M4</td><td data-label="交付">机内集成</td><td data-label="出口">MDS ≤1 dB、无 +3 dB 重复杂散、RSSI/温度/EMC 达标</td></tr>
+<tr><td data-label="阶段">M5</td><td data-label="交付">产品回归</td><td data-label="出口">Cloud Hub、录音、诊断包、OTA、文档和测试全部通过</td></tr>
+</tbody></table></div>
+
+<h2>11. 最终判断</h2>
+<blockquote>
+    <p><strong>这个项目值得做，但价值不来自“老电台接上现代软件”，而来自把 TS-940S 变成 MRRC 可管理的一台真电台。</strong></p>
+</blockquote>
+<p>做到下面七条才算完成：</p>
+<ol>
+    <li><code>MRRC_RADIO_MODEL=ts940s</code> 被 registry、设置页和诊断识别。</li>
+    <li>浏览器与原生客户端使用既有协议，不新增用户可见的第二服务。</li>
+    <li>CAT、音频、频谱、FT8、PTT 都由 MRRC 管理。</li>
+    <li>ESP32 只做透明硬件边缘，故障时 fail-open。</li>
+    <li>运行机器不依赖 SDR++、WSJT-X、Hamlib 或虚拟声卡。</li>
+    <li>真机证据决定 capability，未知能力默认隐藏且 TX gated。</li>
+    <li>拆除新增模块后，TS-940S 仍是一台完整原机电台。</li>
+</ol>
+
+<h2>12. 资料</h2>
+<ul>
+    <li>MRRC <code>backends/base.py</code>：backend、audio factory、ScopeProducer。</li>
+    <li>MRRC <code>server.py</code>：audio loop、TX gate、scope producer、FT8 composition。</li>
+    <li>MRRC <code>ft8/</code>：现有 Web FT8 runtime、RX tap、TX sink。</li>
+    <li>MRRC <code>backends/sunsdr/</code>：自定义音频与 spectrum backend 先例。</li>
+    <li>MRRC SDD AD-002、AD-019、第 15 章：不用 Hamlib、TX gate、PTT 分层释放。</li>
+    <li><a href="http://www.wb4hfn.com/KENWOOD/Docs/TS-940S%20Alignment%20Instructions%20Rev3.pdf" target="_blank" rel="noopener">Kenwood TS-940S Alignment Instructions</a></li>
+    <li><a href="http://www.radiomanual.info/schemi/KENW_HF/TS-940S_Piexx_IF-10B_board_user_2012.pdf" target="_blank" rel="noopener">Piexx IF-10B/C Installation</a></li>
+    <li><a href="https://www.tspelettronica.com/en/2020-12-20/panadapter-sdr-per-ts-940s/" target="_blank" rel="noopener">TSP TS-940S SDR panadapter</a></li>
+    <li><a href="https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf" target="_blank" rel="noopener">ESP32-S3 datasheet</a></li>
+</ul>
+
+</main>
+<footer style="border-top:1px solid var(--border,#2a2a2a);padding:2rem 1.5rem;text-align:center;color:var(--text-muted,#888);font-size:.85rem">
+    <p>
+        MRRC Modern · TS-940S backend 研究 ·
+        <a href="zh/blog.html">中文博客</a> ·
+        <a href="guide.html">操作指南</a> ·
+        <a href="sdd.html">SDD</a> ·
+        <a href="https://github.com/cheenle/mrrc_modern" target="_blank" rel="noopener">GitHub</a>
+    </p>
+</footer>
+<script defer src="js/scope.js?v=3"></script>
+</body>
+</html>

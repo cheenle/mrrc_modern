@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4000 3500" width="4000" height="3500" role="img" aria-labelledby="title desc">
+  <title id="title">TS-940S 接入 MRRC Modern 的推荐架构（高字号详细版）</title>
+  <desc id="desc">浏览器和原生客户端只连接 MRRC Modern server。MRRC server 通过 ts940s backend 管理 Kenwood CAT、48 kHz 音频、IF 频谱与 FT8，并经 mTLS Wi-Fi 连接 ESP32-S3 硬件边缘。ESP32 只做透明 UART、PCM、GPIO 和 fail-safe。IF SDR 在 MRRC 主机本地经 USB 接入标准 ScopeProducer，不使用 SDR++、WSJT-X、Hamlib 或虚拟声卡。</desc>
+
+  <style>
+    text { font-family: "PingFang SC","Hiragino Sans GB","Heiti SC",Inter,-apple-system,sans-serif; }
+    .title { fill:#f5f5f5; font-size:37px; font-weight:700; }
+    .sub { fill:#8a8a8a; font-size:16px; }
+    .zone { fill:#0e0e0e; stroke:#2a2a2a; stroke-width:1.5; }
+    .card { fill:#171717; stroke:#2e2e2e; stroke-width:1.5; }
+    .server { fill:#0f1318; stroke:#42566a; stroke-width:1.5; }
+    .edge { fill:#181207; stroke:#65430f; stroke-width:1.5; }
+    .radio { fill:#121212; stroke:#393939; stroke-width:1.5; }
+    .safe { fill:#1a1012; stroke:#61252d; stroke-width:1.5; }
+    .ft8 { fill:#151124; stroke:#4a377b; stroke-width:1.5; }
+    .h2 { fill:#f2f2f2; font-size:17px; font-weight:700; }
+    .body { fill:#bbbbbb; font-size:13px; }
+    .small { fill:#8a8a8a; font-size:12px; }
+    .name { fill:#f2f2f2; font-size:21px; font-weight:700; }
+    .web { stroke:#22d3ee; stroke-width:3; fill:none; }
+    .amber { stroke:#f0a020; stroke-width:3; fill:none; }
+    .blue { stroke:#6ba3d8; stroke-width:3; fill:none; }
+    .green { stroke:#5fd08a; stroke-width:3; fill:none; }
+    .purple { stroke:#a78bfa; stroke-width:3; fill:none; }
+    .red { stroke:#f87171; stroke-width:3; fill:none; }
+    .rule { stroke:#2b2b2b; stroke-width:1; }
+  </style>
+
+  <defs>
+    <marker id="mWeb" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#22d3ee"/></marker>
+    <marker id="mAmber" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#f0a020"/></marker>
+    <marker id="mBlue" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#6ba3d8"/></marker>
+    <marker id="mGreen" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#5fd08a"/></marker>
+    <marker id="mPurple" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#a78bfa"/></marker>
+    <marker id="mRed" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#f87171"/></marker>
+  </defs>
+
+  <g transform="scale(2.5)">
+    <rect width="1600" height="1400" fill="#090909"/>
+
+    <text class="title" x="65" y="70">TS-940S 接入 MRRC Modern：推荐架构</text>
+    <text class="sub" x="65" y="107">唯一电台软件 = MRRC server；ESP32 只做硬件边缘；IF SDR 本地 USB 接入标准 ScopeProducer。</text>
+
+    <!-- Browser clients -->
+    <rect class="zone" x="55" y="145" width="1180" height="140" rx="12"/>
+    <text class="name" x="85" y="184" fill="#22d3ee">用户端：协议与登录不复制</text>
+    <g class="card">
+      <rect x="80" y="208" width="190" height="58" rx="7"/>
+      <text class="h2" x="175" y="242" text-anchor="middle">主 SPA</text>
+      <rect x="290" y="208" width="190" height="58" rx="7"/>
+      <text class="h2" x="385" y="242" text-anchor="middle">FT8 页</text>
+      <rect x="500" y="208" width="190" height="58" rx="7"/>
+      <text class="h2" x="595" y="242" text-anchor="middle">Android / iOS</text>
+      <rect x="710" y="208" width="190" height="58" rx="7"/>
+      <text class="h2" x="805" y="242" text-anchor="middle">录音 · 设置</text>
+      <rect x="920" y="208" width="200" height="58" rx="7"/>
+      <text class="h2" x="1020" y="242" text-anchor="middle">Cloud Hub</text>
+    </g>
+    <path class="web" d="M175,266 L175,288 L645,288 L645,302" marker-end="url(#mWeb)"/>
+    <path class="web" d="M385,266 L385,288 L635,288" />
+    <path class="web" d="M595,266 L595,288 L645,288" />
+    <path class="web" d="M805,266 L805,288 L655,288" />
+    <path class="web" d="M1020,266 L1020,288 L665,288" />
+
+    <!-- MRRC server -->
+    <rect class="server" x="55" y="315" width="1180" height="470" rx="12"/>
+    <text class="name" x="85" y="358" fill="#f0a020">MRRC Modern server（电脑 / ARM 盒子）</text>
+    <text class="small" x="85" y="382">同一状态权威 · 同一认证 · 同一 PTT 门控 · 同一 Opus / 频谱 / FT8 协议</text>
+
+    <rect class="card" x="85" y="405" width="1120" height="58" rx="8"/>
+    <text class="h2" x="110" y="431">既有端点（不改）</text>
+    <text class="body" x="110" y="452">/WSradio · /WSaudioRX · /WSaudioTX · /WSspectrum · /api/ft8/* · /WSft8 · session metrics</text>
+
+    <rect class="card" x="85" y="488" width="340" height="240" rx="8"/>
+    <text class="h2" x="110" y="519" fill="#5fd08a">backends/ts940s/backend.py</text>
+    <rect class="card" x="110" y="538" width="290" height="55" rx="6"/>
+    <text class="body" x="130" y="563">controller.py — Kenwood CAT 状态机</text>
+    <text class="small" x="130" y="583">命令队列 · 响应匹配 · 2 Hz 起步</text>
+    <rect class="card" x="110" y="603" width="290" height="55" rx="6"/>
+    <text class="body" x="130" y="628">audio.py — 平台兼容音频适配器</text>
+    <text class="small" x="130" y="648">48 kHz Int16 PCM · 20 ms · 有界队列</text>
+    <rect class="card" x="110" y="668" width="290" height="40" rx="6"/>
+    <text class="body" x="130" y="693">scope.py / if_pipe.py — ScopeProducer</text>
+
+    <rect class="ft8" x="445" y="488" width="340" height="240" rx="8"/>
+    <text class="h2" x="470" y="519" fill="#a78bfa">现有 FT8 Runtime</text>
+    <text class="body" x="470" y="548">RX tap：48 kHz → 12 kHz → UtcRing</text>
+    <text class="body" x="470" y="575">解码 / waterfall / QSO / log</text>
+    <text class="body" x="470" y="602">TX waveform → platform TX queue</text>
+    <text class="body" x="470" y="629">模式表来自 TS-940S backend</text>
+    <text class="small" x="470" y="661">禁止静默回退 FT-710 filter/mode 表</text>
+    <text class="small" x="470" y="684">不安装 WSJT-X，不依赖虚拟声卡</text>
+
+    <rect class="safe" x="805" y="488" width="400" height="240" rx="8"/>
+    <text class="h2" x="830" y="519" fill="#f87171">PTT / TX gate / 安全状态</text>
+    <text class="body" x="830" y="548">所有客户端 → 一个 TX gate</text>
+    <text class="body" x="830" y="575">touch release · watchdog · dead-man</text>
+    <text class="body" x="830" y="602">CQ / FT8 / browser 互斥</text>
+    <text class="body" x="830" y="629">edge heartbeat 500 ms · loss 1.5 s</text>
+    <text class="body" x="830" y="656">release 先于日志 / CAT 回读 / UI</text>
+    <text class="small" x="830" y="688">继承 SDD ch15；未验证 profile 默认 TX gate</text>
+
+    <line class="web" x1="645" y1="785" x2="645" y2="820" marker-end="url(#mWeb)" />
+    <text class="small" fill="#22d3ee" x="665" y="812">Wi-Fi / mTLS · session fencing · 版本协商</text>
+
+    <!-- ESP32 edge -->
+    <rect class="edge" x="55" y="835" width="1180" height="215" rx="12"/>
+    <text class="name" x="85" y="877" fill="#f0a020">ESP32-S3 硬件边缘（无 UI · 无电台状态权威）</text>
+    <text class="small" x="85" y="900">只搬运硬件信号：UART / PCM / GPIO / 心跳；不解析 Kenwood 命令，不决定发射所有权</text>
+
+    <rect class="card" x="100" y="920" width="240" height="95" rx="8"/>
+    <text class="h2" x="130" y="954" fill="#5fd08a">channel 0x01/02</text>
+    <text class="body" x="130" y="981">透明 IF-10B UART</text>
+    <text class="small" x="130" y="1003">4800 8N1 · M0 验电平</text>
+
+    <rect class="card" x="365" y="920" width="240" height="95" rx="8"/>
+    <text class="h2" x="395" y="954" fill="#6ba3d8">channel 0x03/04</text>
+    <text class="body" x="395" y="981">48 kHz PCM + seq</text>
+    <text class="small" x="395" y="1003">I2S 全双工 · 丢帧计数</text>
+
+    <rect class="safe" x="630" y="920" width="240" height="95" rx="8"/>
+    <text class="h2" x="660" y="954" fill="#f87171">channel 0x05</text>
+    <text class="body" x="660" y="981">PTT / MIC route / status</text>
+    <text class="small" x="660" y="1003">key ACK · 重连先释放</text>
+
+    <rect class="card" x="895" y="920" width="260" height="95" rx="8"/>
+    <text class="h2" x="925" y="954">local fail-safe</text>
+    <text class="body" x="925" y="981">MCU watchdog · 高阻复位</text>
+    <text class="small" x="925" y="1003">光耦默认开路</text>
+
+    <path class="green" d="M220,1015 L220,1080 L195,1080 L195,1125" marker-end="url(#mGreen)"/>
+    <path class="blue" d="M485,1015 L485,1080 L510,1080 L510,1125" marker-end="url(#mBlue)"/>
+    <path class="red" d="M750,1015 L750,1080 L770,1080 L770,1125" marker-end="url(#mRed)"/>
+
+    <!-- TS-940S hardware -->
+    <rect class="radio" x="55" y="1100" width="1180" height="230" rx="12"/>
+    <text class="name" x="85" y="1143">Kenwood TS-940S（原机功能保持）</text>
+    <text class="small" x="85" y="1168">本地旋钮、按键、麦克风、扬声器与发射仍独立工作</text>
+
+    <rect class="card" x="105" y="1200" width="180" height="80" rx="8"/>
+    <text class="h2" x="195" y="1236" text-anchor="middle" fill="#5fd08a">IF-10B</text>
+    <text class="small" x="195" y="1260" text-anchor="middle">PROM · UART</text>
+
+    <rect class="card" x="420" y="1200" width="180" height="80" rx="8"/>
+    <text class="h2" x="510" y="1236" text-anchor="middle" fill="#6ba3d8">ACC2 音频</text>
+    <text class="small" x="510" y="1260" text-anchor="middle">-3 · -9 · -11</text>
+
+    <rect class="safe" x="680" y="1200" width="180" height="80" rx="8"/>
+    <text class="h2" x="770" y="1236" text-anchor="middle" fill="#f87171">隔离 PTT</text>
+    <text class="small" x="770" y="1260" text-anchor="middle">ACC2-13 候选</text>
+
+    <rect class="card" x="940" y="1200" width="180" height="80" rx="8"/>
+    <text class="h2" x="1030" y="1236" text-anchor="middle" fill="#f0a020">45.05 MHz IF</text>
+    <text class="small" x="1030" y="1260" text-anchor="middle">高阻缓冲</text>
+
+    <path class="amber" d="M1120,1240 L1230,1240 L1230,1150 L1260,1150" marker-end="url(#mAmber)"/>
+
+    <!-- SDR to server -->
+    <rect class="card" x="1260" y="1090" width="270" height="130" rx="12"/>
+    <text class="h2" x="1290" y="1127">IF SDR / MSI2500</text>
+    <text class="body" x="1290" y="1158">MRRC 主机本地 USB</text>
+    <text class="body" x="1290" y="1184">device 独占 · 标准帧</text>
+    <text class="small" x="1290" y="1208">不经 ESP32 · 不进 /WSsdr</text>
+
+    <path class="purple" d="M1395,1090 L1395,608 L1240,608 L1210,608" marker-end="url(#mPurple)"/>
+    <text class="small" fill="#a78bfa" x="1415" y="1060">FFT / span</text>
+    <text class="small" fill="#a78bfa" x="1415" y="1080">→ ScopeHandler</text>
+
+    <!-- forbidden strip -->
+    <rect class="zone" x="55" y="1345" width="1475" height="42" rx="8"/>
+    <text class="body" x="80" y="1372">明确不用：Hamlib · rigctld · SDR++ · WSJT-X · 虚拟声卡 · ESP32 Web UI · 第二套 PTT</text>
+
+    <!-- legend -->
+    <line class="green" x1="80" y1="760" x2="112" y2="760"/>
+    <text class="small" x="122" y="764">CAT</text>
+    <line class="blue" x1="180" y1="760" x2="212" y2="760"/>
+    <text class="small" x="222" y="764">Audio</text>
+    <line class="purple" x1="300" y1="760" x2="332" y2="760"/>
+    <text class="small" x="342" y="764">SDR USB</text>
+    <line class="red" x1="440" y1="760" x2="472" y2="760"/>
+    <text class="small" x="482" y="764">PTT</text>
+    <line class="web" x1="545" y1="760" x2="577" y2="760"/>
+    <text class="small" x="587" y="764">Wi-Fi edge</text>
+    <line class="amber" x1="675" y1="760" x2="707" y2="760"/>
+    <text class="small" x="717" y="764">IF</text>
+  </g>
+</svg>

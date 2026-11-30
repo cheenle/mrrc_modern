@@ -123,6 +123,12 @@
 </thead>
 <tbody>
 <tr>
+<td>SDD V3.32</td>
+<td>2026-11-28</td>
+<td>Kimi</td>
+<td><strong>新增 AD-044：MRRC Watch 接入盒子代刷。</strong> 新增 <code class="scope-code">/watch</code> 与 <code class="scope-code">/api/watch/*</code>，复用 Passport 的合并镜像下载、SHA-256、串口安全过滤、esptool 和 NVS 回读框架，独立 <code class="scope-code">downloads/watch/firmware.json</code>。共享层仅增加 <code class="scope-code">Build.nvs_size</code> 与可选 <code class="scope-code">image</code>/<code class="scope-code">expected</code>，Passport 默认行为不变；Watch 使用 ESP32-S3、16 MB/DOUT、NVS <code class="scope-code">0x9000/0x4000</code>、namespace <code class="scope-code">mrrc</code>，除网络配置外写入盒子当前公开 TLS 证书、麦克风增益、音量和亮度。刷完回读全部字符串/I32 并逐字段比对，Wi-Fi 与服务器口令均脱敏。发布工具 <code class="scope-code">dev_tools/make_watch_firmware.py</code> 生成 S3/DOUT/16 MB 目录。专项回归 47 项通过（Passport 30、Watch 6、Passport 发布 11）；同日真机验证：共享 <code class="scope-code">watch_flash.run_flash()</code> 正确识别 ESP32-S3 QFN56，合并镜像与 <code class="scope-code">mrrc</code> NVS 回读一致，重启后 <code class="scope-code">link_up=true</code>。生产盒子升级到 1.29.2 · FP89，官网目录发布完成；随后通过生产 <code class="scope-code">/api/watch/flash</code> 再刷一块 Watch，NVS 回读成功，Wi-Fi、服务器、证书及设备参数均正确。</td>
+</tr>
+<tr>
 <td>SDD V3.31</td>
 <td>2026-11-25</td>
 <td>pi</td>
@@ -1259,6 +1265,10 @@ SDD V2.15 | 2026-07-31 | Codex | <strong>Windows TX end-to-end audit and diagnos
 <td>The box flashes MRRC-Passport over its own USB: <code class="scope-code">python -m esptool</code> on the box, a firmware catalog in <code class="scope-code">downloads/passport/firmware.json</code> (never inside <code class="scope-code">latest.json</code>), provisioning written as an NVS page at <code class="scope-code">0x9000</code> byte-identical to ESP-IDF’s generator, and every failure reported as a failure — wrong chip before the first write, hash mismatch, read-back mismatch, no esptool (501)</td>
 </tr>
 <tr>
+<td>AD-044</td>
+<td>The box also flashes MRRC Watch: a shared download/port-filter/esptool/read-back framework with <code class="scope-code">passport_flash</code>, 16 MB/DOUT and an NVS page at <code class="scope-code">0x9000</code> in namespace <code class="scope-code">mrrc</code> that carries the box’s current public TLS certificate alongside Wi-Fi/server credentials and audio/display gains</td>
+</tr>
+<tr>
 <td>AD-034</td>
 <td>G7250 over the LAN (Icom RS-BA1): three UDP streams on three sockets (control 50001 / CI-V 50002 / audio 50003) with the local ports announced before the stream request; <code class="scope-code">transport.py</code> wraps the tunnel as a serial-port lookalike so <code class="scope-code">CivController</code> is unchanged; <code class="scope-code">MRRC_G7250_NET=1</code> moves CAT + spectrum + audio together, falling back to serial with the reason in the log. Five byte-level facts measured on the field unit (type byte 0x00, 16-bit big-endian status ports, token at 0x1C little-endian, per-stream sessions, repeated tunnel-open)</td>
 </tr>
@@ -1279,7 +1289,7 @@ SDD V2.15 | 2026-07-31 | Codex | <strong>Windows TX end-to-end audit and diagnos
 <footer class="scope-footer" style="margin-top: 0;">
     <div class="container">
         <div class="footer-bottom">
-            <p>&copy; 2026 MRRC Modern Project · V3.31 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
+            <p>&copy; 2026 MRRC Modern Project · V3.32 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
         </div>
     </div>
 </footer>

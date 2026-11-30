@@ -379,6 +379,10 @@
 <p><strong>Problem</strong>: Polling too fast floods the serial port; too slow makes the UI feel unresponsive. Some fields (S-meter) change rapidly; others (filter width) rarely.</p>
 <p><strong>Rationale</strong>: Fast path keeps only <code class="scope-code">FA/MD0/SM0</code> at 100ms. <code class="scope-code">VS/FB</code> run separately at 500ms, so active-VFO tracking does not bloat the IF loop. TX status and TX meters are independent 500ms tasks; TX meter polling includes <code class="scope-code">RM3/RM4/RM5/RM6</code> and is TX-only. Settings (2s) include <code class="scope-code">RG0</code>, <code class="scope-code">MS</code>, and tuner state; slow telemetry (5s) includes <code class="scope-code">RM7/RM8</code>, <code class="scope-code">PR</code>, <code class="scope-code">AO</code>, and <code class="scope-code">RI0</code>. Poll query timeout is 0.25s to cap lock occupancy.</p>
 <p><strong>Consequences</strong>: <code class="scope-code">PollScheduler</code> owns task-level cadence and backpressure controls (<code class="scope-code">skip_next_poll()</code>, short pause after user command, and <code class="scope-code">_cancel_polls</code> awareness). CAT errors remain per-command and non-fatal. Since V1.7, poll loops re-check skip state AFTER each in-flight query response and discard stale reads (a mid-flight <code class="scope-code">SH0;</code> response previously overwrote a just-set filter width); the filter set path additionally verifies with a 150 ms <code class="scope-code">SH0;</code> read-back.</p>
+<p><strong>Amendment (2026-11-26)</strong>: the two read-time guards are not sufficient for the IF tier, because <code class="scope-code">_poll_if</code> keeps collecting after <code class="scope-code">FA</code> (it reads <code class="scope-code">MD0</code>, then <code class="scope-code">SM0</code>) and those queries queue behind the operator’s writes on the same serial lock. A frequency read taken <em>before</em> a user set could therefore be applied <em>after</em> it: field log, W103D box + FT-710 + terminal on public IPv6</p>
+<pre class="scope-code"><code>38.588  vfo_a_freq 7050000 -&gt; 7051000  [ws_terminal]    &lt;- operator
+38.920  vfo_a_freq 7051000 -&gt; 7050000  [poll _poll_if]  &lt;- 332 ms later</code></pre>
+<p>The setter’s own 1 s <code class="scope-code">skip_next_poll("if")</code> was in force at .920, and both read-time guards had already passed at .3xx — what changed between them was the operator’s set. <code class="scope-code">_poll_if</code> now records the instant <code class="scope-code">FA</code> was read and drops <code class="scope-code">vfo_a_freq</code> from the batch if <code class="scope-code">skip_next_poll("if")</code> was armed <strong>after</strong> that instant; <code class="scope-code">mode</code>/<code class="scope-code">s_meter</code> from the same batch are kept (they are not what the operator moved). Comparing against the read time rather than the remaining window is what makes it exact: it still fires when the window has already expired, and it never fires for a read taken after the set. Regression test: <code class="scope-code">tests/test_poll_scheduler.py::StaleFrequencyReadTests</code>.</p>
 <h2 id="ad-010-memory-channels-as-server-side-json">AD-010: Memory Channels as Server-Side JSON</h2>
 <table class="scope-table">
 <colgroup>
@@ -853,6 +857,11 @@
 <td>AD-043</td>
 <td>The box is the flashing station for MRRC-Passport: <code class="scope-code">esptool</code> runs on the box (<code class="scope-code">python -m esptool</code>), the firmware catalog lives in <code class="scope-code">downloads/passport/firmware.json</code> (never inside <code class="scope-code">latest.json</code>), provisioning is written as an NVS page at <code class="scope-code">0x9000</code> by ~80 lines of stdlib code that are <strong>byte-identical</strong> to ESP-IDF’s own generator, and every failure (wrong chip, hash mismatch, read-back mismatch, no esptool) is reported as a failure — never as “done”</td>
 <td>Implemented offline (2026-11-25); real-board acceptance pending</td>
+</tr>
+<tr>
+<td>AD-044</td>
+<td>The same flashing station serves MRRC Watch: one shared plan/flash/read-back framework (<code class="scope-code">watch_flash</code> reuses <code class="scope-code">passport_flash</code>), but 16 MB/DOUT, an NVS page at <code class="scope-code">0x9000</code> whose namespace is <code class="scope-code">mrrc</code> and which additionally carries the box’s current public TLS certificate plus mic/volume/backlight gains; wrong chip, wrong SHA, illegal certificate or parameter, and read-back mismatch all fail rather than report success</td>
+<td>Implemented offline (2026-11-29); real-board acceptance pending</td>
 </tr>
 </tbody>
 </table>
@@ -1703,6 +1712,41 @@
 </tr>
 </tbody>
 </table>
+<h2 id="ad-044-盒子代刷-mrrc-watch-复用-passport-刷写链扩展-nvs-schema-与芯片参数">AD-044: 盒子代刷 MRRC Watch —— 复用 Passport 刷写链，扩展 NVS schema 与芯片参数</h2>
+<table class="scope-table">
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr>
+<th>Attribute</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Type</td>
+<td>Deployment / Provisioning / Safety</td>
+</tr>
+<tr>
+<td>Status</td>
+<td>Implemented + 生产盒子/官网部署 + Watch 真机回读验证（2026-11-28）</td>
+</tr>
+<tr>
+<td>Decision</td>
+<td>①新增独立 <code class="scope-code">/watch</code>、<code class="scope-code">/api/watch/*</code> 与 <code class="scope-code">downloads/watch/firmware.json</code>，不污染 Passport 目录或 <code class="scope-code">latest.json</code>；②<code class="scope-code">passport_flash.Build</code> 增加 <code class="scope-code">nvs_size</code>，<code class="scope-code">run_flash()</code> 接受可选 <code class="scope-code">image</code>/<code class="scope-code">expected</code>，共享下载、串口过滤、esptool 计划、芯片识别与回读逻辑，Passport 默认输入输出不变；③Watch 使用 ESP32-S3、16 MB/DOUT、NVS <code class="scope-code">0x9000/0x4000</code>、namespace <code class="scope-code">mrrc</code>，写入 Wi-Fi、服务器、<code class="scope-code">port</code>、<code class="scope-code">tls_cert</code>、<code class="scope-code">mic_gain</code>、<code class="scope-code">volume</code>、<code class="scope-code">backlight</code>；④盒子当前实际提供服务的公开 PEM 作为默认证书，密码只从请求或服务端环境取得；⑤写入后解析整个 NVS，字符串和 I32 均与意图一致才报告成功。</td>
+</tr>
+<tr>
+<td>Alternatives</td>
+<td>复制一套 Watch 刷机器件 ⇒ 串口安全与回读修复会分叉；把 Watch 当 Passport 的固定 ESP32-C3 处理 ⇒ 错芯片与 flash 参数可直接造成启动循环；不写证书 ⇒ Watch 的 TLS 固定校验会主动离线；回显密码或把 PEM 当秘密 ⇒ 前者扩大泄露面，后者妨碍公开证书配置。</td>
+</tr>
+<tr>
+<td>Consequences</td>
+<td>①<code class="scope-code">dev_tools/make_watch_firmware.py</code> 从 <code class="scope-code">flash_args</code> 生成合并镜像，目录显式携带 <code class="scope-code">chip=esp32s3</code>、<code class="scope-code">flashMode=dout</code>、<code class="scope-code">flashSize=16MB</code>、<code class="scope-code">nvsSize=16384</code>；②盒子 API 复用 <code class="scope-code">_passport_forbidden</code>，listen/SDR 均 403，电台串口及同 USB 设备的其他接口永不可选；③Wi-Fi 与服务器口令在页面、异常和服务端日志中均脱敏，证书可公开但不进日志；④<code class="scope-code">tests/test_watch_flash.py</code> 覆盖 NVS 往返、参数/证书校验、双口令脱敏、S3 目录与发布件，Passport 原测试保持全绿。</td>
+</tr>
+</tbody>
+</table>
 <h2 id="ad-042-终端下行队列的溢出策略-保最新频谱让路持键静默">AD-042: 终端下行队列的溢出策略 —— 保最新、频谱让路、持键静默</h2>
 <table class="scope-table">
 <colgroup>
@@ -1814,7 +1858,7 @@
 <footer class="scope-footer" style="margin-top: 0;">
     <div class="container">
         <div class="footer-bottom">
-            <p>&copy; 2026 MRRC Modern Project · V3.31 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
+            <p>&copy; 2026 MRRC Modern Project · V3.32 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
         </div>
     </div>
 </footer>

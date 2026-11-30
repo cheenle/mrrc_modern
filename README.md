@@ -41,6 +41,19 @@ MRRC_RADIO_MODEL=ic7300 MRRC_SERIAL_PORT=/dev/ttyUSB0 MRRC_BAUD_RATE=115200 pyth
 
 `MRRC_RADIO_MODEL` defaults to `ft710`, so it may be omitted for the FT-710. For IC-7300/MK2 scope data, set the radio menu to `CI-V USB Port = Unlink from [REMOTE]` and explicitly select `CI-V USB Baud Rate = 115200` (not Auto). Open `http://localhost:8888` in a browser. **Default password: change it immediately** — see [SECURITY_GUIDE.md](SECURITY_GUIDE.md).
 
+### Box-assisted terminal flashing
+
+A box can flash embedded terminals over USB and provision them in the same job:
+
+- `/passport` — ESP32-C3 Passport firmware and Wi-Fi/server NVS.
+- `/watch` — ESP32-S3 AMOLED Watch firmware (16 MB/DOUT), Wi-Fi/server settings,
+  the box's current public TLS certificate, mic gain, volume and backlight.
+
+Both pages verify the published firmware SHA-256, exclude the radio's own serial
+ports, write the merged image at `0x0`, then write and read back NVS before
+reporting success.  Passwords never appear in the job log.  Watch settings can
+later be edited at `http://<watch-ip>/config`.
+
 ### Windows Desktop Installer
 
 Windows 11/12 users can install the desktop package — no Python install

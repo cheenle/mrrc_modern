@@ -5,7 +5,7 @@ const ASSETS = [
     '/index.html',
     '/ft710.css?v=28',
     '/ft710_main.js?v=47',
-    '/ft710_ui.js?v=51',
+    '/ft710_ui.js?v=52',
     '/modules/ptt_manager.js?v=17',
     '/modules/settings_manager.js?v=16',
     '/modules/atr1000.js?v=5',

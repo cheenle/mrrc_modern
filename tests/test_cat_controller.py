@@ -16,6 +16,47 @@ from backends.ft710.cat_controller import CatController
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
+class SquelchPolarityTests(unittest.IsolatedAsyncioTestCase):
+    """`SQ` counts *down* from open: 000 is the tightest gate, 100 the loosest.
+
+    Measured on an FT-710 (2026-11-30) with `RF/SQL VR = SQL(FM only)`:
+
+        SQ0100 -> 121/121 audio frames, peak 32768
+        SQ0050 -> 124/124
+        SQ0000 ->   1/121  (silent)
+
+    The UI slider is documented as "0 = always open, larger = quieter", so the
+    operator-facing number is the complement of what goes on the wire.  Every
+    other CAT command in this backend is a straight passthrough, which is
+    exactly why this one needs a test: a future "simplify the mapping" edit
+    would silently invert the operator's squelch again.
+    """
+
+    async def test_max_ui_value_sends_the_tightest_gate(self):
+        cat = CatController(port="/dev/null")
+        cat._connected = True
+        cat._ser = mock.MagicMock()
+        cat._write = AsyncMock()
+        self.assertTrue(await cat.set_squelch(100))
+        cat._write.assert_awaited_with(b"SQ0000;")
+
+    async def test_zero_ui_value_sends_the_loosest_gate(self):
+        cat = CatController(port="/dev/null")
+        cat._connected = True
+        cat._ser = mock.MagicMock()
+        cat._write = AsyncMock()
+        self.assertTrue(await cat.set_squelch(0))
+        cat._write.assert_awaited_with(b"SQ0100;")
+
+    async def test_a_mid_value_is_mirrored(self):
+        cat = CatController(port="/dev/null")
+        cat._connected = True
+        cat._ser = mock.MagicMock()
+        cat._write = AsyncMock()
+        await cat.set_squelch(25)
+        cat._write.assert_awaited_with(b"SQ0075;")
+
+
 # ── Command Formatting Tests (no serial needed) ──────────────────────
 
 class CatCommandFormattingTests(unittest.TestCase):

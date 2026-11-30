@@ -306,7 +306,14 @@
         <div class="row">
           <div>
             <label for="mic_gain_db">麦克风增益（0–36 dB，3 dB 步进）</label>
-            <input type="number" id="mic_gain_db" min="0" max="36" step="3" value="18" />
+            <input
+              type="number"
+              id="mic_gain_db"
+              min="0"
+              max="36"
+              step="3"
+              value="18"
+            />
           </div>
           <div>
             <label for="volume">扬声器音量（0–100）</label>
@@ -314,10 +321,20 @@
           </div>
           <div>
             <label for="backlight">屏幕亮度（5–100%）</label>
-            <input type="number" id="backlight" min="5" max="100" step="5" value="80" />
+            <input
+              type="number"
+              id="backlight"
+              min="5"
+              max="100"
+              step="5"
+              value="80"
+            />
           </div>
         </div>
-        <p class="hit">这些值与 Wi-Fi、服务器配置一起写入 NVS，刷完即可使用；之后也能通过 Watch 的设置页修改。</p>
+        <p class="hit">
+          这些值与 Wi-Fi、服务器配置一起写入 NVS，刷完即可使用；之后也能通过
+          Watch 的设置页修改。
+        </p>
       </div>
 
       <div class="card">

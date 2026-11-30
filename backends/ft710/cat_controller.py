@@ -623,7 +623,21 @@ class CatController:
         return await self.set(f"PS{1 if on else 0}")
 
     async def set_squelch(self, value: int) -> bool:
-        return await self.set(f"SQ0{value:03d}")
+        """Write the operator-facing squelch (0 = always open, 100 = tightest).
+
+        The radio counts the other way: `SQ0000` is the *tightest* gate and
+        `SQ0100` the loosest.  Measured on an FT-710, 2026-11-30, with
+        `RF/SQL VR = SQL(FM only)`:
+
+            SQ0100 -> 121/121 audio frames, peak 32768
+            SQ0050 -> 124/124
+            SQ0000 ->   1/121  (silent)
+
+        Passing the UI value straight through meant "slide left to open the
+        squelch" silenced the receiver — the operator sees a dead radio while
+        the S-meter reads full scale.
+        """
+        return await self.set(f"SQ0{100 - max(0, min(100, int(value))):03d}")
 
     async def set_mic_gain(self, value: int) -> bool:
         return await self.set(f"MG{value:03d}")

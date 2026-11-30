@@ -354,12 +354,12 @@ class StateBroadcastLogicTests(unittest.TestCase):
         index_source = Path("static/index.html").read_text(encoding="utf-8")
         self.assertIn('ft710.css?v=28', index_source)
         self.assertIn('ft710_main.js?v=47', index_source)
-        self.assertIn('ft710_ui.js?v=51', index_source)
+        self.assertIn('ft710_ui.js?v=52', index_source)
 
         sw_source = Path("static/sw.js").read_text(encoding="utf-8")
         self.assertIn("const CACHE = 'mrrc-v69'", sw_source)
         self.assertIn("'/ft710_main.js?v=47'", sw_source)
-        self.assertIn("'/ft710_ui.js?v=51'", sw_source)
+        self.assertIn("'/ft710_ui.js?v=52'", sw_source)
 
 
 class FrontendNewModelContractTests(unittest.TestCase):
@@ -1716,7 +1716,7 @@ class RecordingsPanelContractTests(unittest.TestCase):
     CACHED_ASSETS = {
     "ft710.css": (28, "d403d1d9a628"),
     "ft710_main.js": (47, "08886eec29eb"),
-    "ft710_ui.js": (51, "845be56bed2c"),
+    "ft710_ui.js": (52, "827020465d9b"),
     "modules/ptt_manager.js": (17, "b9724baf1479"),
     "modules/settings_manager.js": (16, "49b5ad76278f"),
     "modules/atr1000.js": (5, "4228cc3ffa17"),

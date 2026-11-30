@@ -2699,7 +2699,8 @@ function showSettingsPanel() {
     }
 
     addSlider('slider-sql', 'val-sql', 'SQL', 0, 100, sqlValue,
-              '静噪门限：0 = 常开，越大越静。显示的是电台回读的当前值',
+              '静噪门限：0 = 常开，越大越静。仅在电台 RF/SQL VR 设为 "SQL" 时生效'
+              + '（设为 RF 时旋钮管增益，静噪不参与）',
               function(v) {
                   sendCommand('squelch', v);
                   radioState.squelch = v;   // 乐观更新；Icom 的 5 s 回读会纠正

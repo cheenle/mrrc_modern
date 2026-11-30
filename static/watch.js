@@ -235,14 +235,19 @@ async function go() {
         setState('地址不要带端口 —— 端口填在「端口」那一格', 'bad');
         return;
     }
-    if (!/^\d+$/.test(payload.srv_port) || +payload.srv_port < 1 ||
-        +payload.srv_port > 65535) {
+    if (!/^\d+$/.test(payload.srv_port) || +payload.srv_port < 1 || +payload.srv_port > 65535) {
         setState('端口要是 1-65535 的数字', 'bad');
         return;
     }
-    if (payload.mic_gain_db % 3 || payload.mic_gain_db < 0 || payload.mic_gain_db > 36 ||
-        payload.volume < 0 || payload.volume > 100 ||
-        payload.backlight < 5 || payload.backlight > 100) {
+    if (
+        payload.mic_gain_db % 3 ||
+        payload.mic_gain_db < 0 ||
+        payload.mic_gain_db > 36 ||
+        payload.volume < 0 ||
+        payload.volume > 100 ||
+        payload.backlight < 5 ||
+        payload.backlight > 100
+    ) {
         setState('麦克风、音量或亮度参数超出范围', 'bad');
         return;
     }

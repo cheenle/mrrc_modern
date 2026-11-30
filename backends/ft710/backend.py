@@ -209,7 +209,11 @@ class FT710Backend(RadioBackend):
             # knob never reached the UI and the slider was a one-way echo.  The
             # answer shape is the family's ("SQ0nnn;"), the same one AG0/RG0/PC
             # already parse here.
-            ("squelch", item("SQ0", lambda r: int(r[2:]) if len(r) > 2 else None)),
+            # `SQ` counts down from open (see CatController.set_squelch): the
+            # operator-facing value is 100 - raw, so a slider at 0 means the
+            # gate is wide open.
+            ("squelch", item("SQ0", lambda r: (100 - int(r[2:]))
+                             if len(r) > 2 and r[2:].strip().isdigit() else None)),
             ("preamp", item("PA0", lambda r: int(r[3:]) if len(r) > 3 else None)),
             ("attenuator", item("RA0", lambda r: int(r[3:]) if len(r) > 3 else None)),
             ("noise_blanker", item("NB0", lambda r: r.endswith("1") if r else False)),

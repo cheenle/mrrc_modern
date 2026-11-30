@@ -17,11 +17,11 @@
     "size": 171397986
   },
   "boxLine": {
-    "version": "1.29.4",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.4.tar.gz",
-    "sha256": "4c245bb133295961b5d8646a3bf762807e1c76e6eae66210cb5f82df6e2fee27",
-    "size": 8748984,
-    "fixpack": "FP91",
-    "notes": "RX 音频按墙钟走：累积 deadline 取代相对休眠（47.9→50.0 ticks/s）、预算改为额外块数（0.93x→1.00x）、单次只交一块（帧粒度 100ms→20ms）；补上 11-29 SEGV 的 lifecycle 锁；启动后 gc.freeze()；PTT 释放守卫；终端丢帧按 channel 剥离后计价；每条操作者 CAT 命令写入日志（电台 USB 音频静默的下一次现场能指认元凶）。"
+    "version": "1.29.5",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.5.tar.gz",
+    "sha256": "a6e82bb53835d149510de803798d2155edb4f3507cc700d754fa0e1c710795b6",
+    "size": 8749497,
+    "fixpack": "FP92",
+    "notes": "静噪滑块方向一直是反的：SQ0000 是最严门限（实测 1/121 帧有声），SQ0100 才最松，而 UI 文案写的是 0 = 常开 —— 往左拖「关静噪」实际拧到最严。set 与轮询现在都取补，方向与文案一致。另注：静噪参不参与由电台 OPERATION SETTING → GENERAL → RF/SQL VR 决定（默认 RF 时完全不影响）。"
   }
 }

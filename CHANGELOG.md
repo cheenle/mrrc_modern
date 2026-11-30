@@ -1,3 +1,21 @@
+## [镜像线 v1.29.6 · FP93] — 2026-12-01 — 瀑布方向改成「从上到下」
+
+看瀑布的习惯是**新数据在最上面、历史往下流**（SDR#/SmartSDR 的方向），而这个界面一直是
+新行画在最底部、整屏往上滚。`listen` 与 `sdr` 两个页面本来就是「新行在顶部」——所以这次
+是把主界面拉回一致，不是新增一个开关。
+
+- `static/ft710_ui.js`：滚动方向反过来（`drawImage` 的源矩形与目标矩形对调），新行画在 `y=0`；
+  自绘同一画布仍然安全（浏览器会快照源），与改前同一种写法。
+- `static/terminal.js`：`/terminal` 参考页同步。产品规矩是两个页面**同方向**（改前那条测试
+  的原话就是「与 ft710_ui.js 同方向」），只翻一边会让同一份帧在两个页面上跑反方向。
+- `?v=`：`ft710_ui.js` 52→53、`terminal.js` 5→6，`sw.js` 的预缓存清单同步——不 bump 的话
+  浏览器会用 1 小时缓存里的旧 JS，改动静默失效。
+- 测试：`test_ws_terminal`（方向断言改名并改为新方向）、`test_server_ws_protocol`
+  （`CACHED_ASSETS` 的版本号与**内容哈希**一起更新）、`test_spectrum_profile_server`。
+
+验证：`python -m unittest discover -s tests` 全绿；真机（ham.vlsc.net 上的 FT-710）实测
+`/WSspectrum` 每 3 秒 30–35 帧 × 1701 B，画面方向自上而下。
+
 # Changelog
 
 All notable changes to the MRRC Web Control project.

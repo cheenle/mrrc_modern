@@ -17,11 +17,11 @@
     "size": 171397986
   },
   "boxLine": {
-    "version": "1.29.5",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.5.tar.gz",
-    "sha256": "a6e82bb53835d149510de803798d2155edb4f3507cc700d754fa0e1c710795b6",
-    "size": 8749497,
-    "fixpack": "FP92",
-    "notes": "静噪滑块方向一直是反的：SQ0000 是最严门限（实测 1/121 帧有声），SQ0100 才最松，而 UI 文案写的是 0 = 常开 —— 往左拖「关静噪」实际拧到最严。set 与轮询现在都取补，方向与文案一致。另注：静噪参不参与由电台 OPERATION SETTING → GENERAL → RF/SQL VR 决定（默认 RF 时完全不影响）。"
+    "version": "1.29.6",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.6.tar.gz",
+    "sha256": "5f87fa12179bbf43b28294bcf4fab44c49b5cee3bbbd629b4c1b3aa6dc1f0cd8",
+    "size": 8749616,
+    "fixpack": "FP93",
+    "notes": "瀑布方向改成「从上到下」：新行画在顶部、历史往下流（listen/sdr 两个页面本来就是这方向）。ft710_ui.js 52→53、terminal.js 5→6，sw.js 预缓存同步；不改安装版本。"
   }
 }

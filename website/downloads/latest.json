@@ -17,11 +17,11 @@
     "size": 171397986
   },
   "boxLine": {
-    "version": "1.29.8",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.8.tar.gz",
-    "sha256": "7b6d920529f9fb1765994b1647a5e32e5ce695338a3fbf7b296bca59fcf88a92",
-    "size": 8751254,
-    "fixpack": "FP95",
-    "notes": "1.29.7 的补丁：入口 URL 带端口（家宽节点 :1396）时不再被 connect() 丢掉 —— 回包里有 entry 就原样回传，证书名仍取主机名。不改安装版本。"
+    "version": "1.29.10",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.10.tar.gz",
+    "sha256": "ee16e4bd3dcb5319d57ca1147d8c7dbe683ccc27982d6d9ab82dae0d4f2d186e",
+    "size": 8755651,
+    "fixpack": "FP97",
+    "notes": "双隧道开机恢复：重启后从 frpc-<label>-<node>.toml 重建副节点（IPv6 闸 + 30 分钟冷却不变）。1.29.9 的补丁。"
   }
 }

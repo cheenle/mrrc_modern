@@ -45,7 +45,7 @@ echo " remote: $REMOTE_USER@$REMOTE_HOST:$WEBROOT"
 echo
 
 # ── sanity: the files the page references must exist ──
-REQUIRED=(index.html css/handheld.css css/octen.css images/ui_rx.png images/ui_tx.png images/ui_rx_vol.png)
+REQUIRED=(index.html css/handheld.css css/octen.css images/ui_rx.png images/ui_tx.png images/ui_rx_vol.png images/family.jpg images/passport.jpg images/touch.jpg images/watch.jpg)
 for f in "${REQUIRED[@]}"; do
     if [ ! -f "$HERE/$f" ]; then
         echo "${RED}missing required file: $f${NC}"

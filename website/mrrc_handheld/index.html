@@ -5,15 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="MRRC Handheld — 把廉价小音箱改造成 MRRC Modern 手持电台终端。两种机型：ESP32-S3（Opus 16 kHz、12 fps 瀑布、无 LVGL）与 ESP32-C3（PCM16 16 kHz、单条 WebSocket、LVGL 9）。频谱+瀑布、PTT、双向语音、S 表与发射功率/驻波。"
+      content="MRRC 手持终端 · ESP32 家族：S3 小屏、C3 口袋机、触摸双板与 AMOLED 手表四台固件。共用 MRRC Modern 服务器、同一条 PTT 安全链，各自取舍不同。"
     />
     <meta name="author" content="BG1SB" />
     <meta name="theme-color" content="#0b0d10" />
-    <title>MRRC Handheld · 手持电台终端（ESP32-S3 / ESP32-C3）</title>
+    <title>MRRC 手持终端 · ESP32 家族（Handheld / Passport / Touch / Watch）</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap"
       rel="stylesheet"
     />
     <link
@@ -21,7 +21,7 @@
       href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
     />
     <link rel="stylesheet" href="css/octen.css?v=1" />
-    <link rel="stylesheet" href="css/handheld.css?v=1" />
+    <link rel="stylesheet" href="css/handheld.css?v=3" />
     <link
       rel="icon"
       type="image/svg+xml"
@@ -35,207 +35,533 @@
       <header class="hh-hero">
         <div>
           <div class="hh-tags">
-            <span class="hh-tag hot">两种机型</span>
-            <span class="hh-tag">ESP32-S3 · Opus</span>
-            <span class="hh-tag">ESP32-C3 · PCM16</span>
-            <span class="hh-tag">ESP-IDF 5.4</span>
-            <span class="hh-tag">直连 MRRC Modern</span>
+            <span class="hh-tag hot">4 个固件</span>
+            <span class="hh-tag">ESP32-S3 / C3</span>
+            <span class="hh-tag">Opus / PCM16</span>
+            <span class="hh-tag">触摸 / 按键</span>
+            <span class="hh-tag">单路 / 四路 WebSocket</span>
           </div>
-          <h1>MRRC <em>Handheld</em><br />手持电台终端</h1>
+          <h1>MRRC 手持终端<br /><em>ESP32 家族</em></h1>
           <p class="lead">
-            把便宜的小音箱改造成 MRRC Modern 的手持操作终端：实时频谱与瀑布、一键 PTT、
-            双向语音、S 表与发射功率/驻波。同一个协议、同一套界面语言，两种硬件各自取舍：
-            <strong>S3 版</strong>跑 Opus、12 fps 高刷瀑布；<strong>C3 版</strong>去掉 codec
-            换 PCM16，把省下的 CPU 全给频谱与网络。
+            四块 ESP32 板，跑同一套 MRRC Modern 协议，各自取舍不同。
+            <strong>Handheld</strong> 用小屏和 Opus 省上行流量；<strong>Passport</strong>
+            去掉 PSRAM 压低成本；<strong>Touch</strong> 加触摸和大屏；<strong>Watch</strong>
+            把 AMOLED 戴在手上。它们都做同一件事：把远端电台变成一台拿在手里的前面板。
           </p>
           <div class="hh-buttons">
-            <a class="hh-btn primary" href="#build">
-              <i class="fas fa-terminal"></i> 编译与烧写
+            <a class="hh-btn primary" href="#family">
+              <i class="fas fa-table-cells-large"></i> 四台对比
             </a>
-            <a class="hh-btn" href="#hardware">
-              <i class="fas fa-microchip"></i> 硬件与引脚
+            <a class="hh-btn" href="#choose">
+              <i class="fas fa-compass"></i> 怎么选
             </a>
-            <a
-              class="hh-btn"
-              href="https://github.com/cheenle/mrrc-handheld"
-              target="_blank"
-              rel="noopener"
-            >
-              <i class="fab fa-github"></i> 源码仓库
+            <a class="hh-btn" href="#repos">
+              <i class="fab fa-github"></i> 源码
             </a>
           </div>
         </div>
-        <div class="hh-hero-shot">
-          <img src="images/ui_rx.png" alt="MRRC Handheld 接收界面" />
-        </div>
+        <figure class="hh-hero-shot">
+          <img
+            src="images/family.jpg"
+            width="1600"
+            height="900"
+            alt="Passport、mrrc-touch 3.5 寸板与 mrrc-watch 三台实机"
+          />
+          <figcaption>实机：Passport · mrrc-touch 3.5 寸板 · mrrc-watch（左到右）</figcaption>
+        </figure>
       </header>
 
-      <!-- ── 两机型 ───────────────────────────────────── -->
-      <section class="hh-section" id="variants">
-        <h2><span class="num">01</span>两种机型</h2>
+      <nav class="hh-toc" aria-label="本页目录">
+        <a href="#family">四台机器</a>
+        <a href="#common">共同架构</a>
+        <a href="#handheld">Handheld</a>
+        <a href="#passport">Passport</a>
+        <a href="#touch">Touch</a>
+        <a href="#watch">Watch</a>
+        <a href="#build">编译与烧写</a>
+        <a href="#limits">边界</a>
+      </nav>
+
+      <!-- ── 四台机器 ─────────────────────────────────── -->
+      <section class="hh-section" id="family">
+        <h2><span class="num">01</span>四台机器，四种取舍</h2>
         <p class="sub">
-          同一套 MRRC Modern 协议，两种硬件各自取舍。选择取决于你更在意
-          <em>音频质量</em>还是<em>频谱刷新率与成本</em>。
+          它们都连同一台 MRRC Modern 服务器。差别在屏幕、输入方式、音频编码和内存预算。
+          先看一张表，再决定从哪一台读起。
         </p>
-        <div class="hh-grid">
-          <div class="hh-card">
-            <h3><i class="fas fa-microchip"></i>S3 版 · 星光立方 xz-02</h3>
-            <p>
-              ESP32-S3（双核 240 MHz + 8 MB PSRAM）。<strong>Opus 16 kHz</strong> 双向语音，
-              上行只要 12–24 kbps；手绘 framebuffer，<strong>12 fps</strong> 瀑布，
-              240×240 无 LVGL，有余量跑更重的界面。
-            </p>
+
+        <div class="hh-family-grid">
+          <article class="hh-device">
+            <div class="hh-device-head">
+              <span class="hh-device-icon"><i class="fas fa-microchip"></i></span>
+              <div>
+                <h3>mrrc-handheld</h3>
+                <p class="hh-device-sub">S3 小屏 · Opus</p>
+              </div>
+            </div>
+            <p>原始的小方块方案。240×240 屏，三颗按键，四路 WebSocket。</p>
+            <ul>
+              <li><strong>主控</strong> ESP32-S3 · 8 MB PSRAM</li>
+              <li><strong>屏幕</strong> 240×240 ST7789 · 无触摸</li>
+              <li><strong>音频</strong> Opus 上行 12–24 kbps</li>
+            </ul>
+            <div class="hh-device-foot">
+              <span class="hh-badge">已上机</span>
+              <a href="#handheld">看这一台 →</a>
+            </div>
+          </article>
+
+          <article class="hh-device">
+            <div class="hh-device-head">
+              <span class="hh-device-icon"><i class="fas fa-passport"></i></span>
+              <div>
+                <h3>mrrc-passport</h3>
+                <p class="hh-device-sub">C3 口袋机 · PCM16</p>
+              </div>
+            </div>
+            <p>60×95×8.5 mm、50 g。没有 PSRAM，没有触摸，三颗按键共用一条 ADC 梯。</p>
+            <ul>
+              <li><strong>主控</strong> ESP32-C3 · 400 KB SRAM</li>
+              <li><strong>屏幕</strong> 240×320 圆角屏 · 三键</li>
+              <li><strong>音频</strong> PCM16 16 kHz · 单路</li>
+            </ul>
+            <div class="hh-device-foot">
+              <span class="hh-badge">已上机</span>
+              <a href="#passport">看这一台 →</a>
+            </div>
+          </article>
+
+          <article class="hh-device">
+            <div class="hh-device-head">
+              <span class="hh-device-icon"><i class="fas fa-hand-pointer"></i></span>
+              <div>
+                <h3>mrrc-touch</h3>
+                <p class="hh-device-sub">S3 触摸 · 双板</p>
+              </div>
+            </div>
+            <p>同一份源码，编译期选 2.8 寸或 3.5 寸板。触摸校准、六个频道键、四个浮层。</p>
+            <ul>
+              <li><strong>主控</strong> ESP32-S3 · 8 MB PSRAM</li>
+              <li><strong>屏幕</strong> 2.8 寸 240×320 / 3.5 寸 320×480</li>
+              <li><strong>音频</strong> PCM16 16 kHz · LVGL</li>
+            </ul>
+            <div class="hh-device-foot">
+              <span class="hh-badge">双板已点亮</span>
+              <a href="#touch">看这一台 →</a>
+            </div>
+          </article>
+
+          <article class="hh-device">
+            <div class="hh-device-head">
+              <span class="hh-device-icon"><i class="fas fa-clock"></i></span>
+              <div>
+                <h3>mrrc-watch</h3>
+                <p class="hh-device-sub">S3 AMOLED · 手绘</p>
+              </div>
+            </div>
+            <p>2.06 寸 AMOLED 手表板。410×502 手绘 UI，不引入 LVGL。</p>
+            <ul>
+              <li><strong>主控</strong> ESP32-S3 · 8 MB PSRAM</li>
+              <li><strong>屏幕</strong> 410×502 AMOLED · 触摸</li>
+              <li><strong>音频</strong> PCM16 16 kHz · 单路</li>
+            </ul>
+            <div class="hh-device-foot">
+              <span class="hh-badge">板级全通</span>
+              <a href="#watch">看这一台 →</a>
+            </div>
+          </article>
+        </div>
+
+        <div class="hh-table-wrap">
+          <table class="hh-table">
+            <thead>
+              <tr>
+                <th>项</th>
+                <th>Handheld</th>
+                <th>Passport</th>
+                <th>Touch</th>
+                <th>Watch</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>主控 / 内存</td>
+                <td>S3 双核 240 MHz<br />8 MB PSRAM</td>
+                <td>C3 单核 160 MHz<br /><strong>无 PSRAM</strong></td>
+                <td>S3 双核 240 MHz<br />8 MB PSRAM</td>
+                <td>S3 双核 240 MHz<br />8 MB PSRAM</td>
+              </tr>
+              <tr>
+                <td>屏幕</td>
+                <td>240×240 ST7789</td>
+                <td>240×320 ST7789</td>
+                <td>2.8 寸 240×320<br />3.5 寸 320×480</td>
+                <td>2.06 寸 AMOLED<br />410×502</td>
+              </tr>
+              <tr>
+                <td>输入</td>
+                <td>BOOT / VOL+ / VOL−</td>
+                <td>UP / DOWN / OK<br />共用 GPIO0</td>
+                <td>BOOT + 电容触摸</td>
+                <td>BOOT / PWR + 触摸</td>
+              </tr>
+              <tr>
+                <td>音频</td>
+                <td><strong>Opus</strong><br />上行 12–24 kbps</td>
+                <td><strong>PCM16</strong><br />16 kHz，约 256 kbps</td>
+                <td><strong>PCM16</strong><br />16 kHz，约 256 kbps</td>
+                <td><strong>PCM16</strong><br />16 kHz + TX AGC</td>
+              </tr>
+              <tr>
+                <td>连接</td>
+                <td><strong>4 路</strong> WebSocket</td>
+                <td><strong>1 路</strong> <code>/WSterminal</code></td>
+                <td><strong>1 路</strong> <code>/WSterminal</code></td>
+                <td><strong>1 路</strong> <code>/WSterminal</code></td>
+              </tr>
+              <tr>
+                <td>UI</td>
+                <td>手绘，无 LVGL<br />12 fps 瀑布</td>
+                <td>LVGL 9<br />5.26 fps 瀑布</td>
+                <td>LVGL 9<br />触摸浮层</td>
+                <td>手绘，无 LVGL<br />45 fps 脏矩形</td>
+              </tr>
+              <tr>
+                <td>发射实测</td>
+                <td>25 s 自检<br />上行约 48 帧/秒</td>
+                <td>30.5 s / 1500 帧<br /><code>sendfail=0</code></td>
+                <td>81 s / 2032 帧<br /><code>queue_drops=0</code></td>
+                <td>TX AGC + 限幅<br />目标 −11 dBFS</td>
+              </tr>
+              <tr>
+                <td>适合</td>
+                <td>省上行流量<br />弱网 / 计费网络</td>
+                <td>成本与体积优先<br />能接受 PCM16 带宽</td>
+                <td>触屏操作<br />大屏瀑布</td>
+                <td>显示效果优先<br />手表形态</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="hh-subhead" id="choose"><i class="fas fa-compass"></i>怎么选</h3>
+        <div class="hh-choice-grid">
+          <a class="hh-choice" href="#handheld">
+            <span class="hh-choice-tag">省流量</span>
+            <h4>要 Opus 和四路并行</h4>
+            <p>上行只有 12–24 kbps，频谱与音频各走一条连接。代价是 4 次 TLS 和更高的 PSRAM 占用。</p>
+          </a>
+          <a class="hh-choice" href="#passport">
+            <span class="hh-choice-tag">低成本</span>
+            <h4>要卡片大小的口袋机</h4>
+            <p>C3 没有 PSRAM，整机 50 g。去掉 Opus 换 92 KB flash 与 40 KB 堆，上行涨到 256 kbps。</p>
+          </a>
+          <a class="hh-choice" href="#touch">
+            <span class="hh-choice-tag">触屏</span>
+            <h4>要手指直接点</h4>
+            <p>2.8 寸与 3.5 寸两块板，四点校准，六个频道键。PTT 仍然只放在 BOOT 键上。</p>
+          </a>
+          <a class="hh-choice" href="#watch">
+            <span class="hh-choice-tag">显示</span>
+            <h4>要 AMOLED 和传感器</h4>
+            <p>410×502 圆角屏，45 fps 脏矩形刷新。SD 卡与手势还没接完，先当终端用。</p>
+          </a>
+        </div>
+
+        <div class="hh-note">
+          <strong>它们都不是手机替代品。</strong>不跑 FT8，不做桌面，不接管电台的 TOT。
+          终端只做显示、调谐、PTT 与语音；收发信机、会话策略和键控仲裁仍在 MRRC Modern 服务器。
+        </div>
+      </section>
+
+      <!-- ── 共同架构 ─────────────────────────────────── -->
+      <section class="hh-section" id="common">
+        <h2><span class="num">02</span>同一套操作语义</h2>
+        <p class="sub">
+          登录、状态字段、PTT 顺序、音频电平约定相同。真正不同的是连接形态：
+          Handheld 把四个端点拆成四条连接，其余三台压成一条 <code>/WSterminal</code>。
+        </p>
+
+        <div class="hh-two-col">
+          <div>
+            <h3 class="hh-subhead"><i class="fas fa-diagram-project"></i>两条连接形态</h3>
+            <div class="hh-table-wrap">
+              <table class="hh-table">
+                <thead>
+                  <tr><th>用途</th><th>四路（Handheld）</th><th>单路（其余三台）</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td>控制</td><td><code>/WSradio</code> JSON</td><td>同一路，文本帧</td></tr>
+                  <tr><td>频谱</td><td><code>/WSspectrum</code></td><td>二进制频道 <code>0x02</code></td></tr>
+                  <tr><td>下行音频</td><td><code>/WSaudioRX</code></td><td>二进制频道 <code>0x00</code></td></tr>
+                  <tr><td>上行音频</td><td><code>/WSaudioTX</code></td><td>二进制频道 <code>0x01</code></td></tr>
+                  <tr><td>认证</td><td>每个 WS 带 <code>Bearer</code></td><td><code>?token=</code> 查询串</td></tr>
+                  <tr><td>代价</td><td>4 次 TLS，内存占用高</td><td>一次 TLS，频谱与音频抢带宽</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="hh-note">
+              <strong>单路的上行帧必须带频道字节：</strong>
+              <code>[0x01][0x02][int16 PCM…]</code>。少了第一个字节，服务端会把 PCM 当成频谱丢掉，
+              表现是“已经键控，但没有功率”。
+            </div>
           </div>
-          <div class="hh-card">
-            <h3><i class="fas fa-microchip"></i>C3 版 · FoloToy AI Passport</h3>
-            <p>
-              ESP32-C3（单核 160 MHz，<strong>无 PSRAM</strong>）。<strong>PCM16 16 kHz</strong>
-              双向，去掉 libopus 换来 92 KB flash 与 40 KB 堆；LVGL 渲染，
-              <strong>5.26 fps</strong> 频谱与瀑布，整机成本更低。
-            </p>
+
+          <div>
+            <h3 class="hh-subhead"><i class="fas fa-key"></i>一条 PTT 安全链</h3>
+            <ol class="hh-steps">
+              <li><strong>长按 BOOT ≥ 600 ms</strong>，发 <code>ptt:true</code>。短按绝不发射。</li>
+              <li><strong>心跳独立成任务</strong>，每 1.5 s 一次。服务端 5 s 收不到 <code>txhb</code> 就强制收键。</li>
+              <li><strong>等 200 ms</strong> 再推音频帧，避免键控瞬间的爆音。</li>
+              <li><strong>松手：</strong>停帧 → 发 <code>s:</code> → 发 <code>ptt:false</code> → 200 ms 回 IDLE。顺序不能反。</li>
+              <li><strong>按住 180 s：</strong>强制 <code>ptt:false</code>，屏上显示 <code>TX TIMEOUT</code>。</li>
+            </ol>
           </div>
         </div>
 
-        <table class="hh-table">
-          <thead>
-            <tr><th>项</th><th>S3 版</th><th>C3 版</th></tr>
-          </thead>
-          <tbody>
-            <tr><td>SoC</td><td>ESP32-S3 双核 240 MHz</td><td>ESP32-C3 单核 160 MHz</td></tr>
-            <tr><td>内存</td><td>8 MB PSRAM + 512 KB SRAM</td><td>400 KB SRAM，<strong>无 PSRAM</strong></td></tr>
-            <tr><td>屏幕</td><td>240×240 ST7789</td><td>240×320 ST7789（圆角）</td></tr>
-            <tr><td>音频编码</td><td><strong>Opus</strong> 16 kHz，12–24 kbps</td><td><strong>PCM16</strong> 16 kHz，256 kbps</td></tr>
-            <tr><td>UI 实现</td><td>手绘 framebuffer，无 LVGL</td><td>LVGL 9</td></tr>
-            <tr><td>频谱/瀑布</td><td>12 fps，40 行</td><td>5.26 fps，40 行（每行实测）</td></tr>
-            <tr><td>连接</td><td>4 条 WebSocket</td><td><strong>1 条</strong> <code>/WSterminal</code></td></tr>
-            <tr><td>发射仪表</td><td>功率 / 驻波 / ALC</td><td>功率 / 驻波</td></tr>
-          </tbody>
-        </table>
+        <div class="hh-grid" style="margin-top: 24px">
+          <div class="hh-card">
+            <h3><i class="fas fa-heartbeat"></i>心跳不能挂在主循环</h3>
+            <p>
+              TX 时 Opus 编码或刷屏会把主循环饿死几秒，心跳跟着断，服务端就收键。
+              Handheld 把心跳放在 prio 10 的独立任务；其余三台同样做法。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-arrow-right-arrow-left"></i>松手顺序</h3>
+            <p>
+              先停音频帧，再发 <code>s:</code>，最后 <code>ptt:false</code>。
+              反过来会把尾音留在上行，听感像“松手后还拖了半秒”。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-code"></i><code>stateUpdate.fields</code></h3>
+            <p>
+              单路终端的 <code>stateUpdate</code> 把字段放在 <code>fields</code> 对象里，
+              不在顶层。只找 <code>field</code> / <code>value</code> 会让开机后的更新全部静默丢失。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-wave-square"></i>16 kHz 不是偏好</h3>
+            <p>
+              Passport、Touch、Watch 都用 ES8311。它在 48 kHz 采集近乎失聪：
+              同一段话，峰值 468 对 12708。SSB 的 3 kHz 通带够用。
+            </p>
+          </div>
+        </div>
       </section>
 
-      <!-- ── S3 版 ────────────────────────────────────── -->
-      <section class="hh-section" id="s3">
-        <h2><span class="num">02</span>S3 版：ESP32-S3 + Opus</h2>
+      <!-- ── Handheld ─────────────────────────────────── -->
+      <section class="hh-section" id="handheld">
+        <h2><span class="num">03</span>mrrc-handheld · S3 小屏</h2>
         <p class="sub">
-          一个跑在 8 MB PSRAM / 16 MB Flash 上的独立固件，通过 Wi-Fi 直连 MRRC Modern
-          服务器（wss + TLS），不依赖手机、不依赖浏览器。
+          目标机型 <code>coolkit-xz-02</code>（= <code>nologo/xingzhi-cube-1.54tft-wifi</code>
+          的 OEM 变体）。先读原厂固件的 GPIO matrix，再逐项对照源码确认引脚。
         </p>
-        <div class="hh-grid">
+
+        <div class="hh-two-col">
+          <figure class="hh-figure">
+            <img
+              src="images/ui_rx.png"
+              width="720"
+              height="720"
+              alt="mrrc-handheld 接收界面渲染"
+              loading="lazy"
+            />
+            <figcaption>主机渲染：240×240，频率、S 表、频谱与瀑布</figcaption>
+          </figure>
+          <div>
+            <p>
+              它用一块 240×240 的 ST7789，没有触摸，三颗按键，8 MB PSRAM。
+              固件不引入 LVGL，自己画 framebuffer：UI 任务只在数据变化时重绘，
+              12 fps 瀑布也只占一个核的一小部分。
+            </p>
+            <p>
+              音频走 Opus：上行 16 kHz，12–24 kbps；下行解码到 48 kHz。
+              四路 WebSocket 各管一件事，音频编码不会堵住控制与频谱。
+            </p>
+            <div class="hh-note">
+              <strong>它是家族里唯一走 Opus + 四路 WS 的机型。</strong>
+              省上行流量，代价是 4 次 TLS 和更高的 PSRAM 占用。弱网或按流量计费时选它。
+            </div>
+          </div>
+        </div>
+
+        <div class="hh-grid" style="margin-top: 24px">
           <div class="hh-card">
             <h3><i class="fas fa-tower-broadcast"></i>四路 WebSocket</h3>
             <p>
-              控制（/WSradio）、频谱（/WSspectrum）、下行音频（/WSaudioRX）、上行音频（/WSaudioTX）
-              各占一条连接，互不阻塞。
+              控制、频谱、下行音频、上行音频各占一条连接，互不阻塞。
+              频谱声明 <code>mid</code> 档后每帧 851 B、约 15 Hz。
             </p>
           </div>
           <div class="hh-card">
             <h3><i class="fas fa-wave-square"></i>实时频谱 + 瀑布</h3>
             <p>
-              850 bin 的 FT-710 原生扫频数据，12 fps 刷新；Jet 配色与 Floor/Ceil
-              映射和网页端完全一致，看的是同一张图。
+              850 bin 的原生扫频数据降到 240 列，12 fps 刷新。
+              频谱先扣噪声基底，否则整块会变成实心色块。
             </p>
           </div>
           <div class="hh-card">
             <h3><i class="fas fa-keyboard"></i>PTT 安全链</h3>
             <p>
-              松手先停帧、再发 <code>s:</code>、最后 <code>ptt:false</code>；180 秒硬超时；
-              独立高优先级心跳任务，即使 Opus 编码占满 CPU 也不会掉线。
+              松手先停帧、再发 <code>s:</code>、最后 <code>ptt:false</code>；
+              180 秒硬超时；心跳是独立高优先级任务，Opus 编码占满 CPU 也不会掉线。
             </p>
           </div>
           <div class="hh-card">
             <h3><i class="fas fa-gauge-high"></i>仪表齐全</h3>
             <p>
               S 表、滤波器带宽、AF 增益、发射功率、驻波、ALC、电池百分比，
-              全部来自服务器推送的 <code>fullState</code> / <code>stateUpdate</code>。
+              全部来自服务端的 <code>fullState</code> / <code>stateUpdate</code>。
             </p>
           </div>
           <div class="hh-card">
             <h3><i class="fas fa-bolt"></i>零框架开销</h3>
             <p>
-              不用 LVGL：240×240 帧缓冲 + 固定脏区刷新，UI 任务只在数据变化时重绘，
-              全程 12 fps 也只占一个核的一小部分。
+              240×240 帧缓冲 + 固定脏区刷新，没有 LVGL。
+              字体由 DejaVu 烘焙成 8-bit alpha，数字不是手点阵。
             </p>
           </div>
           <div class="hh-card">
             <h3><i class="fas fa-plug-circle-bolt"></i>一条命令烧写</h3>
             <p>
-              分区表保留 NVS 偏移，升级固件不会丢 Wi-Fi 与激活信息；
-              <code>tools/build_on_mac.sh flash</code> 交叉编译 + 烧写一步完成。
+              分区表保留 NVS 偏移，升级固件不会丢 Wi-Fi 与激活信息。
+              运行 <code>tools/build_on_mac.sh flash</code>，交叉编译与烧写一步完成。
             </p>
           </div>
         </div>
-      </section>
 
-      <!-- ── 界面 ─────────────────────────────────────── -->
-      <section class="hh-section">
-        <h2><span class="num">03</span>界面</h2>
-        <p class="sub">
-          上条为状态（模式 / VFO / 电池 / Wi-Fi），中部是大号白色频率，下面是频谱与瀑布，底部一条操作栏。
-        </p>
+        <h3 class="hh-subhead"><i class="fas fa-images"></i>界面</h3>
         <div class="hh-shots">
           <div class="hh-shot">
-            <img src="images/ui_rx.png" alt="接收界面" />
+            <img src="images/ui_rx.png" width="720" height="720" alt="接收界面" loading="lazy" />
             <span>接收：S 表 / 滤波 / AF</span>
           </div>
           <div class="hh-shot">
-            <img src="images/ui_tx.png" alt="发射界面" />
+            <img src="images/ui_tx.png" width="720" height="720" alt="发射界面" loading="lazy" />
             <span>发射：功率 / 驻波 / ALC，频率转红</span>
           </div>
           <div class="hh-shot">
-            <img src="images/ui_rx_vol.png" alt="音量模式" />
+            <img src="images/ui_rx_vol.png" width="720" height="720" alt="音量模式" loading="lazy" />
             <span>音量模式：底部切换为 VOL</span>
           </div>
         </div>
-      </section>
 
-      <!-- ── 硬件 ─────────────────────────────────────── -->
-      <section class="hh-section" id="hardware">
-        <h2><span class="num">04</span>硬件与引脚</h2>
-        <p class="sub">
-          目标机型 <code>coolkit-xz-02</code>（= <code>nologo/xingzhi-cube-1.54tft-wifi</code>
-          OEM 变体）。引脚不是猜的：先用 JTAG 读原厂固件运行时的 GPIO matrix 寄存器，
-          再逐项对照原厂源码确认。
-        </p>
-        <table class="hh-table">
-          <thead>
-            <tr>
-              <th>功能</th>
-              <th>GPIO</th>
-              <th>说明</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><td>LCD SCLK / MOSI</td><td><code>9 / 10</code></td><td>SPI2，24 MHz</td></tr>
-            <tr><td>LCD DC / CS / RST</td><td><code>8 / 14 / 18</code></td><td>ST7789 240×240</td></tr>
-            <tr><td>LCD 背光</td><td><code>13</code></td><td>LEDC PWM，5 kHz</td></tr>
-            <tr><td>功放 I2S0</td><td><code>15 / 16 / 7</code></td><td>BCLK / WS / DOUT，48 kHz</td></tr>
-            <tr><td>麦克风 I2S1</td><td><code>5 / 4 / 6</code></td><td>BCK / WS / DIN，16 kHz</td></tr>
-            <tr><td>按键</td><td><code>0 / 40 / 39</code></td><td>BOOT（长按 PTT，双击切模式）/ VOL+ / VOL-</td></tr>
-            <tr><td>电池 / 充电</td><td><code>17 / 38</code></td><td>ADC2_CH6 / 充电检测</td></tr>
-            <tr><td>电源保持</td><td><code>21</code></td><td>RTC-IO mux 拉高</td></tr>
-          </tbody>
-        </table>
+        <h3 class="hh-subhead"><i class="fas fa-microchip"></i>硬件与引脚</h3>
+        <div class="hh-table-wrap">
+          <table class="hh-table">
+            <thead>
+              <tr><th>功能</th><th>GPIO</th><th>说明</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>LCD SCLK / MOSI</td><td><code>9 / 10</code></td><td>SPI2，24 MHz</td></tr>
+              <tr><td>LCD DC / CS / RST</td><td><code>8 / 14 / 18</code></td><td>ST7789 240×240</td></tr>
+              <tr><td>LCD 背光</td><td><code>13</code></td><td>LEDC PWM，5 kHz</td></tr>
+              <tr><td>功放 I2S0</td><td><code>15 / 16 / 7</code></td><td>BCLK / WS / DOUT，48 kHz</td></tr>
+              <tr><td>麦克风 I2S1</td><td><code>5 / 4 / 6</code></td><td>BCK / WS / DIN，16 kHz</td></tr>
+              <tr><td>按键</td><td><code>0 / 40 / 39</code></td><td>BOOT（长按 PTT，双击切 FREQ / VOL）/ VOL+ / VOL−</td></tr>
+              <tr><td>电池 / 充电</td><td><code>17 / 38</code></td><td>ADC2_CH6 / 充电检测</td></tr>
+              <tr><td>电源保持</td><td><code>21</code></td><td>RTC-IO mux 拉高</td></tr>
+            </tbody>
+          </table>
+        </div>
         <div class="hh-note">
-          <strong>麦克风开孔提醒：</strong>这一机型的屏幕是压在 PCB 上的，会挡住麦克风背面进音孔。
-          如果出现「要贴着说话、频谱带能量几乎为 0」，先检查屏幕与 PCB 之间的进音通道，
-          软件增益补不回来（实测缺口约 40 dB）。
+          <strong>麦克风开孔提醒：</strong>这一机型的屏幕压在 PCB 上，会挡住麦克风背面进音孔。
+          如果出现“要贴着说话、频谱带能量几乎为 0”，先检查屏幕与 PCB 之间的进音通道。
+          软件增益补不回来，实测缺口约 40 dB。
+        </div>
+
+        <h3 class="hh-subhead"><i class="fas fa-terminal"></i>编译与烧写</h3>
+        <div class="hh-code"><pre><span class="c"># 1. 克隆</span>
+git clone https://github.com/cheenle/mrrc-handheld.git
+cd mrrc-handheld
+
+<span class="c"># 2. 配置服务器与 Wi-Fi（写入本地 sdkconfig，不进 git）</span>
+idf.py menuconfig      <span class="c"># MRRC Handheld → Server / Wi-Fi</span>
+
+<span class="c"># 3. 本机编译 + 烧写</span>
+idf.py -p /dev/ttyACM0 flash monitor
+
+<span class="c"># 或者：在另一台 Mac 上编译（8 核约 90 秒），本地烧写</span>
+./tools/build_on_mac.sh flash</pre></div>
+        <div class="hh-code"><pre><span class="c"># 手工烧写（保留 NVS：Wi-Fi 与配网信息不会丢）</span>
+esptool.py -p /dev/ttyACM0 -b 921600 write_flash \
+  --flash_mode dio --flash_size 16MB --flash_freq 80m \
+  0x0     build/bootloader/bootloader.bin \
+  0x8000  build/partition_table/partition-table.bin \
+  0x10000 build/mrrc_handheld.bin</pre></div>
+
+        <h3 class="hh-subhead"><i class="fas fa-circle-exclamation"></i>已知限制</h3>
+        <div class="hh-grid">
+          <div class="hh-card">
+            <h3><i class="fas fa-triangle-exclamation"></i>仅适配一种机型</h3>
+            <p>
+              引脚与 I2S 配置是为 <code>coolkit-xz-02</code> 固化并逐项验证的。
+              换板子要改 <code>board_pins.h</code>，并重新确认 LCD 的字节序与反色。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-microphone-slash"></i>麦克风灵敏度</h3>
+            <p>
+              原机 I2S MEMS 麦在语音带输出偏低，靠服务器端降噪与近讲使用。
+              不要用软件增益硬拉，会把直流偏置一起放大。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-wifi"></i>依赖服务器</h3>
+            <p>
+              终端只做显示与语音，收发信机由 MRRC Modern 通过 CAT 控制。
+              服务器不可达时显示 <code>noSRV</code> 并自动重连。
+            </p>
+          </div>
+        </div>
+
+        <div class="hh-buttons" style="margin-top: 20px">
+          <a class="hh-btn primary" href="https://github.com/cheenle/mrrc-handheld" target="_blank" rel="noopener">
+            <i class="fab fa-github"></i> mrrc-handheld
+          </a>
         </div>
       </section>
 
-      <!-- ── C3 版 ────────────────────────────────────── -->
-      <section class="hh-section" id="c3">
-        <h2><span class="num">05</span>C3 版：ESP32-C3 + PCM16</h2>
+      <!-- ── Passport ─────────────────────────────────── -->
+      <section class="hh-section" id="passport">
+        <h2><span class="num">04</span>mrrc-passport · C3 口袋机</h2>
         <p class="sub">
-          FoloToy AI Passport（ESP32-C3，单核 160 MHz，无 PSRAM）上的移植。
-          与 S3 版最大的区别：<strong>没有 Opus</strong>。
+          FoloToy AI Passport：ESP32-C3，单核 160 MHz，400 KB SRAM，无 PSRAM。
+          固件把 Opus 整个去掉，换成 PCM16 16 kHz；四个端点压成一条 <code>/WSterminal</code>。
         </p>
 
-        <div class="hh-grid">
+        <div class="hh-two-col">
+          <figure class="hh-figure">
+            <img
+              src="images/passport.jpg"
+              width="1400"
+              height="1050"
+              alt="两台 FoloToy AI Passport 实机，屏幕显示 7.296.00 AM 与瀑布"
+              loading="lazy"
+            />
+            <figcaption>两台 Passport 实机：AM 模式，240×320 屏</figcaption>
+          </figure>
+          <div>
+            <p>
+              整机 60×95×8.5 mm、50 g。没有 PSRAM，所有缓冲进内部 RAM；
+              没有 FPU，热循环避开浮点。三颗按键共用 GPIO0 的 ADC 梯，电源键不归 MCU 管。
+            </p>
+            <p>
+              它是最便宜的一台，也是最受限的一台。
+              16 kHz 是硬件事实，不是偏好：ES8311 在 48 kHz 采集近乎失聪，
+              同一段话峰值 468 对 12708。PCM16 上行约 256 kbps，换掉了 Opus 的 12–24 kbps。
+            </p>
+          </div>
+        </div>
+
+        <div class="hh-grid" style="margin-top: 24px">
           <div class="hh-card">
             <h3><i class="fas fa-bolt"></i>为什么去掉 Opus</h3>
             <p>
-              C3 单核要同时跑 TLS、LVGL 渲染和音频，libopus 没有容身之处。
-              去掉后 <strong>flash 少 92 KB</strong>、<strong>堆 largest 从 17 KB 升到 58 KB</strong>，
+              C3 单核要同时跑 TLS、LVGL 和音频，libopus 没有容身之处。
+              去掉后 <strong>flash 少 92 KB</strong>。<strong>堆 largest 从 17 KB 升到 58 KB</strong>。
               代价是上行带宽从 12 kbps 涨到 256 kbps。
             </p>
           </div>
@@ -250,12 +576,10 @@
           <div class="hh-card">
             <h3><i class="fas fa-sliders-h"></i>旋钮与方向键分工</h3>
             <p>
-              <strong>OK 双击</strong>循环六档
-              <code>FREQ → CH → STEP → FIL → VOL → MIC</code>；
-              <strong>UP/DOWN 只调当前档位的值</strong>，不再兼任切档。
-              方向键曾经也承担切档（双击轮转），但扫频就是连续点按同一颗键，
-              两者抢键的结果是误触——实测按下间隔 250–420 ms 与双击无法可靠区分，
-              所以切档全部回到 OK。麦克风增益 0–42 dB、6 dB 一档。
+              <strong>OK 双击</strong>依次轮转
+              <code>FREQ → CH → VOL → MIC → STEP → FIL → BL</code>；
+              <strong>UP/DOWN 只调当前档位的值</strong>。
+              切档全部放在 OK，方向键只负责调谐，避免扫频时误触。
             </p>
           </div>
           <div class="hh-card">
@@ -265,116 +589,72 @@
               与 <strong>驻波</strong>。只看功率不看驻波，是烧末级的常见死法。
             </p>
           </div>
-        </div>
-
           <div class="hh-card">
             <h3><i class="fas fa-wave-square"></i>卡顿是五个问题</h3>
             <p>
               症状一样，成因五层：TCP 窗口背后的<strong>接收队列</strong>（RECVMBOX 6 /
               OOSEQ 4 / RX_BA_WIN 6）、从<strong>空环</strong>开始的播放、上行跑在
-              <strong>Nagle</strong> 下（323 次发送里 100 次阻塞超 30 ms）、只有 4 个 MSS 的
-              <strong>发送缓冲</strong>，以及一级<strong>只会制造削波</strong>的软件增益。
+              <strong>Nagle</strong> 下：323 次发送里 100 次阻塞超 30 ms。<strong>发送缓冲</strong>只有 4 个 MSS。
+              还有一级<strong>只会制造削波</strong>的软件增益。
               修完：丢帧 <strong>0</strong>，服务端 <code>queue_drops=0</code>，削波 5% → 0。
             </p>
           </div>
           <div class="hh-card">
-            <h3><i class="fas fa-gauge"></i>把渲染开销砍半</h3>
+            <h3><i class="fas fa-memory"></i>把渲染和瀑布压下去</h3>
             <p>
-              两个计数器定位的：交给面板的字节数 + 同样的像素按 32 行分带。
               频率与信息行占了每次重绘的 <strong>40%</strong>（文本没变也重写）；
-              频谱曲线占 25 个 CPU 点却只占四分之一面积——LVGL 按<strong>抗锯齿线段</strong>
-              计费。文本守卫 + 每 2 列一个顶点：<code>taskLVGL</code> 56–61% →
-              <strong>28–30%</strong>，重绘量 526 → 329 KB/s。
+              频谱曲线占 25 个 CPU 点却只占四分之一面积。文本守卫 + 每 2 列一个顶点：
+              <code>taskLVGL</code> 56–61% → <strong>28–30%</strong>。
+              瀑布从 RGB565 改成 8 位调色板索引，最大 <code>.bss</code> 块 19,200 B → 10,624 B。
             </p>
           </div>
-          <div class="hh-card">
-            <h3><i class="fas fa-memory"></i>瀑布存成调色板索引</h3>
-            <p>
-              最大的一块 <code>.bss</code>：RGB565 19,200 B → 8 位索引 10,624 B（含调色板）。
-              <code>largest</code> 从 27–42 KB 升到 <strong>38–48 KB</strong>——PTT 的 TLS
-              握手要的就是连续块。代价是混合时查表的 1–2 个 CPU 点。
-            </p>
-          </div>
-          <div class="hh-card">
-            <h3><i class="fas fa-wifi"></i>没有任何网络也能配网</h3>
-            <p>
-              机身那颗 NTAG213 是<strong>被动标签</strong>：手机能读，MCU 看不见，板上也没有
-              读卡器。所以没凭据（或连续两次连不上）时设备自己开热点
-              <code>MRRC-Passport-XXXX</code>，手机连上填一页表单即可。设置存 NVS 并覆盖
-              编译期默认值。同时记三个网络，按<strong>上次可用 + 音频健康度</strong>切换：
-              高铁上换网后丢帧 +200/分钟 → <strong>0</strong>。
-            </p>
-          </div>
-
-        <div class="hh-note">
-          <strong>16 kHz 不是选择，是硬件事实：</strong>这块板子的 ES8311 在 48 kHz 采集
-          近乎失聪（同样说话，峰值 468 vs 16 kHz 下的 12708）。对 SSB 的 3 kHz 通带够用，
-          但别指望它录音乐。
         </div>
 
-        <table class="hh-table">
-          <thead>
-            <tr><th>实测项</th><th>值</th></tr>
-          </thead>
-          <tbody>
-            <tr><td>堆 <code>free / largest</code></td><td>49–58 KB / <strong>36–48 KB</strong></td></tr>
-            <tr><td><code>taskLVGL</code> 占用</td><td><strong>28–30%</strong>（优化前 58%）</td></tr>
-            <tr><td>空闲 <code>IDLE</code></td><td><strong>约 40%</strong>（优化前 14%）</td></tr>
-            <tr><td>重绘量</td><td>329 KB/s（2.2 屏/秒），优化前 526 KB/s</td></tr>
-            <tr><td>频谱刷新</td><td>5.26 fps，与电台扫描率对齐</td></tr>
-            <tr><td>瀑布</td><td>40 行，<strong>每行都是实测数据</strong>，不插值</td></tr>
-            <tr><td>音频（稳定链路）</td><td><code>err=0 drop=0</code>，写出 50.0 帧/秒、16 kHz</td></tr>
-            <tr><td>音频（移动链路）</td><td>丢帧 0；靠断流清环 + 优先保新数据优雅降级</td></tr>
-          </tbody>
-        </table>
-
-        <p class="sub" style="margin-top: 16px">
-          优化过程与所有被推翻的假设记录在
-          <a href="https://github.com/cheenle/mrrc-passport/blob/main/docs/optimization-notes.md" target="_blank"
-            >docs/optimization-notes.md</a
-          >，链路的完整实测在
-          <a href="https://github.com/cheenle/mrrc-passport/blob/main/docs/transport-tuning.md" target="_blank"
-            >docs/transport-tuning.md</a
-          >，配网流程在
-          <a href="https://github.com/cheenle/mrrc-passport/blob/main/docs/provisioning.md" target="_blank"
-            >docs/provisioning.md</a
-          >，界面规格在
-          <a href="https://github.com/cheenle/mrrc-passport/blob/main/docs/UI.md" target="_blank">docs/UI.md</a>。
-          这一轮的完整叙述见博客：<a href="../passport-terminal.html">An ESP32-C3 Terminal That Keeps Talking on a Train</a>。
-        </p>
-
-        <div class="hh-buttons" style="margin-top: 16px">
-          <a class="hh-btn primary" href="https://github.com/cheenle/mrrc-passport" target="_blank" rel="noopener">
-            <i class="fab fa-github"></i> mrrc-passport
-          </a>
+        <h3 class="hh-subhead"><i class="fas fa-sliders"></i>上机后先认七档</h3>
+        <div class="hh-table-wrap">
+          <table class="hh-table">
+            <thead>
+              <tr><th>档位</th><th>值</th><th>作用</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>FREQ</code></td><td>频率</td><td>UP/DOWN 按 STEP 调谐；长按连发</td></tr>
+              <tr><td><code>CH</code></td><td>服务端记忆频道</td><td>UP/DOWN 走频道，频率与模式一起切换</td></tr>
+              <tr><td><code>VOL</code></td><td>0–100%，5% 一档</td><td>本机喇叭音量，不动电台 AF</td></tr>
+              <tr><td><code>MIC</code></td><td>0 / 6 / 12 / 18 / 24 / 30 / 36 / 42 dB</td><td>ES8311 输入 PGA，决定对方听你的音量</td></tr>
+              <tr><td><code>STEP</code></td><td>1K / 5K / 25K</td><td>FREQ 档每次单击的调频步进</td></tr>
+              <tr><td><code>FIL</code></td><td>1.8K / 2.4K / 2.7K / 3.0K</td><td>中频滤波宽度，下发档位索引</td></tr>
+              <tr><td><code>BL</code></td><td>5–100%，5% 一档</td><td>屏幕背光</td></tr>
+            </tbody>
+          </table>
         </div>
-      </section>
-
-      <!-- ── 初始设置 ─────────────────────────────────── -->
-      <section class="hh-section" id="setup">
-        <h2><span class="num">06</span>初始设置</h2>
-        <p class="sub">
-          这台设备没有键盘、没有蓝牙、也没有 NFC 读卡器（机身上那颗 NTAG213 是被动标签，
-          手机能读、MCU 看不见）。所以"把 Wi-Fi 密码告诉它"只有一条路：
-          <strong>设备自己变成热点，手机连上去填。</strong>
+        <p class="sub" style="margin-top: 12px">
+          <strong>切档在 OK，调值在上下</strong>：<code>OK 双击</code>走完七档，
+          <code>UP/DOWN</code> 只改当前档位的值，<code>OK 三击</code>切模式。
+          音量、麦克风、步进、滤波、背光都存 NVS，换电池不会丢。
+          <strong>滤波有个坑值得记</strong>：服务端可写的是档位索引
+          <code>filter_width</code>，<code>filter_hz</code> 只是它按当前模式算出的只读值——
+          直接把 Hz 发过去会静默无效。而且阶梯按模式分组：
+          <code>voice</code>（SSB/AM/FM）与 <code>narrow</code>（CW/RTTY/DATA/PSK）
+          的索引并不相同，所以固件按当前模式选表。
         </p>
 
+        <h3 class="hh-subhead"><i class="fas fa-wifi"></i>没有任何网络也能配网</h3>
         <div class="hh-grid">
           <div class="hh-card">
             <h3><i class="fas fa-1"></i>上电，看屏</h3>
             <p>
-              没有任何凭据时，屏幕直接进入 <code>SETUP</code>：
+              没有凭据时屏幕进入 <code>SETUP</code>：
               <strong>SSID</strong> <code>MRRC-Passport-XXXX</code> ·
               <strong>密码</strong> <code>mrrcconfig</code> ·
               <strong>地址</strong> <code>192.168.4.1</code>。
-              XXXX 是这块板 MAC 的后两字节，两台设备不会撞名。
+              XXXX 是这块板 MAC 的后两字节。
             </p>
           </div>
           <div class="hh-card">
             <h3><i class="fas fa-2"></i>手机连上去</h3>
             <p>
-              在手机 Wi-Fi 列表里选 <code>MRRC-Passport-XXXX</code>，输入
-              <code>mrrcconfig</code>。这是设备自己发的热点，<strong>不需要任何现有网络</strong>。
+              在 Wi-Fi 列表里选 <code>MRRC-Passport-XXXX</code>，输入
+              <code>mrrcconfig</code>。这是设备自己发的热点，不需要任何现有网络。
             </p>
           </div>
           <div class="hh-card">
@@ -388,143 +668,594 @@
             <h3><i class="fas fa-4"></i>保存，重启，连上</h3>
             <p>
               点保存即写入 NVS 并自动重启。重启后按 NVS 里的值连接，连上就登录并建立
-              <code>/WSterminal</code>。<strong>不需要重新编译</strong>——配网值优先于编译期默认值。
+              <code>/WSterminal</code>。<strong>不需要重新编译</strong>。
             </p>
           </div>
         </div>
-
         <div class="hh-note">
-          <strong>什么时候会进配网：</strong>完全没有凭据（出厂）、或者
+          <strong>什么时候会进配网：</strong>完全没有凭据（出厂），或者
           <strong>连续两次连接失败</strong>（中间隔 30 秒，用来容忍路由器恰好重启）。
           人搬到三个配置网络都不存在的地方时，它会自己把设置页再举起来。
         </div>
-
-        <h3 style="margin-top: 28px"><i class="fas fa-sliders-h"></i>上机后先设三样</h3>
-        <table class="hh-table">
-          <thead>
-            <tr><th>档位</th><th>怎么进</th><th>可选值</th><th>作用</th></tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><code>VOL</code></td>
-              <td><strong>OK 双击</strong></td>
-              <td>0–100%，5% 一档</td>
-              <td>本机喇叭音量</td>
-            </tr>
-            <tr>
-              <td><code>MIC</code></td>
-              <td><strong>OK 双击</strong>（再按一次）</td>
-              <td>0–42 dB，6 dB 一档</td>
-              <td>ES8311 输入 PGA，决定对方听你的音量</td>
-            </tr>
-            <tr>
-              <td><code>STEP</code></td>
-              <td><strong>OK 双击</strong>轮转</td>
-              <td>1K / 5K / 25K</td>
-              <td>FREQ 档每次单击的调频步进（长按连发也用同一档）</td>
-            </tr>
-            <tr>
-              <td><code>FIL</code></td>
-              <td><strong>OK 双击</strong>轮转</td>
-              <td>1.8K / 2.4K / 2.7K / 3.0K</td>
-              <td>中频滤波宽度：下发的是<strong>档位索引</strong>（<code>filter_width</code>），Hz 由服务端按当前模式换算；链路建立后自动补发一次</td>
-            </tr>
-          </tbody>
-        </table>
-
-        <p class="sub" style="margin-top: 12px">
-          <strong>切档在 OK，调值在上下</strong>：<code>OK 双击</code>走完六档，
-          <code>UP/DOWN</code> 只改当前档位的值。四个可设定的值
-          （音量、麦克风增益、步进、滤波）都存 NVS，换电池也不会丢。
-          <strong>滤波有个坑值得记</strong>：服务端可写的是档位索引
-          <code>filter_width</code>，<code>filter_hz</code> 只是它按当前模式算出的只读值——
-          直接把 Hz 发过去会静默无效（固件最早就是这么写的）。而且阶梯按模式分组：
-          <code>voice</code>（SSB/AM/FM）与 <code>narrow</code>（CW/RTTY/DATA/PSK）
-          的索引并不相同，所以固件按当前模式选表。
-        </p>
-
         <div class="hh-note">
           <strong>三个网络，自动选</strong>：可以配最多三个候选（家里路由、手机热点、备用）。
-          开机扫描后优先连<strong>上次成功拿到 IP</strong> 的那个——信号强不等于质量好，
-          实测过"更响的 AP 正在丢 10% 包"的情况。连不上三次会换下一个；而
-          <code>esp_wifi</code> 在链路烂透时也不报断开，所以<strong>音频健康度也参与决策</strong>：
-          连续两分钟丢帧超 2% 或欠载超 50 次/秒，就重新扫描换网。
+          开机扫描后优先连<strong>上次成功拿到 IP</strong> 的那个——信号强不等于质量好。
+          连不上三次会换下一个；<code>esp_wifi</code> 在链路烂透时也不报断开，
+          所以<strong>音频健康度也参与决策</strong>：连续两分钟丢帧超 2% 或欠载超 50 次/秒，就重新扫描换网。
         </div>
 
+        <h3 class="hh-subhead"><i class="fas fa-terminal"></i>编译与烧写</h3>
+        <div class="hh-code"><pre><span class="c"># 需要 ESP-IDF 5.5.3</span>
+idf.py set-target esp32c3
+idf.py build
+idf.py -p /dev/ttyACM0 flash monitor</pre></div>
         <div class="hh-note">
-          <strong>页面打不开 / 保存失败怎么办：</strong>
-          先确认手机连的是 <code>MRRC-Passport-XXXX</code> 而不是原来的 Wi-Fi（很多手机会自动切回旧网络）。
-          保存失败通常是 NVS 分区写满（Wi-Fi 驱动每次开机都写一条记录），
-          固件会打印 NVS 统计并<strong>擦除后重试一次</strong>——配网正是唯一可以安全擦除的时刻。
-          如果想让设备回到编译期默认值，擦掉 NVS 即可。
+          设备相关的 Wi-Fi、服务器地址、端口和密码放在 gitignored 的
+          <code>sdkconfig.defaults.local</code>，根 <code>CMakeLists.txt</code>
+          在文件存在时追加。没有这个文件也能编译，只是用 Kconfig 的空默认值。
         </div>
 
-        <p class="sub" style="margin-top: 16px">
-          配网流程与代价的完整说明见
-          <a href="https://github.com/cheenle/mrrc-passport/blob/main/docs/provisioning.md" target="_blank"
-            >docs/provisioning.md</a
-          >。
-        </p>
-      </section>
-
-      <!-- ── 编译烧写 ─────────────────────────────────── -->
-      <section class="hh-section" id="build">
-        <h2><span class="num">07</span>编译与烧写</h2>
-        <p class="sub">
-          需要 ESP-IDF 5.4（<code>esp32s3</code> 工具链）。仓库自带交叉编译脚本，可以在一台
-          8 核 Mac 上编译、拉回产物、再烧写到本机 USB 口。
-        </p>
-        <div class="hh-code"><pre><span class="c"># 1. 克隆</span>
-git clone https://github.com/cheenle/mrrc-handheld.git
-cd mrrc-handheld
-
-<span class="c"># 2. 配置服务器与 Wi-Fi（写入 sdkconfig.defaults 即可，不会进 git）</span>
-idf.py menuconfig      <span class="c"># MRRC Handheld → Server / Wi-Fi</span>
-
-<span class="c"># 3. 本机编译 + 烧写</span>
-idf.py -p /dev/ttyACM0 flash monitor
-
-<span class="c"># 或者：在另一台 Mac 上编译（8 核约 90 秒），本地烧写</span>
-./tools/build_on_mac.sh flash</pre></div>
-        <div class="hh-code"><pre><span class="c"># 手工烧写（保留 NVS：Wi-Fi 与配网信息不会丢）</span>
-esptool.py -p /dev/ttyACM0 -b 921600 write_flash \
-  --flash_mode dio --flash_size 16MB --flash_freq 80m \
-  0x0     build/bootloader/bootloader.bin \
-  0x8000  build/partition_table/partition-table.bin \
-  0x10000 build/mrrc_handheld.bin</pre></div>
-        <div class="hh-note">
-          <strong>回退：</strong>烧写前请先整片备份
-          （<code>esptool.py read_flash 0 0x1000000 backup.bin</code>），
-          任何时候都能用 <code>write_flash 0x0 backup.bin</code> 回到原厂固件。
-        </div>
-      </section>
-
-      <!-- ── 已知限制 ─────────────────────────────────── -->
-      <section class="hh-section">
-        <h2><span class="num">08</span>已知限制</h2>
+        <h3 class="hh-subhead"><i class="fas fa-circle-exclamation"></i>已知限制</h3>
         <div class="hh-grid">
           <div class="hh-card">
-            <h3><i class="fas fa-triangle-exclamation"></i>仅适配一种机型</h3>
+            <h3><i class="fas fa-memory"></i>无 PSRAM</h3>
             <p>
-              引脚与 I2S 配置是为 <code>coolkit-xz-02</code> 固化并逐项验证的；
-              换板子需要改 <code>board_pins.h</code> 并重新确认 LCD 的字节序与反色。
+              PTT 的 TLS 握手要连续内存。稳态 <code>free / largest</code> 只有
+              46–49 KB / 28–32 KB，第四条 socket 起不来，所以必须单路。
             </p>
           </div>
           <div class="hh-card">
-            <h3><i class="fas fa-microphone-slash"></i>麦克风灵敏度</h3>
+            <h3><i class="fas fa-hand-pointer"></i>无触摸</h3>
             <p>
-              原机 I2S MEMS 麦在语音带输出偏低，靠服务器端降噪与近讲使用；
-              不要用软件增益硬拉，会把直流偏置一起放大。
+              三颗按键共用 GPIO0 的 ADC 梯，只能单击、双击、长按。
+              想用手指直接点，换 Touch。
             </p>
           </div>
           <div class="hh-card">
-            <h3><i class="fas fa-wifi"></i>依赖局域网/公网服务器</h3>
+            <h3><i class="fas fa-wave-square"></i>PCM16 的带宽</h3>
             <p>
-              终端只做显示与语音，收发信机由 MRRC Modern 服务器通过 CAT 控制；
-              服务器不可达时显示 <code>noSRV</code> 并自动重连。
+              上行约 256 kbps，是 Handheld 的十倍以上。移动网络按流量计费时，
+              这是真实的成本。
             </p>
           </div>
         </div>
+
+        <p class="sub" style="margin-top: 18px">
+          优化过程与被推翻的假设在
+          <a href="https://github.com/cheenle/mrrc-passport/blob/main/docs/optimization-notes.md" target="_blank" rel="noopener">docs/optimization-notes.md</a>，
+          链路实测在
+          <a href="https://github.com/cheenle/mrrc-passport/blob/main/docs/transport-tuning.md" target="_blank" rel="noopener">docs/transport-tuning.md</a>，
+          配网流程在
+          <a href="https://github.com/cheenle/mrrc-passport/blob/main/docs/provisioning.md" target="_blank" rel="noopener">docs/provisioning.md</a>，
+          界面规格在
+          <a href="https://github.com/cheenle/mrrc-passport/blob/main/docs/UI.md" target="_blank" rel="noopener">docs/UI.md</a>。
+          这一轮的完整叙述见
+          <a href="/mrrc_modern/zh/passport-terminal.html">博客：一块 ESP32-C3 手持终端如何在高铁路线上保持通话</a>。
+        </p>
+
+        <div class="hh-buttons" style="margin-top: 20px">
+          <a class="hh-btn primary" href="https://github.com/cheenle/mrrc-passport" target="_blank" rel="noopener">
+            <i class="fab fa-github"></i> mrrc-passport
+          </a>
+        </div>
+      </section>
+
+      <!-- ── Touch ────────────────────────────────────── -->
+      <section class="hh-section" id="touch">
+        <h2><span class="num">05</span>mrrc-touch · S3 触摸双板</h2>
+        <p class="sub">
+          同一份源码，编译期选两块板：LCDWiki ES3C28P（2.8 寸）与
+          Waveshare ESP32-S3-Touch-LCD-3.5（3.5 寸）。触摸、竖屏与浮层是本仓库新做的；
+          协议、PTT 状态机、心跳和音频约束来自 Passport。
+        </p>
+
+        <div class="hh-two-col">
+          <figure class="hh-figure">
+            <img
+              src="images/touch.jpg"
+              width="1400"
+              height="1050"
+              alt="左侧 Passport，右侧蓝色外壳的 mrrc-touch 3.5 寸板"
+              loading="lazy"
+            />
+            <figcaption>左：Passport；右：mrrc-touch 3.5 寸板（蓝色外壳）</figcaption>
+          </figure>
+          <div>
+            <p>
+              2.8 寸版用 ILI9341 240×320，3.5 寸版用 ST7796 320×480。
+              两块板都有 FT6336G 触摸与 ES8311 codec，但电源、功放使能和扩展 IO 完全不同。
+              固件把板级差异收进 <code>board_desc_t</code>，启动时核对芯片 ID。
+            </p>
+            <p>
+              它仍然走 PCM16 16 kHz 与单路 <code>/WSterminal</code>。
+              换来的是手指直接点：四个浮层、六个频道键、四点触摸校准，
+              以及一块能放下完整瀑布的大屏。
+            </p>
+            <div class="hh-note">
+              <strong>PTT 仍然只放在 BOOT 键上。</strong>
+              触摸屏不承担发射，避免口袋里误触载波。长按 600 ms 才键控，松手停，180 s 硬超时。
+            </div>
+          </div>
+        </div>
+
+        <h3 class="hh-subhead"><i class="fas fa-table-columns"></i>两块板，不是换一块屏</h3>
+        <div class="hh-table-wrap">
+          <table class="hh-table">
+            <thead>
+              <tr><th>项</th><th>2.8 寸 · ES3C28P</th><th>3.5 寸 · Waveshare</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>屏幕</td><td>ILI9341 240×320，SPI</td><td>ST7796 320×480，SPI3</td></tr>
+              <tr><td>触摸</td><td>FT6336G，I2C <code>0x38</code></td><td>FT6336G，I2C <code>0x38</code></td></tr>
+              <tr><td>音频</td><td>ES8311 + FM8002E</td><td>ES8311 + TCA9554 控制功放</td></tr>
+              <tr><td>电源</td><td>电池 ADC</td><td>AXP2101（电量计 + 轨控制）</td></tr>
+              <tr><td>其他</td><td>WS2812、SD（SDIO 4-bit）</td><td>QMI8658、PCF85063、OV5640（未用）</td></tr>
+              <tr><td>颜色路径</td><td><strong>RGB666</strong>，面板读成 B,G,R</td><td><strong>RGB565</strong>，逐像素字节交换 + BGR</td></tr>
+              <tr><td>DMA 块高</td><td>40 行</td><td>20 行</td></tr>
+              <tr><td>编译选择</td><td><code>-DMRRC_BOARD=cm28</code></td><td><code>-DMRRC_BOARD=ws35</code></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="hh-grid">
+          <div class="hh-card">
+            <h3><i class="fas fa-hand-pointer"></i>四点触摸校准</h3>
+            <p>
+              第一次烧完、NVS 里没有校准值时，屏幕自己进入四点校准。
+              每个轴拟合一组增益与偏移，存进 NVS，之后每次触摸都套这张表。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-layer-group"></i>四个浮层</h3>
+            <p>
+              <code>VOL</code> / <code>SETTINGS</code> / <code>CHANNELS</code> /
+              <code>NETWORK</code>，一次只开一个，点遮罩或关闭按钮退出。
+              设置项改完不关面板，可以连续调。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-list-ol"></i>六个频道键</h3>
+            <p>
+              底栏六格来自服务端的 <code>memChannels</code>。点一下召回，
+              长按把当前频率存进去。连接后要主动 <code>GET /api/mem_channels</code>，
+              否则六格永远是 <code>---</code>。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-wave-square"></i>频谱三档</h3>
+            <p>
+              默认满帧，约 10 fps。链路吃紧时可在设置里降到 <code>wf1</code>
+              单帧，约 2.7 fps，或交给自动档。频谱与音频共用一条 socket，音频优先。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-heart-pulse"></i>链路自愈</h3>
+            <p>
+              “显示 up 但 5 秒没有数据”按死 socket 处理，强制重连。
+              服务器重启不再让操作者等 46 秒。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-wifi"></i>屏内配网</h3>
+            <p>
+              有配网热点、网页设置页和屏内 <code>NETWORK</code> 浮层三条路。
+              改完保存即写 NVS，重启后生效。
+            </p>
+          </div>
+        </div>
+
+        <h3 class="hh-subhead"><i class="fas fa-triangle-exclamation"></i>双板踩过的坑</h3>
+        <div class="hh-grid">
+          <div class="hh-card">
+            <h3><i class="fas fa-toggle-off"></i>3.5 寸的 CS 常低</h3>
+            <p>
+              LCD 片选挂在 TCA9554 的 EXIO2，必须常低。
+              不拉低时整屏均匀一色，SPI 每一步都报成功——看起来像驱动写错。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-palette"></i>字清楚但颜色错</h3>
+            <p>
+              3.5 寸要 RGB565 逐像素字节交换，再加 <code>rgb_ele_order = BGR</code>。
+              字节交换与通道交换都不移动像素，所以字形永远是对的。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-fill-drip"></i>2.8 寸的 RGB666</h3>
+            <p>
+              面板 18-bit 模式把三字节读成 <code>B, G, R</code>。
+              映射集中在 <code>flush_rgb666()</code>，不在控件层再叠一层 twist。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-memory"></i>缓冲与 DMA</h3>
+            <p>
+              LVGL 缓冲高度必须等于 DMA 块高，否则横向撕裂。
+              PSRAM 不能做 SPI DMA 源，任务栈也绝不放 PSRAM。
+            </p>
+          </div>
+        </div>
+
+        <h3 class="hh-subhead"><i class="fas fa-terminal"></i>编译与烧写</h3>
+        <div class="hh-code"><pre><span class="c"># 需要 ESP-IDF 5.4.2</span>
+idf.py set-target esp32s3
+
+<span class="c"># 2.8 寸 ES3C28P（默认）</span>
+idf.py -DMRRC_BOARD=cm28 build
+
+<span class="c"># 3.5 寸 Waveshare</span>
+idf.py -DMRRC_BOARD=ws35 build
+
+<span class="c"># 板子插在跑 MRRC 服务端的盒子上，USB-CDC 枚举成 /dev/ttyACM0</span>
+./tools/flash.sh</pre></div>
+        <div class="hh-note">
+          <strong>镜像头必须 <code>--flash_mode dio --flash_freq 40m</code>。</strong>
+          用 <code>qio80</code> 写 bootloader 会让 ROM 打 <code>ets_loader.c 78</code>
+          后 TG0WDT 循环复位。分区表改成 4 MB 之后，烧写要连 <code>0x8000</code> 一起写。
+        </div>
+
+        <h3 class="hh-subhead"><i class="fas fa-circle-exclamation"></i>已知限制</h3>
+        <div class="hh-grid">
+          <div class="hh-card">
+            <h3><i class="fas fa-lock"></i>源码暂未公开</h3>
+            <p>
+              <code>mrrc-touch</code> 目前还没有公开仓库。
+              这一页先写清楚硬件与行为，等仓库开放再补链接。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-hand-pointer"></i>发射不交给触摸</h3>
+            <p>
+              触摸屏只做调谐、浮层和频道，PTT 只在 BOOT 键上。
+              这是防误触的取舍，不是没做完。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-microchip"></i>双板分开编译</h3>
+            <p>
+              <code>cm28</code> 与 <code>ws35</code> 是两份镜像，不能互换。
+              3.5 寸板的 IMU、RTC、SD 与摄像头还没接进终端。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── Watch ────────────────────────────────────── -->
+      <section class="hh-section" id="watch">
+        <h2><span class="num">06</span>mrrc-watch · S3 AMOLED</h2>
+        <p class="sub">
+          Waveshare ESP32-S3-Touch-AMOLED-2.06：2.06 寸 410×502 AMOLED，
+          SH8601 / CO5300 类控制器，QSPI。固件不引入 LVGL，整屏手绘。
+        </p>
+
+        <div class="hh-two-col">
+          <figure class="hh-figure hh-figure--portrait">
+            <img
+              src="images/watch.jpg"
+              width="900"
+              height="1260"
+              alt="mrrc-watch 实机，屏幕显示 7.050.000 LSB、S7、频谱与瀑布"
+              loading="lazy"
+            />
+            <figcaption>实机：410×502 AMOLED，LSB 7.050.000</figcaption>
+          </figure>
+          <div>
+            <p>
+              S3、8 MB octal PSRAM、32 MB flash。屏是 410×502 的圆角 AMOLED，
+              触摸用 FT3168（部分批次是 CST820B），音频是 ES8311 + NS4150B 功放，
+              麦克风走 ES7210。
+            </p>
+            <p>
+              它把 Passport 的版式按 410×502 放大：顶栏、频率、S 表、频谱、瀑布、刻度、底栏。
+              区别是这块屏更宽、更亮，也更容易看出刷新是否跟得上。
+              只推变化的矩形，静止时 45 fps，整帧约 7 fps。
+            </p>
+          </div>
+        </div>
+
+        <div class="hh-grid" style="margin-top: 24px">
+          <div class="hh-card">
+            <h3><i class="fas fa-circle-notch"></i>圆角不是裁掉就行</h3>
+            <p>
+              按 Waveshare 的尺寸换算，圆角半径 <strong>111 px</strong>，占屏宽 27%。
+              顶栏从 <code>y=24</code> 开始，底栏到 <code>y=476</code> 结束；
+              每一行按 <code>corner_inset(y)</code> 填充，才不会被弧线切掉文字。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-gauge-high"></i>45 fps 脏矩形</h3>
+            <p>
+              410×502×2 的整帧约 411 KB，40 MHz QSPI 推一次约 82 ms。
+              固件只推变化区域，静止时 45 fps；整帧刷新约 7 fps。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-microphone-lines"></i>TX AGC + 限幅</h3>
+            <p>
+              上行有 20–30 dB 的峰均比，只归一化峰值会让 ALC 只在字头跳。
+              固件加单段 TX AGC（3 ms 起音 / 250 ms 释放，最多 +18 dB 补偿）与软限幅，
+              目标 <strong>−11 dBFS</strong>。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-sliders"></i>发射面板</h3>
+            <p>
+              键控后频谱与瀑布清空——键控时没有实时数据，画旧数据会骗人。
+              面板换成大号 <strong>POWER / SWR</strong>，再列 ID、VD、ALC 与已键控秒数。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-battery-three-quarters"></i>电源与传感器</h3>
+            <p>
+              AXP2101 管电量与轨控制，QMI8658 的加速度已读进状态，
+              PCF85063 的时钟已上屏。SD 卡还没驱动。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-hand-pointer"></i>按键与触摸</h3>
+            <p>
+              BOOT 长按 PTT；PWR 单击切 FREQ / VOL，长按 2 秒关机。
+              模式菜单与频道列表都是触摸浮层，行高按指尖尺寸做。
+            </p>
+          </div>
+        </div>
+
+        <h3 class="hh-subhead"><i class="fas fa-list-check"></i>硬件与引脚</h3>
+        <div class="hh-table-wrap">
+          <table class="hh-table">
+            <thead>
+              <tr><th>项</th><th>值</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>SoC / 内存</td><td>ESP32-S3 QFN56 v0.2，240 MHz，8 MB octal PSRAM</td></tr>
+              <tr><td>Flash</td><td>32 MB（GigaDevice，id <code>c8 4019</code>）</td></tr>
+              <tr><td>显示</td><td>2.06 寸 AMOLED 410×502，SH8601/CO5300 类，QSPI</td></tr>
+              <tr><td>触摸</td><td>FT3168（I2C <code>0x38</code>）或 CST820B（<code>0x15</code>）</td></tr>
+              <tr><td>音频</td><td>ES8311 + NS4150B 功放；ES7210 麦克风；16 kHz 全双工</td></tr>
+              <tr><td>电源</td><td>AXP2101（<code>0x34</code>），电量计 + 轨控制</td></tr>
+              <tr><td>IMU / RTC</td><td>QMI8658C（<strong>0x6B</strong>）/ PCF85063ATL（<code>0x51</code>）</td></tr>
+              <tr><td>按键</td><td>BOOT 0（低有效）/ PWR 10（高有效）</td></tr>
+              <tr><td>SD</td><td>CMD 1 / CLK 2 / D0 3 / CS 17，尚未驱动</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="hh-note">
+          <strong>发射链的三个电平，三个都错过。</strong>
+          先是电台 USB 声卡播放混音在 −20 dB，同样的话只有 0.3–0.5 W；
+          再是上行峰均比 20–30 dB，ALC 只在字头跳；
+          最后是 ES7210 的 24 dB 把上行峰值推到 −12 dBFS，直接削波。
+          修完：混音 0 dB，TX AGC 目标 −11 dBFS，麦克风 18 dB，留 13 dB 余量。
+        </div>
+
+        <h3 class="hh-subhead"><i class="fas fa-wifi"></i>配网与 TLS</h3>
+        <div class="hh-grid">
+          <div class="hh-card">
+            <h3><i class="fas fa-hotspot"></i>开放热点</h3>
+            <p>
+              没有凭据时开 <code>MRRC-Watch-XXXX</code>，连上后打开
+              <code>http://192.168.4.1/config</code>。有网时也可以访问
+              <code>http://&lt;device-ip&gt;/config</code>。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-key"></i>NVS 里的九项</h3>
+            <p>
+              Wi-Fi、服务器、端口、密码、可选证书 PEM、麦克风增益、音量、背光，
+              全部存在 NVS 的 <code>mrrc</code> 命名空间。密码字段只写不读。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-shield-halved"></i>默认加密但不验身份</h3>
+            <p>
+              这些盒子常用自签证书，CN 未必是可达的名字。默认只加密、不校验证书；
+              打开 <code>CONFIG_MRRC_TLS_VERIFY=y</code>，放入对应 PEM，才会严格校验。
+            </p>
+          </div>
+        </div>
+
+        <h3 class="hh-subhead"><i class="fas fa-terminal"></i>编译与烧写</h3>
+        <div class="hh-code"><pre>source ~/esp-idf/export.sh
+idf.py set-target esp32s3
+idf.py build          <span class="c"># app 约 1.2 MiB，含 Wi-Fi / TLS / 音频</span>
+
+esptool.py -p /dev/ttyACM0 -b 921600 write_flash \
+  --flash_mode dout --flash_size 16MB --flash_freq 80m \
+  0x0     build/bootloader/bootloader.bin \
+  0x8000  build/partition_table/partition-table.bin \
+  0x10000 build/mrrc_watch.bin</pre></div>
+        <div class="hh-note">
+          <strong><code>--flash_mode dout</code> 不是笔误。</strong>
+          同一组镜像用 <code>qio</code> 写会进
+          <code>rst:0x7 (TG0WDT_SYS_RST)</code> + <code>ets_loader.c 78</code> 的复位循环。
+          原厂 bootloader 头是 <code>e9 03 02 4f</code>（DOUT，16 MB），照它抄。
+        </div>
+
+        <h3 class="hh-subhead"><i class="fas fa-circle-exclamation"></i>已知限制</h3>
+        <div class="hh-grid">
+          <div class="hh-card">
+            <h3><i class="fas fa-sd-card"></i>SD 卡还没驱动</h3>
+            <p>
+              瀑布历史仍然只在 RAM 里。SD 的引脚已确认，但还没接进文件系统。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-gauge"></i>QSPI 40 MHz 上限</h3>
+            <p>
+              整帧 7 fps 的瓶颈在这里。等面板确认能跑更高时钟，再往上提。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-clock"></i>RTC 还没和服务器对时</h3>
+            <p>
+              时钟会走，重启也保得住，但还没有从服务器同步。
+              IMU 已读进状态，手势与抬腕亮屏还没做。
+            </p>
+          </div>
+        </div>
+
+        <div class="hh-buttons" style="margin-top: 20px">
+          <a class="hh-btn primary" href="https://github.com/cheenle/mrrc-watch" target="_blank" rel="noopener">
+            <i class="fab fa-github"></i> mrrc-watch
+          </a>
+        </div>
+      </section>
+
+      <!-- ── 编译与烧写总表 ───────────────────────────── -->
+      <section class="hh-section" id="build">
+        <h2><span class="num">07</span>编译、烧写与配网总表</h2>
+        <p class="sub">
+          四份固件都是 ESP-IDF 工程。先把最容易被忽略的差异列出来：
+          目标芯片、板级选择、烧写模式、配网方式。
+        </p>
+
+        <div class="hh-table-wrap">
+          <table class="hh-table">
+            <thead>
+              <tr>
+                <th>仓库</th>
+                <th>目标</th>
+                <th>构建</th>
+                <th>烧写</th>
+                <th>配网</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>mrrc-handheld</code></td>
+                <td><code>esp32s3</code></td>
+                <td><code>idf.py build</code></td>
+                <td><code>dio</code> / 80 MHz</td>
+                <td><code>menuconfig</code>（无热点）</td>
+              </tr>
+              <tr>
+                <td><code>mrrc-passport</code></td>
+                <td><code>esp32c3</code></td>
+                <td><code>idf.py set-target esp32c3 build</code></td>
+                <td>默认</td>
+                <td>AP <code>MRRC-Passport-XXXX</code></td>
+              </tr>
+              <tr>
+                <td><code>mrrc-touch</code></td>
+                <td><code>esp32s3</code></td>
+                <td><code>idf.py -DMRRC_BOARD=cm28|ws35 build</code></td>
+                <td><code>dio</code> / 40 MHz，含 <code>0x8000</code></td>
+                <td>AP + 网页 + 屏内浮层</td>
+              </tr>
+              <tr>
+                <td><code>mrrc-watch</code></td>
+                <td><code>esp32s3</code></td>
+                <td><code>idf.py build</code></td>
+                <td><code>dout</code> / 80 MHz，16 MB 头</td>
+                <td>AP <code>MRRC-Watch-XXXX</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="hh-grid" style="margin-top: 20px">
+          <div class="hh-card">
+            <h3><i class="fas fa-hard-drive"></i>先备份整片 flash</h3>
+            <p>
+              烧写前先 <code>esptool.py read_flash 0 0x1000000 backup.bin</code>。
+              原厂固件、NVS 和校准数据都在里面；回滚时这是唯一完整的退路。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-table"></i>分区表变了要带 0x8000</h3>
+            <p>
+              <code>0x8000</code> 是分区表，<code>0x9000</code> 是 NVS。
+              只写 app 不动 NVS，Wi-Fi 与配网信息就能保住。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-plug"></i>烧写模式不是统一的</h3>
+            <p>
+              Handheld 用 <code>dio/80m</code>，Touch 用 <code>dio/40m</code>，
+              Watch 必须 <code>dout/80m</code>。照各仓 README 的头参数写，不要互相套。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── 边界 ─────────────────────────────────────── -->
+      <section class="hh-section" id="limits">
+        <h2><span class="num">08</span>边界：这一页不承诺什么</h2>
+        <p class="sub">
+          四台机器都还在迭代。下面这些是明确的“不做”或“还没做”，
+          比营销页上的“支持”更有用。
+        </p>
+
+        <div class="hh-grid">
+          <div class="hh-card">
+            <h3><i class="fas fa-microchip"></i>Handheld</h3>
+            <p>
+              只适配 <code>coolkit-xz-02</code>。屏幕压住麦克风开孔，软件补不回约 40 dB 的缺口。
+              四路 TLS 吃内存，换板子要重测。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-passport"></i>Passport</h3>
+            <p>
+              无 PSRAM、无触摸、无 Opus。上行 PCM16 约 256 kbps，16 kHz 固定。
+              想省流量或要触屏，换 Handheld 或 Touch。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-hand-pointer"></i>Touch</h3>
+            <p>
+              源码未公开；PTT 只在 BOOT；2.8 寸与 3.5 寸分开编译；
+              3.5 寸板的 IMU、RTC、SD 与摄像头还没接进终端。
+            </p>
+          </div>
+          <div class="hh-card">
+            <h3><i class="fas fa-clock"></i>Watch</h3>
+            <p>
+              SD 未驱动；QSPI 40 MHz 封顶；RTC 未与服务器对时；
+              IMU 只读状态，没做手势；默认不校验服务器证书。
+            </p>
+          </div>
+        </div>
+
+        <div class="hh-note">
+          <strong>这页只写设备端。</strong>服务器、W103D 盒子、天线、安装包与版本证据在
+          <a href="/mrrc_modern/">MRRC Modern</a> 与
+          <a href="https://www.vlsc.net/">VLSC</a> 站点。
+          不要把这里的单机实测当成整个系统的验收。
+        </div>
+      </section>
+
+      <!-- ── 源码入口 ─────────────────────────────────── -->
+      <section class="hh-section" id="repos">
+        <h2><span class="num">09</span>源码与延伸阅读</h2>
+        <div class="hh-choice-grid">
+          <a class="hh-choice" href="https://github.com/cheenle/mrrc-handheld" target="_blank" rel="noopener">
+            <span class="hh-choice-tag">公开</span>
+            <h4>mrrc-handheld</h4>
+            <p>S3 小屏、Opus、四路 WebSocket。含主机端渲染工具与烧写脚本。</p>
+          </a>
+          <a class="hh-choice" href="https://github.com/cheenle/mrrc-passport" target="_blank" rel="noopener">
+            <span class="hh-choice-tag">公开</span>
+            <h4>mrrc-passport</h4>
+            <p>C3 口袋机、PCM16、单路 <code>/WSterminal</code>。含 SDD、配网与链路实测。</p>
+          </a>
+          <div class="hh-choice hh-choice--muted">
+            <span class="hh-choice-tag">未公开</span>
+            <h4>mrrc-touch</h4>
+            <p>2.8 寸与 3.5 寸双板、触摸校准、LVGL 浮层。仓库开放后补链接。</p>
+          </div>
+          <a class="hh-choice" href="https://github.com/cheenle/mrrc-watch" target="_blank" rel="noopener">
+            <span class="hh-choice-tag">公开</span>
+            <h4>mrrc-watch</h4>
+            <p>2.06 寸 AMOLED、410×502 手绘 UI、TX AGC 与圆角几何。</p>
+          </a>
+        </div>
+
+        <p class="sub" style="margin-top: 20px">
+          设计草案（历史）：
+          <a href="/mrrc_modern/esp32.html">MRRC Modern · ESP32 手持终端设计草案</a>。
+          它记录的是四台机器之前的那一版设想，不是当前实现。
+        </p>
       </section>
 
       <footer class="hh-foot">
@@ -532,7 +1263,9 @@ esptool.py -p /dev/ttyACM0 -b 921600 write_flash \
         <span>
           <a href="https://www.vlsc.net/">VLSC</a> ·
           <a href="https://www.vlsc.net/mrrc_modern/">MRRC Modern</a> ·
-          <a href="https://github.com/cheenle/mrrc-handheld">GitHub</a>
+          <a href="https://github.com/cheenle/mrrc-handheld">Handheld</a> ·
+          <a href="https://github.com/cheenle/mrrc-passport">Passport</a> ·
+          <a href="https://github.com/cheenle/mrrc-watch">Watch</a>
         </span>
       </footer>
     </div>

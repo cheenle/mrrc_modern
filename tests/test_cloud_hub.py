@@ -39,6 +39,9 @@ class _FakePortal(BaseHTTPRequestHandler):
         "hub_token": "tok-frps",
         "token": "t0k",
         "enroll_ok": True,
+        # 2026-12-01 第二个隧道节点：新门户多回这三项。留空 = 老门户（回包里没有它们）。
+        "node": "",
+        "tunnel_host": "",
     }
     seen: dict = {}
 
@@ -62,15 +65,22 @@ class _FakePortal(BaseHTTPRequestHandler):
                 self._json(403, {"error": "申请令牌无效"})
                 return
             granted = self.state["status"] == "granted"
-            self._json(200, {
+            reply = {
                 "callsign": fields.get("callsign", ""),
                 "status": self.state["status"],
                 "label": self.state["label"] if granted else "",
                 "port": self.state["port"] if granted else 0,
                 "enroll_secret": self.state["enroll_secret"] if granted else "",
                 "hub_token": self.state["hub_token"] if granted else "",
-                "entry": f"https://{self.state['label']}.mrrc.vlsc.net/" if granted else "",
-            })
+                "entry": self.state.get("entry") or (
+                    f"https://{self.state['label']}.mrrc.vlsc.net/" if granted else ""),
+            }
+            # 老门户：这两项根本不存在。新实例必须能原样工作（回包是超集）。
+            if self.state.get("node"):
+                reply["node"] = self.state["node"]
+            if self.state.get("tunnel_host"):
+                reply["tunnel_host"] = self.state["tunnel_host"]
+            self._json(200, reply)
         elif self.path == "/claim":
             _FakePortal.seen["claim"] = fields
             if fields.get("secret") != self.state["enroll_secret"]:
@@ -93,7 +103,9 @@ class _FakePortal(BaseHTTPRequestHandler):
             from cryptography import x509
             cert = x509.load_pem_x509_certificate(fields.get("cert", "").encode())
             cn = cert.subject.get_attributes_for_oid(x509.oid.NameOID.COMMON_NAME)[0].value
-            expected = f"{self.state['label']}.mrrc.vlsc.net"
+            # 真门户按**节点**的入口域校验（portal/nodes.py:tls_name_for），不解析 entry
+            domain = "mrrc6.vlsc.net" if self.state.get("node") == "ham" else "mrrc.vlsc.net"
+            expected = f"{self.state['label']}.{domain}"
             _FakePortal.seen["cert_cn"] = cn
             if cn != expected:
                 self._json(400, {"error": f"证书名字不符：期望 {expected}，实得 {cn}"})
@@ -242,6 +254,62 @@ class CloudHubTests(unittest.TestCase):
         self.assertIn('auth.token = "tok-frps"', conf_text)
         self.assertIn("remotePort = 18877", conf_text)
         self.assertIn("localPort = 8888", conf_text)
+
+    def test_connect_uses_the_entry_and_tunnel_the_portal_sends(self):
+        """第二个隧道节点（2026-12-01）：入口名与隧道主机以回包为准。
+
+        实例侧过去自己拼 `{label}.mrrc.vlsc.net` 且忽略回包里的 `entry`，于是把一个
+        实例分配到 ham 节点时，它会拿 hub 的名字去登记 —— 门户按 `*.mrrc6` 验，
+        400 名字不符，而现场只看到"入口连不上"。
+        """
+        _FakePortal.state.update({
+            "status": "granted",
+            "entry": "https://bg9zzz.mrrc6.vlsc.net/",
+            "tunnel_host": "tunnel6.mrrc.vlsc.net",
+            "node": "ham",
+        })
+        (self.fleet / ("frpc.exe" if os.name == "nt" else "frpc")).write_text("", encoding="utf-8")
+        result = cloud_hub.connect(self.portal, "BG9ZZZ", "t0k", config_path=self.cfg,
+                                   cert_dir=self.cert_dir, fleet_dir=self.fleet,
+                                   data_dir=self.data_dir, tunnel=_RecordingTunnel())
+
+        self.assertEqual(result["entry"], "https://bg9zzz.mrrc6.vlsc.net/")
+        self.assertEqual(result["node"], "ham")
+        self.assertEqual(result["tunnel_host"], "tunnel6.mrrc.vlsc.net")
+        from cryptography import x509
+        cert = x509.load_pem_x509_certificate(Path(result["cert"]).read_bytes())
+        cn = cert.subject.get_attributes_for_oid(x509.oid.NameOID.COMMON_NAME)[0].value
+        self.assertEqual(cn, "bg9zzz.mrrc6.vlsc.net")
+        self.assertEqual(_FakePortal.seen["cert_cn"], "bg9zzz.mrrc6.vlsc.net")
+
+        conf_text = Path(result["tunnel_config"]).read_text(encoding="utf-8")
+        self.assertIn('serverAddr = "tunnel6.mrrc.vlsc.net"', conf_text)
+        env_text = self.cfg.read_text(encoding="utf-8")
+        self.assertIn("MRRC_CLOUD_NODE=ham", env_text)
+        self.assertIn("MRRC_CLOUD_TUNNEL=tunnel6.mrrc.vlsc.net", env_text)
+
+    def test_an_old_portal_reply_keeps_todays_behaviour(self):
+        """没有 node/tunnel_host 的老回包 ⇒ 与 2026-12-01 之前逐字节一致。"""
+        _FakePortal.state.update({"status": "granted", "entry": "", "tunnel_host": "", "node": ""})
+        (self.fleet / ("frpc.exe" if os.name == "nt" else "frpc")).write_text("", encoding="utf-8")
+        result = cloud_hub.connect(self.portal, "BG9ZZZ", "t0k", config_path=self.cfg,
+                                   cert_dir=self.cert_dir, fleet_dir=self.fleet,
+                                   data_dir=self.data_dir, tunnel=_RecordingTunnel())
+        self.assertEqual(result["entry"], "https://bg9zzz.mrrc.vlsc.net/")
+        self.assertEqual(result["node"], "hub")
+        self.assertEqual(result["tunnel_host"], "tunnel.mrrc.vlsc.net")
+        conf_text = Path(result["tunnel_config"]).read_text(encoding="utf-8")
+        self.assertIn('serverAddr = "tunnel.mrrc.vlsc.net"', conf_text)
+
+    def test_a_malformed_entry_falls_back_instead_of_signing_a_wrong_certificate(self):
+        """坏 URL 不能让 connect() 抛，也不能让它签出一张给错名字的证书。"""
+        _FakePortal.state.update({"status": "granted", "entry": "not a url", "tunnel_host": "",
+                                  "node": ""})
+        (self.fleet / ("frpc.exe" if os.name == "nt" else "frpc")).write_text("", encoding="utf-8")
+        result = cloud_hub.connect(self.portal, "BG9ZZZ", "t0k", config_path=self.cfg,
+                                   cert_dir=self.cert_dir, fleet_dir=self.fleet,
+                                   data_dir=self.data_dir, tunnel=_RecordingTunnel())
+        self.assertEqual(result["fqdn"], "bg9zzz.mrrc.vlsc.net")
 
     def test_a_failed_second_enroll_never_orphans_the_pinned_certificate(self):
         """Regression (2026-10-15, live instance `bg7kxr`): the hub pins what ``/enroll`` got.

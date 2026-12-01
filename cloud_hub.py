@@ -144,6 +144,28 @@ def status(portal: str, callsign: str, token: str) -> dict:
     return _post(portal, "/status", {"callsign": callsign, "token": token})
 
 
+#: 入口域与隧道主机的**缺省值**。只在 portal 没回这两项时使用（老门户），含义与
+#: 2026-12-01 之前写死的字符串完全一致 —— 老实例的行为不能因为这次改动而改变。
+DEFAULT_EDGE_DOMAIN = "mrrc.vlsc.net"
+DEFAULT_TUNNEL_HOST = "tunnel.mrrc.vlsc.net"
+DEFAULT_NODE = "hub"
+
+
+def _entry_host(entry: str | None) -> str:
+    """`https://bg1sb.mrrc6.vlsc.net/` → `bg1sb.mrrc6.vlsc.net`；解析不了就空串。
+
+    Portal 是远端输入：一个坏 URL 不能让 connect() 抛，也不能让它悄悄签出
+    一张给错名字的证书（那会让 /enroll 400，而现场看到的是「入口一直连不上」）。
+    """
+    raw = (entry or "").strip()
+    if not raw:
+        return ""
+    from urllib.parse import urlsplit
+
+    host = urlsplit(raw).hostname or ""
+    return host.strip().lower()
+
+
 def _write_config(config_path: Path, updates: dict[str, str]) -> None:
     """Merge ``k=v`` lines into the app's env file, preserving everything else.
 
@@ -733,7 +755,13 @@ def connect(portal: str, callsign: str, token: str, *, config_path: Path, cert_d
     if not (label and port and secret):
         raise CloudHubError("portal says granted but sent no label/port/secret")
 
-    fqdn = f"{label}.mrrc.vlsc.net"
+    # Entry name and tunnel host come from the portal, not from a string built here
+    # (2026-12-01, second tunnel node): a node can serve its instances under a
+    # different domain (`mrrc6.vlsc.net`) and through its own frps
+    # (`tunnel6.mrrc.vlsc.net`). The reply is always a superset — an older portal
+    # sends neither key, and the fallback below is byte-for-byte today's behaviour.
+    fqdn = _entry_host(state.get("entry")) or f"{label}.{DEFAULT_EDGE_DOMAIN}"
+    tunnel_host = str(state.get("tunnel_host") or "") or DEFAULT_TUNNEL_HOST
     pair = ssl_bootstrap.sign_for(fqdn, cert_dir)
     if pair is None:
         raise CloudHubError("cannot sign a certificate (cryptography unavailable)")
@@ -762,6 +790,7 @@ def connect(portal: str, callsign: str, token: str, *, config_path: Path, cert_d
     _write_frpc_config(
         conf,
         frpc_config_text(label, hub_token, local_port, port, log_file=log_file,
+                         hub_host=tunnel_host,
                          admin_port=admin_port, admin_password=admin_password),
     )
 
@@ -770,6 +799,9 @@ def connect(portal: str, callsign: str, token: str, *, config_path: Path, cert_d
         "MRRC_SSL_KEY": str(key_path),
         "MRRC_WEB_PORT": str(local_port),
         "MRRC_REMOTE_SESSION_TX_HEARTBEAT_S": "5",
+        # 只读展示与排障：这个实例挂在哪台隧道节点、连的是哪个控制口。
+        "MRRC_CLOUD_NODE": str(state.get("node") or DEFAULT_NODE),
+        "MRRC_CLOUD_TUNNEL": tunnel_host,
     })
 
     started = False
@@ -785,6 +817,8 @@ def connect(portal: str, callsign: str, token: str, *, config_path: Path, cert_d
         "label": label,
         "port": port,
         "fqdn": fqdn,
+        "node": str(state.get("node") or DEFAULT_NODE),
+        "tunnel_host": tunnel_host,
         "entry": f"https://{fqdn}/",
         "cert": str(cert_path),
         "tunnel_config": str(conf),

@@ -130,21 +130,66 @@ def sha256_of(path: Path, chunk: int = 1 << 20) -> str:
 
 
 def download(url: str, dest: Path, *, opener: Callable = net_tls.urlopen,
-             max_bytes: int = MAX_PACKAGE_BYTES) -> int:
-    """Fetch `url` to `dest`, refusing anything suspiciously large."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    written = 0
-    request = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
-    with opener(request, timeout=60) as response, open(dest, "wb") as out:
+             max_bytes: int = MAX_PACKAGE_BYTES, expected_size: int = 0,
+             attempts: int = 5, sleep: Callable[[float], None] = time.sleep) -> int:
+    """Fetch `url` to `dest` —— 断流**不是**成功，且从断点续传。
+
+    2026-12-01 现场（BG2HCO 的盒子）：更新目录里躺着 `package-1.29.10.tar.gz` **0 字节**、
+    `package-1.29.12.tar.gz` **正好 1 MiB**，版本卡在 1.29.4 二十个小时。根因就是旧实现：
+
         while True:
             block = response.read(1 << 20)
             if not block:
+                break          # ← 对端断开也走到这里，然后 return written
+
+    于是"读不到更多字节"被当成"下载完了"，返回一个短文件；校验报失败，而页面只说
+    「升级失败」；也没有任何重试 —— 链路抖一次就要人工再点一次，家宽上几乎必然失败。
+
+    现在的契约：
+      * 给了 `expected_size`（清单里的 size）就必须收满，收不满算失败；
+      * 失败从 `written` 处用 `Range:` 续传，最多 `attempts` 轮；
+      * 服务端不认 Range（回 200 而不是 206）就从头写，绝不把两段拼在一起。
+    """
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    written = dest.stat().st_size if dest.exists() else 0
+    last_error = ""
+    for attempt in range(1, max(1, attempts) + 1):
+        headers = {"Cache-Control": "no-cache"}
+        if written:
+            headers["Range"] = f"bytes={written}-"
+        request = urllib.request.Request(url, headers=headers)
+        try:
+            with opener(request, timeout=60) as response:
+                status = int(getattr(response, "status", 200) or 200)
+                if written and status != 206:
+                    # 服务端忽略了 Range：只能从头来，**不能**把整份内容追加到旧尾巴上。
+                    written = 0
+                mode = "ab" if written else "wb"
+                with open(dest, mode) as out:
+                    while True:
+                        block = response.read(1 << 20)
+                        if not block:
+                            break
+                        written += len(block)
+                        if written > max_bytes:
+                            raise ValueError(f"更新包超过上限 {max_bytes} 字节，已中止")
+                        out.write(block)
+        except ValueError:
+            raise
+        except Exception as exc:                       # noqa: BLE001 — 网络错误一律重试
+            last_error = f"{type(exc).__name__}: {exc}"
+            if attempt == attempts:
                 break
-            written += len(block)
-            if written > max_bytes:
-                raise ValueError(f"更新包超过上限 {max_bytes} 字节，已中止")
-            out.write(block)
-    return written
+            sleep(min(2 * attempt, 5))
+            continue
+        if not expected_size or written >= expected_size:
+            return written
+        # 断流：对端给完了，但**不够**。续传下一轮从 written 开始。
+        last_error = f"只收到 {written}/{expected_size} 字节（连接中断）"
+        if attempt == attempts:
+            break
+        sleep(min(2 * attempt, 5))
+    raise OSError(f"下载不完整：{last_error}")
 
 
 def verify(tarball: Path, expected_sha: str, expected_size: int) -> str:
@@ -413,7 +458,8 @@ def apply(plan: dict, home: Path, *, runner: Optional[Callable] = None,
     staging = work / f"staged-{version or 'new'}"
 
     _set(STATE_DOWNLOAD, version=version)
-    size = download(plan["url"], tarball, opener=opener)
+    size = download(plan["url"], tarball, opener=opener,
+                    expected_size=int(plan.get("size") or 0))
     _set(STATE_VERIFY, detail=f"{size} 字节")
     problem = verify(tarball, str(plan.get("sha256") or ""), int(plan.get("size") or 0))
     if problem:

@@ -642,5 +642,70 @@ class ApplyTests(unittest.TestCase):
         self.assertIn('!= "000"', command, "只有连不上（000）才算没起来")
 
 
+class DownloadResumeTests(unittest.TestCase):
+    """断流不是成功；续传从断点开始（2026-12-01 现场：盒子上躺着 0 B 与 1 MiB 的包）。"""
+
+    def _fake(self, bodies, statuses=None):
+        """一个 opener：每次调用取下一段 body（模拟"这次收到这么多就断了"）。"""
+        import io
+
+        bodies = list(bodies)
+        statuses = list(statuses or [206] * len(bodies))
+
+        class Resp(io.BytesIO):
+            def __init__(self, body, status):
+                super().__init__(body)
+                self.status = status
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        calls = []
+
+        def opener(request, timeout=0):
+            calls.append(dict(request.header_items()))
+            return Resp(bodies.pop(0), statuses.pop(0))
+
+        return opener, calls
+
+    def test_a_short_body_is_not_success(self):
+        import box_update
+        with tempfile.TemporaryDirectory() as td:
+            dest = Path(td) / "p.tar.gz"
+            opener, _calls = self._fake([b"x" * 10])
+            with self.assertRaises(OSError):
+                box_update.download("http://x/p", dest, opener=opener,
+                                    expected_size=100, attempts=1, sleep=lambda _s: None)
+
+    def test_it_resumes_from_where_it_stopped(self):
+        import box_update
+        with tempfile.TemporaryDirectory() as td:
+            dest = Path(td) / "p.tar.gz"
+            # 第一轮 10 字节就断（206），第二轮把剩下的 90 字节补齐（206）
+            opener, calls = self._fake([b"a" * 10, b"b" * 90])
+            wrote = box_update.download("http://x/p", dest, opener=opener,
+                                        expected_size=100, attempts=3, sleep=lambda _s: None)
+            self.assertEqual(wrote, 100)
+            self.assertEqual(dest.stat().st_size, 100)
+            self.assertEqual(dest.read_bytes(), b"a" * 10 + b"b" * 90)
+            # 第二轮带了 Range，从 10 开始
+            self.assertEqual(calls[1].get("Range"), "bytes=10-")
+
+    def test_a_server_that_ignores_range_starts_over(self):
+        import box_update
+        with tempfile.TemporaryDirectory() as td:
+            dest = Path(td) / "p.tar.gz"
+            dest.write_bytes(b"z" * 10)          # 上一轮的残片
+            # 服务端回 200（不认 Range）并给整份 100 字节
+            opener, _calls = self._fake([b"c" * 100], statuses=[200])
+            wrote = box_update.download("http://x/p", dest, opener=opener,
+                                        expected_size=100, attempts=2, sleep=lambda _s: None)
+            self.assertEqual(wrote, 100)
+            self.assertEqual(dest.read_bytes(), b"c" * 100, "不能把整份追加到旧尾巴上")
+
+
 if __name__ == "__main__":
     unittest.main()

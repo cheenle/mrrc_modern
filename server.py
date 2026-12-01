@@ -5430,6 +5430,7 @@ async def lifespan(app: FastAPI):
     if _cloud_tunnel is not None:
         _cloud_tunnel.stop()
         _cloud_tunnel = None
+    _cloud_stop_secondaries()
 
     # A help window does not survive a restart either — that is part of "not resident".
     # Closing it here also removes the tunnel proxy, so the next start finds no stray one.
@@ -10227,6 +10228,16 @@ def main():
         _cloud_start_tunnel(_cloud_settings())
     except Exception as exc:                                      # noqa: BLE001
         logger.warning("could not start the tunnel at start-up (%s) - the dialog retries", exc)
+    try:
+        # 副节点（双隧道）：从磁盘上的配置重建 —— 进程状态活不过重启，配置活得过。
+        # 这里仍然走同一道 IPv6 闸，所以没有 IPv6 的机器开机后不会去敲 ham。
+        pending = _cloud_secondaries_from_disk()
+        if pending:
+            logger.info("cloud hub: 恢复 %d 个副节点隧道：%s",
+                        len(pending), ", ".join(p["node"] for p in pending))
+            _cloud_sync_secondaries(pending)
+    except Exception as exc:                                      # noqa: BLE001
+        logger.warning("could not restore the secondary tunnels (%s)", exc)
     # An application submitted before this restart still has to finish by itself; without this
     # the approval would wait for somebody to open the settings dialog.
     try:
@@ -10271,6 +10282,12 @@ def main():
 # launcher reads on every start, so a reboot does not undo it.
 # ---------------------------------------------------------------------------
 _cloud_tunnel: "cloud_hub.TunnelProcess | None" = None
+#: 副节点隧道（2026-12-01 双隧道）：node → {tunnel, config, host, state, detail, not_before}
+#: `state` 只用于展示与判断：off / no-ipv6 / starting / running / failed。
+_cloud_secondaries: dict = {}
+#: 副节点连不上之后多久再试。frpc 配了 loginFailExit，所以失败是一次性的；
+#: 这里的冷却决定「什么时候值得再试」——没有 IPv6 的机器就安静地待着。
+_CLOUD_SECONDARY_COOLDOWN_S = 1800.0
 _cloud_lock = threading.Lock()
 
 #: 隧道没起来的原因，一句能直接摆在设置页上的话（空 = 没有已知问题：要么在跑，要么还没人试过）。
@@ -10278,6 +10295,118 @@ _cloud_lock = threading.Lock()
 #: 说的是「进程根本没起来」—— ``fleet/frpc`` 或 ``fleet/frpc-<label>.toml`` 缺失。那一种此前
 #: 一句话都不留（见 CloudTunnelNotStartedTests 的现场记录）。
 _cloud_tunnel_problem = ""
+
+
+def _cloud_secondaries_from_disk() -> list:
+    """开机时从配置重建副节点列表。
+
+    进程内的那份状态活不过重启，而 `frpc-<label>-<node>.toml` 是持久的：不重建的话，
+    重启后副隧道**静默消失**，入口在 ham 那边 503，而门户里这台还写着「在服务」。
+    `serverAddr` 从文件里读 —— 门户不在场时也得知道连哪。
+    """
+    label = _cloud_settings().get("MRRC_CLOUD_LABEL", "")
+    if not label:
+        return []
+    primary = (_cloud_settings().get("MRRC_CLOUD_NODE") or "hub").split(",")[0].strip()
+    out = []
+    for conf in sorted(_cloud_data_dir().glob(f"frpc-{label}-*.toml")):
+        node = conf.stem[len(f"frpc-{label}-"):]
+        if not node or node == primary:
+            continue
+        host = ""
+        try:
+            for line in conf.read_text(encoding="utf-8").splitlines():
+                if line.startswith("serverAddr"):
+                    host = line.split("=", 1)[1].strip().strip('"')
+                    break
+        except OSError:
+            continue
+        if host:
+            out.append({"node": node, "tunnel_host": host, "config": str(conf)})
+    return out
+
+
+def _cloud_sync_secondaries_safe(result: dict) -> None:
+    """副节点同步，永不影响主链路。"""
+    try:
+        _cloud_sync_secondaries(result.get("secondaries") or [])
+    except Exception as exc:                          # noqa: BLE001
+        logger.warning("cloud hub: 副节点同步失败（%s）", exc)
+
+
+def _cloud_stop_secondaries() -> None:
+    for entry in list(_cloud_secondaries.values()):
+        tunnel = entry.get("tunnel")
+        if tunnel is not None:
+            try:
+                tunnel.stop()
+            except Exception:                       # noqa: BLE001 — 收尾不许抛
+                pass
+        entry["tunnel"] = None
+        entry["state"] = "off"
+    _cloud_secondaries.clear()
+
+
+def _cloud_sync_secondaries(secondaries: list) -> None:
+    """按门户给的副节点列表起/停隧道。**起之前先证明 IPv6 通**。
+
+    2026-12-01 现场要求：「两个隧道都连，如果 IPv6 有的话，没有别重复失败造成不必要的
+    压力」。所以这里三道闸：① 已经起着的跳过；② 冷却期内不重试；③ 只有 IPv6 的 TCP
+    连得上才起。frpc 那边配了 loginFailExit，失败一次就退出，不会自己刷。
+    """
+    import time as _time
+
+    wanted = {str(s.get("node") or ""): s for s in (secondaries or []) if s.get("node")}
+    # 门户这次没给的副节点：收掉（例如运维把节点列表改回了单节点）
+    for node in list(_cloud_secondaries):
+        if node not in wanted:
+            entry = _cloud_secondaries.pop(node)
+            tunnel = entry.get("tunnel")
+            if tunnel is not None:
+                try:
+                    tunnel.stop()
+                except Exception:                   # noqa: BLE001
+                    pass
+
+    fleet = _cloud_fleet_dir()
+    frpc = fleet / ("frpc.exe" if os.name == "nt" else "frpc")
+    now = _time.time()
+    for node, spec in wanted.items():
+        entry = _cloud_secondaries.setdefault(node, {
+            "tunnel": None, "config": "", "host": "", "state": "off",
+            "detail": "", "not_before": 0.0,
+        })
+        entry["config"] = str(spec.get("config") or "")
+        entry["host"] = str(spec.get("tunnel_host") or "")
+        if entry.get("tunnel") is not None and entry.get("tunnel").running:
+            entry["state"] = "running"
+            continue
+        if now < float(entry.get("not_before") or 0.0):
+            continue
+        if not frpc.exists():
+            entry["state"], entry["detail"] = "failed", f"缺 {frpc}"
+            continue
+        # ③ 闸：IPv6 不通就**不启动**，并进入冷却（不是每小时重试一次，而是半小时一次）
+        if not cloud_hub.ipv6_reachable(entry["host"], 8989):
+            entry["state"] = "no-ipv6"
+            entry["detail"] = f"{entry['host']} 的 IPv6 不可达，不启动副隧道"
+            entry["not_before"] = now + _CLOUD_SECONDARY_COOLDOWN_S
+            logger.info("cloud hub: 副节点 %s 跳过（%s），%d 秒后再看",
+                        node, entry["detail"], int(_CLOUD_SECONDARY_COOLDOWN_S))
+            continue
+        try:
+            tunnel = cloud_hub.TunnelProcess(frpc, Path(entry["config"]))
+            tunnel.start()
+        except Exception as exc:                    # noqa: BLE001 — 副节点起不来不许影响主链路
+            entry["state"] = "failed"
+            entry["detail"] = str(exc)
+            entry["not_before"] = now + _CLOUD_SECONDARY_COOLDOWN_S
+            logger.warning("cloud hub: 副节点 %s 启动失败（%s）", node, exc)
+            continue
+        entry["tunnel"] = tunnel
+        entry["state"] = "running"
+        entry["detail"] = ""
+        logger.info("cloud hub: 副节点 %s 隧道已启动（%s）", node, entry["host"])
 
 
 def _note_tunnel_problem(problem: str) -> None:
@@ -10544,6 +10673,9 @@ async def api_cloud_state(request: Request):
         "cert": os.environ.get("MRRC_SSL_CERT", ""),
         "portal": _cloud_portal(settings),
         "autoconnect": dict(_cloud_autoconnect_state),
+        "secondaries": {node: {"state": e.get("state", ""), "detail": e.get("detail", ""),
+                               "host": e.get("host", "")}
+                        for node, e in _cloud_secondaries.items()},
         "tunnel_running": bool(_cloud_tunnel and _cloud_tunnel.running),
         "tunnel_error": ((_cloud_tunnel.last_error if _cloud_tunnel else "")
                          or _cloud_tunnel_problem),
@@ -10616,6 +10748,7 @@ async def api_cloud_refresh(request: Request):
         "MRRC_CLOUD_PORT": str(result.get("port", "")),
         "MRRC_CLOUD_ENTRY": result.get("entry", ""),
     })
+    _cloud_sync_secondaries_safe(result)
     # The TLS context was built when uvicorn started, so the certificate signed just now is not the
     # certificate being served: the hub verifies the upstream against the enrolled one and the entry
     # answers 502 until the process restarts. Measured on a clean machine, where the served
@@ -10769,6 +10902,7 @@ def _cloud_autoconnect_once() -> dict:
         "MRRC_CLOUD_PORT": str(result.get("port", "")),
         "MRRC_CLOUD_ENTRY": result.get("entry", ""),
     })
+    _cloud_sync_secondaries_safe(result)
     logger.info("cloud hub: enrolled without anyone opening the dialog - %s",
                 result.get("entry", ""))
     if _cert_reload_required():

@@ -80,6 +80,8 @@ class _FakePortal(BaseHTTPRequestHandler):
                 reply["node"] = self.state["node"]
             if self.state.get("tunnel_host"):
                 reply["tunnel_host"] = self.state["tunnel_host"]
+            if self.state.get("nodes"):
+                reply["nodes"] = self.state["nodes"]
             self._json(200, reply)
         elif self.path == "/claim":
             _FakePortal.seen["claim"] = fields
@@ -162,7 +164,7 @@ class CloudHubTests(unittest.TestCase):
         cls.httpd.shutdown()
 
     def setUp(self):
-        _FakePortal.state.update({"status": "applied", "enroll_ok": True})
+        _FakePortal.state.update({"status": "applied", "enroll_ok": True, "nodes": []})
         _FakePortal.seen.clear()
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
@@ -288,6 +290,46 @@ class CloudHubTests(unittest.TestCase):
         env_text = self.cfg.read_text(encoding="utf-8")
         self.assertIn("MRRC_CLOUD_NODE=ham", env_text)
         self.assertIn("MRRC_CLOUD_TUNNEL=tunnel6.mrrc.vlsc.net", env_text)
+
+    def test_both_nodes_get_a_tunnel_and_one_certificate_covers_both(self):
+        """双隧道（2026-12-01）：主节点起隧道，副节点的配置写好交给 server 决定起不起。
+
+        一张证书必须同时含两个入口名 —— 两个边缘各按自己的名字校验上游证书
+        （nginx `proxy_ssl_name`），只签一个的话另一边必 502。
+        """
+        _FakePortal.state.update({
+            "status": "granted",
+            "entry": "https://bg9zzz.mrrc.vlsc.net/",
+            "tunnel_host": "tunnel.mrrc.vlsc.net",
+            "node": "hub",
+            "nodes": [
+                {"key": "hub", "entry": "https://bg9zzz.mrrc.vlsc.net/",
+                 "tunnel_host": "tunnel.mrrc.vlsc.net"},
+                {"key": "ham", "entry": "https://bg9zzz.mrrc6.vlsc.net:1396/",
+                 "tunnel_host": "tunnel6.mrrc.vlsc.net"},
+            ],
+        })
+        (self.fleet / ("frpc.exe" if os.name == "nt" else "frpc")).write_text("", encoding="utf-8")
+        result = cloud_hub.connect(self.portal, "BG9ZZZ", "t0k", config_path=self.cfg,
+                                   cert_dir=self.cert_dir, fleet_dir=self.fleet,
+                                   data_dir=self.data_dir, tunnel=_RecordingTunnel())
+
+        self.assertEqual(result["nodes"], ["hub", "ham"])
+        self.assertEqual(len(result["secondaries"]), 1)
+        secondary = result["secondaries"][0]
+        self.assertEqual(secondary["node"], "ham")
+        self.assertEqual(secondary["tunnel_host"], "tunnel6.mrrc.vlsc.net")
+        sub_conf = Path(secondary["config"]).read_text(encoding="utf-8")
+        self.assertIn('serverAddr = "tunnel6.mrrc.vlsc.net"', sub_conf)
+        self.assertIn("loginFailExit = true", sub_conf,
+                      "副节点连不上要退出，而不是每秒重试")
+
+        from cryptography import x509
+        cert = x509.load_pem_x509_certificate(Path(result["cert"]).read_bytes())
+        san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        names = set(san.get_values_for_type(x509.DNSName))
+        self.assertEqual(names, {"bg9zzz.mrrc.vlsc.net", "bg9zzz.mrrc6.vlsc.net"})
+        self.assertIn("MRRC_CLOUD_NODE=hub", self.cfg.read_text(encoding="utf-8"))
 
     def test_an_old_portal_reply_keeps_todays_behaviour(self):
         """没有 node/tunnel_host 的老回包 ⇒ 与 2026-12-01 之前逐字节一致。"""

@@ -50,7 +50,7 @@ def _lan_ips() -> list[str]:
     return sorted(ips)
 
 
-def _pair_is_usable(cert_path: Path, key_path: Path, name: str) -> bool:
+def _pair_is_usable(cert_path: Path, key_path: Path, names) -> bool:
     """Whether the pair already on disk can keep serving ``name``.
 
     Four ways it cannot, and a bare ``exists()`` would serve every one of them as-is: it names a
@@ -68,15 +68,17 @@ def _pair_is_usable(cert_path: Path, key_path: Path, name: str) -> bool:
     except Exception:  # noqa: BLE001 — anything unreadable is a pair to replace, not to serve
         return False
 
-    names = {str(attr.value)
-             for attr in cert.subject.get_attributes_for_oid(x509.oid.NameOID.COMMON_NAME)}
+    wanted = [names] if isinstance(names, str) else list(names)
+    present = {str(attr.value)
+               for attr in cert.subject.get_attributes_for_oid(x509.oid.NameOID.COMMON_NAME)}
     try:
         san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
     except x509.ExtensionNotFound:
         pass
     else:
-        names.update(san.get_values_for_type(x509.DNSName))
-    if name not in names:
+        present.update(san.get_values_for_type(x509.DNSName))
+    # **全部**名字都要在：双节点时一张证书同时覆盖两个入口名，少一个就会在某一边 502。
+    if not all(name in present for name in wanted):
         return False
 
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -88,7 +90,7 @@ def _pair_is_usable(cert_path: Path, key_path: Path, name: str) -> bool:
             == key.public_key().public_bytes(encoding, fmt))
 
 
-def sign_for(name: str, cert_dir: Path, filename: str = "fullchain.pem"):
+def sign_for(names, cert_dir: Path, filename: str = "fullchain.pem"):
     """Return a self-signed pair whose CN and SAN are ``name`` (an instance's entry name).
 
     The Cloud Hub verifies the instance by exactly this name (its /enroll endpoint refuses a
@@ -106,12 +108,16 @@ def sign_for(name: str, cert_dir: Path, filename: str = "fullchain.pem"):
     Rotating is therefore an explicit act: delete the certificate file (the shell path's
     ``FORCE=1`` does the same thing) and the next call signs a fresh pair.
     """
+    names = [names] if isinstance(names, str) else [n for n in names if n]
+    if not names:
+        raise ValueError("sign_for needs at least one name")
+    name = names[0]                      # CN = 主节点入口名（与单节点时逐字节一致）
     cert_dir = Path(cert_dir)
     cert_dir.mkdir(parents=True, exist_ok=True)
     cert_path = cert_dir / filename
     key_path = cert_dir / (name.split(".")[0] + ".key")
-    if _pair_is_usable(cert_path, key_path, name):
-        logger.info("reusing the certificate already signed for %s: %s", name, cert_path)
+    if _pair_is_usable(cert_path, key_path, names):
+        logger.info("reusing the certificate already signed for %s: %s", ", ".join(names), cert_path)
         return cert_path, key_path
     try:
         from cryptography import x509
@@ -132,7 +138,8 @@ def sign_for(name: str, cert_dir: Path, filename: str = "fullchain.pem"):
         .serial_number(x509.random_serial_number())
         .not_valid_before(now - datetime.timedelta(minutes=5))
         .not_valid_after(now + datetime.timedelta(days=VALID_DAYS))
-        .add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), critical=False)
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName(n) for n in names]),
+                       critical=False)
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
         .sign(key, hashes.SHA256())
     )

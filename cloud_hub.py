@@ -151,6 +151,39 @@ DEFAULT_TUNNEL_HOST = "tunnel.mrrc.vlsc.net"
 DEFAULT_NODE = "hub"
 
 
+def ipv6_reachable(host: str, port: int = 8989, timeout: float = 2.0) -> bool:
+    """True only when a TCP connect over **IPv6** to ``host:port`` succeeds.
+
+    The gate for the secondary tunnel: a host with no global IPv6 (most Chinese
+    home broadband without it, or a machine with IPv6 disabled) must not start an
+    frpc that would fail forever. frpc itself retries endlessly, so the decision
+    has to be made *before* starting it — a reachability probe is cheap and it is
+    the only thing that distinguishes "IPv6 is there" from "it is not".
+    """
+    import socket
+
+    try:
+        infos = socket.getaddrinfo(host, int(port), socket.AF_INET6, socket.SOCK_STREAM)
+    except (OSError, ValueError):
+        return False
+    for family, socktype, proto, _canon, addr in infos:
+        sock = None
+        try:
+            sock = socket.socket(family, socktype, proto)
+            sock.settimeout(timeout)
+            sock.connect(addr)
+            return True
+        except OSError:
+            continue
+        finally:
+            if sock is not None:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+    return False
+
+
 def _entry_host(entry: str | None) -> str:
     """`https://bg1sb.mrrc6.vlsc.net/` → `bg1sb.mrrc6.vlsc.net`；解析不了就空串。
 
@@ -185,7 +218,7 @@ def frpc_config_text(name: str, token: str, local_port: int, remote_port: int,
                      hub_host: str = "tunnel.mrrc.vlsc.net", control_port: int = 8989,
                      log_file: str = "", *, admin_port: int = 0,
                      admin_password: str = "", help_local_port: int = 0,
-                     help_remote_port: int = 0) -> str:
+                     help_remote_port: int = 0, login_fail_exit: bool = False) -> str:
     """The tunnel's TOML. Written as ASCII with no BOM: frpc's parser rejects a BOM outright."""
     lines = [
         f'serverAddr = "{hub_host}"',
@@ -195,6 +228,11 @@ def frpc_config_text(name: str, token: str, local_port: int, remote_port: int,
         f'auth.token = "{token}"',
         "",
     ]
+    if login_fail_exit:
+        # 副节点（另一台 frps）：一次登录失败就退出，由调用方决定什么时候再试。
+        # frpc 自己会无限重试，而家宽/无 IPv6 的机器上那等于每秒打一枪 —— 用户明确
+        # 要求「没有 IPv6 就别重复失败」。
+        lines += ["loginFailExit = true", ""]
     if log_file:
         # Forward slashes: a backslash inside a TOML basic string is an escape, so a raw Windows
         # path makes the file unparseable - frpc reports "non-hex character" at the \U of
@@ -760,9 +798,26 @@ def connect(portal: str, callsign: str, token: str, *, config_path: Path, cert_d
     # different domain (`mrrc6.vlsc.net`) and through its own frps
     # (`tunnel6.mrrc.vlsc.net`). The reply is always a superset — an older portal
     # sends neither key, and the fallback below is byte-for-byte today's behaviour.
-    fqdn = _entry_host(state.get("entry")) or f"{label}.{DEFAULT_EDGE_DOMAIN}"
-    tunnel_host = str(state.get("tunnel_host") or "") or DEFAULT_TUNNEL_HOST
-    pair = ssl_bootstrap.sign_for(fqdn, cert_dir)
+    # 一个实例可以同时挂在**多台**隧道节点上（2026-12-01：hub 兜底 + ham 分流）。
+    # 门户的 nodes 列表按优先级给出；老门户没有这个键 ⇒ 单节点，行为与以前一致。
+    nodes_reply = state.get("nodes") or []
+    if not isinstance(nodes_reply, list) or not nodes_reply:
+        nodes_reply = [{"key": str(state.get("node") or DEFAULT_NODE),
+                        "entry": state.get("entry") or "",
+                        "tunnel_host": state.get("tunnel_host") or ""}]
+    primary = nodes_reply[0]
+    fqdn = _entry_host(primary.get("entry")) or f"{label}.{DEFAULT_EDGE_DOMAIN}"
+    tunnel_host = str(primary.get("tunnel_host") or "") or DEFAULT_TUNNEL_HOST
+    # 一张证书覆盖**所有**节点的入口名：两个边缘各按自己的名字校验上游证书
+    # （nginx 的 proxy_ssl_name），只签一个名字的话另一边一定 502。
+    fqdns = []
+    for node in nodes_reply:
+        host = _entry_host(node.get("entry")) or ""
+        if host and host not in fqdns:
+            fqdns.append(host)
+    if fqdn not in fqdns:
+        fqdns.insert(0, fqdn)
+    pair = ssl_bootstrap.sign_for(fqdns, cert_dir)
     if pair is None:
         raise CloudHubError("cannot sign a certificate (cryptography unavailable)")
     cert_path, key_path = pair
@@ -794,6 +849,29 @@ def connect(portal: str, callsign: str, token: str, *, config_path: Path, cert_d
                          admin_port=admin_port, admin_password=admin_password),
     )
 
+    # 副节点：同一实例、同一 remotePort，连另一台 frps。配置写在这里，
+    # 进程由 server.py 起（它才知道本机 IPv6 通不通、要不要退避）。
+    secondaries = []
+    for node in nodes_reply[1:]:
+        node_key = str(node.get("key") or "").strip() or "extra"
+        node_host = str(node.get("tunnel_host") or "").strip()
+        if not node_host:
+            continue
+        sub_conf = Path(data_dir) / f"frpc-{label}-{node_key}.toml"
+        sub_admin, _, sub_admin_pw = read_admin_settings(sub_conf)
+        if not sub_admin:
+            sub_admin = _free_loopback_port()
+            sub_admin_pw = secrets.token_urlsafe(18)
+        _write_frpc_config(
+            sub_conf,
+            frpc_config_text(label, hub_token, local_port, port,
+                             log_file=str(Path(data_dir) / f"frpc-{label}-{node_key}.log"),
+                             admin_port=sub_admin, admin_password=sub_admin_pw,
+                             hub_host=node_host, login_fail_exit=True),
+        )
+        secondaries.append({"node": node_key, "tunnel_host": node_host,
+                            "config": str(sub_conf), "entry": str(node.get("entry") or "")})
+
     _write_config(Path(config_path), {
         "MRRC_SSL_CERT": str(cert_path),
         "MRRC_SSL_KEY": str(key_path),
@@ -817,8 +895,10 @@ def connect(portal: str, callsign: str, token: str, *, config_path: Path, cert_d
         "label": label,
         "port": port,
         "fqdn": fqdn,
-        "node": str(state.get("node") or DEFAULT_NODE),
+        "node": str(primary.get("key") or state.get("node") or DEFAULT_NODE),
         "tunnel_host": tunnel_host,
+        "nodes": [str(n.get("key") or "") for n in nodes_reply],
+        "secondaries": secondaries,
         # 门户给的入口原样回传：非 443 的节点入口带端口（`:1396`），
         # 用它自己拼的 `https://{fqdn}/` 会少一个端口 —— 展示出来就是个打不开的地址。
         "entry": str(state.get("entry") or f"https://{fqdn}/"),

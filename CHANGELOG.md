@@ -1,3 +1,27 @@
+## [镜像线 v1.29.7 · FP94] — 2026-12-01 — 实例可以落在第二台隧道节点上
+
+云端加了第二个隧道节点（`ham.vlsc.net`，家宽千兆、只有公网 IPv6）：它的实例入口是
+`<label>.mrrc6.vlsc.net`，隧道控制口是 `tunnel6.mrrc.vlsc.net`。实例侧原来把这些名字
+**写死在自己身上**：
+
+```python
+fqdn = f"{label}.mrrc.vlsc.net"                     # 入口名
+frpc_config_text(..., hub_host="tunnel.mrrc.vlsc.net")   # 隧道主机
+```
+
+于是把某个实例分配到 ham 时，它会拿 hub 的名字签证书、连 hub 的 frps：门户按 `*.mrrc6`
+校验 ⇒ 400「证书名字不符」，而现场看到的是「入口一直连不上」，两条日志都干净。
+
+- `cloud_hub.connect()` 改用门户 `/status` 回包里的 `entry` 与 `tunnel_host`（这两个键
+  portal 一直有 `entry`，`tunnel_host` 是新加的）。缺键时**逐字节回落到原来的写死值** ——
+  老门户 + 新实例必须还能连。
+- 新 env 键 `MRRC_CLOUD_NODE` / `MRRC_CLOUD_TUNNEL`：只读展示与排障用，不改变任何既有键的语义。
+- 坏 URL 不抛异常也不签错证书：入口名解析不出来就回落 `<label>.mrrc.vlsc.net`。
+- 回包是**超集**：老实例忽略新键，行为不变（两侧各一个测试钉住）。
+
+验证：`tests/test_cloud_hub.py` 48 项（+3：按回包走新节点、老回包保持旧行为、坏 URL 回落）；
+真机在 `bg1sb` 上手工验证过 ham 节点全链路（LE 通配证书校验通过、登录 200、`/api/health` healthy）。
+
 ## [镜像线 v1.29.6 · FP93] — 2026-12-01 — 瀑布方向改成「从上到下」
 
 看瀑布的习惯是**新数据在最上面、历史往下流**（SDR#/SmartSDR 的方向），而这个界面一直是

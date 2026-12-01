@@ -17,11 +17,11 @@
     "size": 171397986
   },
   "boxLine": {
-    "version": "1.29.6",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.6.tar.gz",
-    "sha256": "5f87fa12179bbf43b28294bcf4fab44c49b5cee3bbbd629b4c1b3aa6dc1f0cd8",
-    "size": 8749616,
-    "fixpack": "FP93",
-    "notes": "瀑布方向改成「从上到下」：新行画在顶部、历史往下流（listen/sdr 两个页面本来就是这方向）。ft710_ui.js 52→53、terminal.js 5→6，sw.js 预缓存同步；不改安装版本。"
+    "version": "1.29.7",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.7.tar.gz",
+    "sha256": "6597f2497ef5edb8417b939a132ebb2406365d40ea576bf4986ffa18c2f5359e",
+    "size": 8750925,
+    "fixpack": "FP94",
+    "notes": "实例可以落在第二台隧道节点上：cloud_hub.connect() 改用门户回包的 entry / tunnel_host（缺键逐字节回落老写法），新增只读 env 键 MRRC_CLOUD_NODE / MRRC_CLOUD_TUNNEL。不改安装版本。"
   }
 }

@@ -819,7 +819,9 @@ def connect(portal: str, callsign: str, token: str, *, config_path: Path, cert_d
         "fqdn": fqdn,
         "node": str(state.get("node") or DEFAULT_NODE),
         "tunnel_host": tunnel_host,
-        "entry": f"https://{fqdn}/",
+        # 门户给的入口原样回传：非 443 的节点入口带端口（`:1396`），
+        # 用它自己拼的 `https://{fqdn}/` 会少一个端口 —— 展示出来就是个打不开的地址。
+        "entry": str(state.get("entry") or f"https://{fqdn}/"),
         "cert": str(cert_path),
         "tunnel_config": str(conf),
         "tunnel_started": started,

@@ -264,7 +264,8 @@ class CloudHubTests(unittest.TestCase):
         """
         _FakePortal.state.update({
             "status": "granted",
-            "entry": "https://bg9zzz.mrrc6.vlsc.net/",
+            # 真实形状：家宽节点 443 被封，入口 URL 带端口 —— 证书名必须**不含**端口
+            "entry": "https://bg9zzz.mrrc6.vlsc.net:1396/",
             "tunnel_host": "tunnel6.mrrc.vlsc.net",
             "node": "ham",
         })
@@ -273,7 +274,7 @@ class CloudHubTests(unittest.TestCase):
                                    cert_dir=self.cert_dir, fleet_dir=self.fleet,
                                    data_dir=self.data_dir, tunnel=_RecordingTunnel())
 
-        self.assertEqual(result["entry"], "https://bg9zzz.mrrc6.vlsc.net/")
+        self.assertEqual(result["entry"], "https://bg9zzz.mrrc6.vlsc.net:1396/")
         self.assertEqual(result["node"], "ham")
         self.assertEqual(result["tunnel_host"], "tunnel6.mrrc.vlsc.net")
         from cryptography import x509

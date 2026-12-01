@@ -10322,7 +10322,10 @@ def _cloud_secondaries_from_disk() -> list:
         except OSError:
             continue
         if host:
-            out.append({"node": node, "tunnel_host": host, "config": str(conf)})
+            out.append({"node": node, "tunnel_host": host, "config": str(conf),
+                        # 入口由 connect() 写进 env（MRRC_CLOUD_ENTRY_<NODE>）；
+                        # 没有它就只显示节点名，不编一个地址出来。
+                        "entry": _cloud_settings().get(f"MRRC_CLOUD_ENTRY_{node.upper()}", "")})
     return out
 
 
@@ -10378,6 +10381,7 @@ def _cloud_sync_secondaries(secondaries: list) -> None:
         })
         entry["config"] = str(spec.get("config") or "")
         entry["host"] = str(spec.get("tunnel_host") or "")
+        entry["entry"] = str(spec.get("entry") or "")     # 副节点的公开入口，界面要显示它
         if entry.get("tunnel") is not None and entry.get("tunnel").running:
             entry["state"] = "running"
             continue
@@ -10456,8 +10460,11 @@ def _cloud_settings() -> dict:
             line = raw.strip()
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
-                if k.strip() in _CLOUD_KEYS:
-                    out[k.strip()] = v.strip()
+                key = k.strip()
+                # `MRRC_CLOUD_ENTRY_<NODE>` 是双隧道时副节点的入口：按键前缀收，
+                # 固定清单收不到它（表现是重启后副节点那一行只剩节点名、没有地址）。
+                if key in _CLOUD_KEYS or key.startswith("MRRC_CLOUD_ENTRY_"):
+                    out[key] = v.strip()
     except OSError:
         pass
     return out
@@ -10674,7 +10681,7 @@ async def api_cloud_state(request: Request):
         "portal": _cloud_portal(settings),
         "autoconnect": dict(_cloud_autoconnect_state),
         "secondaries": {node: {"state": e.get("state", ""), "detail": e.get("detail", ""),
-                               "host": e.get("host", "")}
+                               "host": e.get("host", ""), "entry": e.get("entry", "")}
                         for node, e in _cloud_secondaries.items()},
         "tunnel_running": bool(_cloud_tunnel and _cloud_tunnel.running),
         "tunnel_error": ((_cloud_tunnel.last_error if _cloud_tunnel else "")

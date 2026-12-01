@@ -1720,7 +1720,7 @@ class RecordingsPanelContractTests(unittest.TestCase):
     "modules/ptt_manager.js": (17, "b9724baf1479"),
     "modules/settings_manager.js": (16, "49b5ad76278f"),
     "modules/atr1000.js": (5, "4228cc3ffa17"),
-    "modules/cloud_hub.js": (3, "4a0411bdf7ef"),
+    "modules/cloud_hub.js": (4, "1b1daa6e9972"),
     "modules/power_switch.js": (1, "604d8b78a743"),
     }
 

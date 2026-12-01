@@ -872,15 +872,23 @@ def connect(portal: str, callsign: str, token: str, *, config_path: Path, cert_d
         secondaries.append({"node": node_key, "tunnel_host": node_host,
                             "config": str(sub_conf), "entry": str(node.get("entry") or "")})
 
-    _write_config(Path(config_path), {
+    env_updates = {
         "MRRC_SSL_CERT": str(cert_path),
         "MRRC_SSL_KEY": str(key_path),
         "MRRC_WEB_PORT": str(local_port),
         "MRRC_REMOTE_SESSION_TX_HEARTBEAT_S": "5",
-        # 只读展示与排障：这个实例挂在哪台隧道节点、连的是哪个控制口。
-        "MRRC_CLOUD_NODE": str(state.get("node") or DEFAULT_NODE),
+        # 只读展示与排障：这个实例挂在哪些隧道节点、主节点的控制口是哪台。
+        "MRRC_CLOUD_NODE": ",".join(str(n.get("key") or "") for n in nodes_reply if n.get("key"))
+                            or DEFAULT_NODE,
         "MRRC_CLOUD_TUNNEL": tunnel_host,
-    })
+    }
+    # 副节点的入口也要落盘：重启后 server.py 是从 frpc-<label>-<node>.toml 重建副隧道的，
+    # 那一刻没有门户回包可读 —— 不写这几行，界面重启后就只剩节点名、没有地址。
+    for node in nodes_reply[1:]:
+        key = str(node.get("key") or "").strip()
+        if key:
+            env_updates[f"MRRC_CLOUD_ENTRY_{key.upper()}"] = str(node.get("entry") or "")
+    _write_config(Path(config_path), env_updates)
 
     started = False
     if tunnel is not None and frpc.exists():

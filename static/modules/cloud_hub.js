@@ -64,6 +64,36 @@
     // 服务端自己在轮询（server.py 的 cloud-autoconnect 线程），所以这行显示的是**本机**
     // 最后一次询问的结果，而不是这个窗口的。它存在的理由：以前"从来没去问"和"问了还没批"
     // 在界面上完全一样，2026-10-03 实测 BG6LH 因此卡了几个小时没人能看出是哪一边在等。
+    // 双隧道：主节点写在"入口"那行，副节点逐条列出（入口 + 状态）。
+    // 没有 secondaries 的老版本服务端就什么都不渲染 —— 不显示一个空的标题。
+    function renderNodes(state) {
+        var box = el('cloud-nodes');
+        if (!box) return;
+        var extra = state.secondaries || {};
+        var keys = Object.keys(extra);
+        if (!keys.length) {
+            box.innerHTML = '';
+            return;
+        }
+        var lines = ['<div style="margin-top:6px">另外还挂着：</div>'];
+        keys.forEach(function (node) {
+            var s = extra[node] || {};
+            var entry = s.entry || '';
+            var label = entry
+                ? '<a href="' + entry + '" target="_blank" rel="noopener" style="color:#f59e0b">'
+                    + entry + '</a>'
+                : '<code>' + node + '</code>';
+            var running = s.state === 'running';
+            var text = running
+                ? '已连接'
+                : (s.detail || s.state || '未运行');
+            var color = running ? '#4ade80' : '#fbbf24';
+            lines.push('<div style="margin:2px 0">' + label
+                       + ' <span style="color:' + color + '">' + text + '</span></div>');
+        });
+        box.innerHTML = lines.join('');
+    }
+
     function renderAuto(auto) {
         var box = el('cloud-auto');
         if (!box) return;
@@ -99,6 +129,7 @@
                 : state.tunnel_error || '未运行（稍候会自动重试）';
             el('cloud-tunnel').style.color = state.tunnel_running ? '#4ade80' : '#fbbf24';
         }
+        renderNodes(state);
         if (state.connected && state.cert_reload_required) {
             el('cloud-restart').style.display = 'inline-block';
         }

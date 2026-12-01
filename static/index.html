@@ -585,7 +585,7 @@
     <script src="modules/ptt_manager.js?v=17"></script>
     <script src="ft710_ui.js?v=53"></script>
     <script src="modules/atr1000.js?v=5"></script>
-    <script src="modules/cloud_hub.js?v=3"></script>
+    <script src="modules/cloud_hub.js?v=4"></script>
     <script src="modules/power_switch.js?v=1"></script>
     <script src="modules/first_run_banner.js?v=20261108"></script>
     <!-- Connection Settings Dialog -->
@@ -1057,6 +1057,9 @@
             证书：<span id="cloud-cert">—</span><br />
             隧道：<span id="cloud-tunnel">—</span>
           </p>
+          <!-- 双隧道（2026-12-01）：副节点各自一条入口。以前这里只显示主节点，
+               于是"这台也在 ham 上"这件事在界面上完全看不见。 -->
+          <div id="cloud-nodes" style="margin: 6px 0; font-size: 13px; color: #9ca3af"></div>
         </div>
 
         <div

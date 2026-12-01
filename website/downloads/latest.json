@@ -17,11 +17,11 @@
     "size": 171397986
   },
   "boxLine": {
-    "version": "1.29.10",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.10.tar.gz",
-    "sha256": "ee16e4bd3dcb5319d57ca1147d8c7dbe683ccc27982d6d9ab82dae0d4f2d186e",
-    "size": 8755651,
-    "fixpack": "FP97",
-    "notes": "双隧道开机恢复：重启后从 frpc-<label>-<node>.toml 重建副节点（IPv6 闸 + 30 分钟冷却不变）。1.29.9 的补丁。"
+    "version": "1.29.12",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.12.tar.gz",
+    "sha256": "59813e81baf6c8c51bb04c89de70711414bcd456ab20539e76534b31484dd9e2",
+    "size": 8756615,
+    "fixpack": "FP99",
+    "notes": "副节点入口在重启后仍可见：_cloud_settings 按前缀收 MRRC_CLOUD_ENTRY_*。1.29.11 的补丁。"
   }
 }

@@ -17,11 +17,11 @@
     "size": 171397986
   },
   "boxLine": {
-    "version": "1.29.7",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.7.tar.gz",
-    "sha256": "6597f2497ef5edb8417b939a132ebb2406365d40ea576bf4986ffa18c2f5359e",
-    "size": 8750925,
-    "fixpack": "FP94",
-    "notes": "实例可以落在第二台隧道节点上：cloud_hub.connect() 改用门户回包的 entry / tunnel_host（缺键逐字节回落老写法），新增只读 env 键 MRRC_CLOUD_NODE / MRRC_CLOUD_TUNNEL。不改安装版本。"
+    "version": "1.29.8",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.8.tar.gz",
+    "sha256": "7b6d920529f9fb1765994b1647a5e32e5ce695338a3fbf7b296bca59fcf88a92",
+    "size": 8751254,
+    "fixpack": "FP95",
+    "notes": "1.29.7 的补丁：入口 URL 带端口（家宽节点 :1396）时不再被 connect() 丢掉 —— 回包里有 entry 就原样回传，证书名仍取主机名。不改安装版本。"
   }
 }

@@ -17,11 +17,11 @@
     "size": 171397986
   },
   "boxLine": {
-    "version": "1.29.12",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.12.tar.gz",
-    "sha256": "59813e81baf6c8c51bb04c89de70711414bcd456ab20539e76534b31484dd9e2",
-    "size": 8756615,
-    "fixpack": "FP99",
-    "notes": "副节点入口在重启后仍可见：_cloud_settings 按前缀收 MRRC_CLOUD_ENTRY_*。1.29.11 的补丁。"
+    "version": "1.29.13",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.13.tar.gz",
+    "sha256": "c85d29507a95fe2479e2f21723faa4aaa8a1d9e81eb1f582ffab76ee32cc5dfc",
+    "size": 8757270,
+    "fixpack": "FP100",
+    "notes": "升级包下载改成「收满才算成功 + 断点续传（5 轮）」：断流不再被当成下载完成——现场盒子上躺着 0 B 与正好 1 MiB 的包，版本卡了两周。"
   }
 }

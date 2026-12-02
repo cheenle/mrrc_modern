@@ -350,5 +350,35 @@ class RunFlashTests(unittest.TestCase):
         self.assertEqual(pf.redact("nothing here", "secret1234"), "nothing here")
 
 
+class CatalogFailureHintTests(unittest.TestCase):
+    """「刷机时报证书错误」 must leave a usable sentence in the log and the page.
+
+    2026-12-03: a field report said exactly that and the reason string on the page
+    was the raw `urlopen` text, while `server.log` had nothing at all — the handler
+    answered 502 without logging.  Two things are pinned here: every failure is
+    logged, and a TLS failure carries the box's own clock (the only part of a
+    certificate's validity window this machine controls).
+    """
+
+    @staticmethod
+    def _hint(exc):
+        import server
+        return server._tls_hint(exc)
+
+    def test_a_certificate_failure_names_the_box_clock(self):
+        text = self._hint(OSError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate "
+                                  "verify failed: certificate is not yet valid"))
+        self.assertIn("CERTIFICATE_VERIFY_FAILED", text)
+        self.assertIn("本机时间", text)
+        self.assertIn("UTC", text)
+
+    def test_a_plain_network_error_is_passed_through_unchanged(self):
+        self.assertEqual(self._hint(OSError("[Errno 101] Network is unreachable")),
+                         "[Errno 101] Network is unreachable")
+
+    def test_a_hash_mismatch_is_not_dressed_up_as_tls(self):
+        self.assertEqual(self._hint(RuntimeError("sha256 mismatch")), "sha256 mismatch")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8731,6 +8731,29 @@ async def api_passport_state(request: Request):
     })
 
 
+def _tls_hint(exc: BaseException) -> str:
+    """One actionable sentence for an outbound-HTTPS failure (catalog/download).
+
+    The field report is always the same shape — 「刷机时报证书错误」— and the reason
+    used to be the raw `urlopen` text, which says nothing about *why this box*
+    disagrees with a certificate every browser accepts.  The two causes on record
+    are the box's own clock (2026-10-25: 24 days behind after a boot whose DNS
+    could not resolve the NTP pool, so every call answered `certificate is not yet
+    valid`) and a platform store whose chain element had expired (2026-10-16,
+    Windows).  Both are answered by printing the box's UTC time next to the error,
+    because a certificate is valid over an interval and the clock is the only part
+    of that interval this machine controls.
+    """
+    text = str(exc)
+    low = text.lower()
+    if "certificate" not in low and "ssl" not in low:
+        return text
+    now = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
+    return (f"{text}（本机时间 {now} UTC。证书校验失败先看这一条：盒子时钟落后或超前，"
+            f"会让浏览器打得开的站点在这里报 not yet valid / has expired；"
+            f"其次是 /etc/resolv.conf 还是镜像里的旧文件，DNS 不通就校不了时）")
+
+
 @app.post("/api/passport/firmware", include_in_schema=False)
 async def api_passport_firmware(request: Request):
     """Fetch the catalog from the site (and report what it offers)."""
@@ -8744,7 +8767,13 @@ async def api_passport_firmware(request: Request):
             blob = response.read()
         builds = passport_flash.parse_catalog(blob)
     except Exception as e:                                     # noqa: BLE001
-        return JSONResponse({"ok": False, "reason": f"catalog: {e}"}, status_code=502)
+        # A line in the log, not just a JSON body: the page shows the reason once
+        # and a support bundle that has neither the URL nor the exception cannot
+        # answer the one question this failure always raises.
+        logger.warning("Passport catalog fetch failed (%s): %s",
+                       PASSPORT_CATALOG_URL, e)
+        return JSONResponse({"ok": False, "reason": f"catalog: {_tls_hint(e)}"},
+                            status_code=502)
     PASSPORT_HOME.mkdir(parents=True, exist_ok=True)
     (PASSPORT_HOME / "firmware.json").write_bytes(blob)
     return JSONResponse({"ok": True, "builds": [
@@ -8770,7 +8799,9 @@ async def api_passport_download(request: Request):
     try:
         path = await asyncio.to_thread(_passport_download, build)
     except Exception as e:                                     # noqa: BLE001
-        return JSONResponse({"ok": False, "reason": str(e)}, status_code=502)
+        logger.warning("Passport firmware download failed (%s %s): %s",
+                       build.version, build.url, e)
+        return JSONResponse({"ok": False, "reason": _tls_hint(e)}, status_code=502)
     return JSONResponse({"ok": True, "path": str(path), "size": path.stat().st_size})
 
 
@@ -8994,8 +9025,14 @@ async def api_watch_flash(request: Request):
     port = str(body.get("port") or "")
     version = str(body.get("version") or "")
     values = {key: str(body.get(key) or "") for key in watch_flash.STRING_KEYS}
-    if not values["srv_pass"]:
-        values["srv_pass"] = str(WEB_PASSWORD or "")
+    try:
+        # 页面不发 srv_pass / tls_cert，而 NVS 里两项都必需。证书取本机正在用的那一张：
+        # 盒子自己知道该钉哪张，页面无从得知（2026-12-03：不补 tls_cert 时网页刷机永远 400）。
+        values = watch_flash.fill_server_defaults(
+            values, cert_path=SSL_CERTFILE, web_password=WEB_PASSWORD or "")
+    except OSError as exc:
+        return JSONResponse(
+            {"ok": False, "reason": f"读不到本机证书 {SSL_CERTFILE}: {exc}"}, status_code=500)
     try:
         values["port"] = int(body.get("srv_port") or WEB_PORT)
         values["mic_gain"] = int(body.get("mic_gain_db") or 18)

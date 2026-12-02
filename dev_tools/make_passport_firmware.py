@@ -30,6 +30,7 @@ import argparse
 import hashlib
 import json
 import shlex
+import struct
 import sys
 from pathlib import Path
 
@@ -111,6 +112,26 @@ def merge_images(build_dir: Path, images: dict[str, str]) -> bytes:
     return bytes(merged)
 
 
+def _descriptor_version(head: bytes) -> bytes | None:
+    """The `version` field of `esp_app_desc_t`, or None if there is no descriptor.
+
+    The struct starts at 0x20 in an app image: magic(u32) secure_version(4)
+    reserved(8) version[32] project_name[32] time[16] date[16] idf_ver[32] …
+
+    Reading the field instead of scanning the blob matters: `idf_ver` carries
+    `v5.5.3-dirty` whenever the *toolchain* tree has local modifications, which
+    says nothing about the firmware — and a scan for b"-dirty" anywhere in the
+    first 512 bytes refused to publish every build made on a machine whose
+    ESP-IDF checkout was dirty (2026-12-03, with the stamp plainly `v1.3.3`).
+    """
+    if len(head) < 0x50:
+        return None
+    magic, = struct.unpack_from("<I", head, 0x20)
+    if magic != 0xABCD5432:
+        return None
+    return head[0x30:0x50].split(b"\0")[0] or b""
+
+
 def build_is_dirty(build_dir: Path) -> bool:
     """True when the app image's own `esp_app_desc_t` version carries `-dirty`.
 
@@ -118,13 +139,20 @@ def build_is_dirty(build_dir: Path) -> bool:
     means publishing a binary nobody can reproduce: the version string in the
     catalog and the one inside the flash are the same string, so it lies to
     whoever reads it later looking for what shipped.
+
+    Only the firmware's own version counts (`_descriptor_version`) — not the
+    toolchain's.  An image whose descriptor we cannot parse is scanned for
+    `-dirty` instead, so an unknown format errs on the side of refusing.
     """
     for name in ("mrrc-terminal.bin", "mrrc_watch.bin"):
         path = build_dir / name
         if not path.is_file():
             continue
         head = path.read_bytes()[:512]
-        return b"-dirty" in head
+        version = _descriptor_version(head)
+        if version is None:
+            return b"-dirty" in head
+        return b"-dirty" in version
     return False
 
 
@@ -222,6 +250,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"image   {image_path}  ({len(blob)} B)")
     print(f"sha256  {entry['sha256']}")
     print(f"catalog {out / CATALOG}  ({len(doc['builds'])} build(s))")
+    print("\nnote: this image spans 0x0-%.0fK, i.e. it covers NVS at 0x9000 —"
+          % (len(blob) / 1024))
+    print("      writing it alone erases the board's Wi-Fi/token (measured 2026-12-03).")
+    print("      `passport_flash.plan_flash()` always writes the NVS image at 0x9000")
+    print("      after the merged image; a manual esptool run must do the same.")
     print("\nupload (verify the hash on the server before mv):")
     print(f"  scp {image_path} {out / CATALOG} www.vlsc.net:/var/tmp/")
     print("  ssh www.vlsc.net 'sha256sum /var/tmp/"

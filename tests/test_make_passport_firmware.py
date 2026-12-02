@@ -5,6 +5,7 @@ that does not boot.  These tests build a synthetic ESP-IDF build directory and
 assert the byte layout rather than trusting `flash_args`.
 """
 import json
+import struct
 import sys
 import tempfile
 import unittest
@@ -70,17 +71,43 @@ class MergeTests(unittest.TestCase):
 
 
 class DirtyGuardTests(unittest.TestCase):
+    @staticmethod
+    def _image(version: bytes, idf_ver: bytes = b"v5.5.3") -> bytes:
+        """An app image with a real `esp_app_desc_t` at 0x20."""
+        img = bytearray(b"\xff" * 0x200)
+        struct.pack_into("<I", img, 0x20, 0xABCD5432)
+        img[0x30:0x50] = version.ljust(32, b"\0")[:32]
+        img[0x90:0xB0] = idf_ver.ljust(32, b"\0")[:32]
+        return bytes(img)
+
     def test_a_dirty_stamp_is_detected(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "mrrc-terminal.bin"
-            path.write_bytes(b"\xe9" + b"\x00" * 40 + b"v1.2.1-13-g2a6cc82-dirty" + b"\x00" * 64)
+            (Path(tmp) / "mrrc-terminal.bin").write_bytes(
+                self._image(b"v1.2.1-13-g2a6cc82-dirty"))
             self.assertTrue(mk.build_is_dirty(Path(tmp)))
 
     def test_a_clean_build_is_not(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "mrrc-terminal.bin"
-            path.write_bytes(b"\xe9" + b"\x00" * 40 + b"v1.2.1" + b"\x00" * 64)
+            (Path(tmp) / "mrrc-terminal.bin").write_bytes(self._image(b"v1.3.3"))
             self.assertFalse(mk.build_is_dirty(Path(tmp)))
+
+    def test_a_dirty_toolchain_is_not_a_dirty_firmware(self):
+        """`idf_ver` is `v5.5.3-dirty` on a machine with local IDF edits.
+
+        That says nothing about the binary — a scan of the whole header refused
+        to publish a perfectly clean `v1.3.3` (2026-12-03).
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "mrrc-terminal.bin").write_bytes(
+                self._image(b"v1.3.3", idf_ver=b"v5.5.3-dirty"))
+            self.assertFalse(mk.build_is_dirty(Path(tmp)))
+
+    def test_an_image_without_a_descriptor_still_refuses_dirty(self):
+        """Unknown format: fall back to the old scan, do not wave it through."""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "mrrc-terminal.bin").write_bytes(
+                b"\xe9" + b"\x00" * 40 + b"v1.2.1-13-g2a6cc82-dirty" + b"\x00" * 64)
+            self.assertTrue(mk.build_is_dirty(Path(tmp)))
 
 
 class CatalogTests(unittest.TestCase):

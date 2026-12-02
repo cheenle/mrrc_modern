@@ -2,6 +2,15 @@
   "product": "MRRC-Passport",
   "builds": [
     {
+      "version": "1.3.3",
+      "chip": "esp32c3",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/passport/mrrc-terminal-1.3.3-merged.bin",
+      "size": 1720320,
+      "sha256": "898f7739c99322c66ce4da8a9cc81d303ce3d37ca25251eb21250857cb1acbb5",
+      "notes": "公网/热点：TCP 窗口 16 KB + SACK + 乱序 12（丢包不再等 RTO）；无控制链路时拒绝发射；发射最短载波 700 ms、上行连续 5 次失败自动松键；串口 idle 增加 rx=KB/s",
+      "flashSize": "8MB"
+    },
+    {
       "version": "1.3.2",
       "chip": "esp32c3",
       "url": "https://www.vlsc.net/mrrc_modern/downloads/passport/mrrc-terminal-1.3.2-merged.bin",

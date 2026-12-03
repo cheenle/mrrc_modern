@@ -87,3 +87,37 @@ class WatchPublisherTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ServerDefaultsTests(unittest.TestCase):
+    """页面不发的两项必须由服务端补上（2026-12-03：补不上时网页刷机永远 400）。"""
+
+    def test_cert_and_password_are_filled_in(self):
+        values = {k: "" for k in wf.STRING_KEYS}
+        values.update({"ssid": "AP", "host": "box.example", "port": 8888,
+                       "mic_gain": 18, "volume": 60, "backlight": 80})
+        out = wf.fill_server_defaults(values, cert_path="/tmp/whatever.pem",
+                                      web_password="web-secret",
+                                      reader=lambda path: CERT)
+        self.assertEqual(out["tls_cert"], CERT)
+        self.assertEqual(out["srv_pass"], "web-secret")
+        # 补完之后必须能真的生成镜像——这才是「网页点得动」的判据
+        self.assertGreater(len(wf.build_nvs_image(out)), 0)
+
+    def test_explicit_values_are_not_overwritten(self):
+        values = {k: "x" for k in wf.STRING_KEYS}
+        out = wf.fill_server_defaults(values, cert_path="/tmp/whatever.pem",
+                                      web_password="web-secret",
+                                      reader=lambda path: "SHOULD-NOT-BE-READ")
+        self.assertEqual(out["tls_cert"], "x")
+        self.assertEqual(out["srv_pass"], "x")
+
+    def test_unreadable_certificate_raises_oserror(self):
+        values = {k: "" for k in wf.STRING_KEYS}
+
+        def boom(path):
+            raise OSError("no such file")
+
+        with self.assertRaises(OSError):
+            wf.fill_server_defaults(values, cert_path="/nope.pem",
+                                    web_password="pw", reader=boom)

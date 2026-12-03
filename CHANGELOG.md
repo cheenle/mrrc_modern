@@ -1,3 +1,38 @@
+## [镜像线 v1.29.14 · FP101] — 2026-12-03 — 网页刷 Watch 从来刷不动：页面不发那个字段
+
+现场（BG2HCO 的盒子，2026-12-02 的日志）：`/watch` 页面上点「开始刷写」，每一条都是
+
+```
+POST /api/watch/flash HTTP/1.1" 400 Bad Request      ← 十余次，12:41–13:39
+```
+
+而当天唯一成功的一条来自**手搓请求**，不是页面。根因是一条谁都没接上的链：
+
+```js
+// static/watch.js 的 payload —— 没有 tls_cert
+{ port, version, ssid, pass, host, srv_port, srv_pass, mic_gain_db, volume, backlight }
+```
+
+```python
+# server.py: values 按 STRING_KEYS 取，tls_cert 取到空串
+values = {key: str(body.get(key) or "") for key in watch_flash.STRING_KEYS}
+watch_flash.build_nvs_image(values)      # _validated(): tls_cert must be a PEM → 400
+```
+
+`tls_cert` 被 `_validated()` 列成**必需**键，页面却从来没发过它，于是**从网页刷
+Watch 一次都不可能成功**——`watch_flash.py` 从发布起就是这个形状（盒子与仓库 md5 一致）。
+
+服务端补，而不是改页面：盒子自己就知道该钉哪一张证书（它正在用的那张），页面无从得知。
+
+- 新增 `watch_flash.fill_server_defaults(values, cert_path=..., web_password=...)`：
+  `srv_pass` / `tls_cert` 缺失时由服务端填上（证书读 `config.SSL_CERTFILE`）；
+- `/api/watch/flash` 调它；读不到证书时回 500 并点名路径，而不是一句笼统的 400；
+- 页面无需改动，浏览器刷新即可。
+
+`tests/test_watch_flash.py` 9 项（+3：补值后真能生成镜像、显式值不被覆盖、证书读不到时抛错）。
+现场复核：修后拿假端口请求，返回从 `tls_cert must be a PEM certificate` 变成
+`那个串口不在可选列表里`——即已越过证书这一关。
+
 ## [镜像线 v1.29.13 · FP100] — 2026-12-01 — 断流不是下载成功：更新包会续传
 
 现场（BG2HCO 的盒子，2026-12-01）：版本卡在 1.29.4 二十小时，更新目录里躺着

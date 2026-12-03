@@ -1,6 +1,9 @@
 """MRRC Watch provisioning on top of the box's shared ESP flasher."""
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Callable, Optional
+
 import passport_flash as shared
 
 NAMESPACE = "mrrc"
@@ -12,6 +15,27 @@ INT_RANGES = {
     "volume": (0, 100),
     "backlight": (5, 100),
 }
+
+
+def fill_server_defaults(values: dict, *, cert_path: str, web_password: str,
+                         reader: Optional[Callable[[str], str]] = None) -> dict:
+    """补齐页面**不发**、但 NVS 里必需的两项。
+
+    ``static/watch.js`` 的 payload 只有 port/version/ssid/pass/host/srv_port/srv_pass 与
+    三个数字，**没有 tls_cert**；而 ``_validated()`` 要求它是 PEM。于是从网页点「开始刷写」
+    每一条都在 ``build_nvs_image()`` 里抛 NvsError，接口回 400——这个功能在网页上从来就
+    不可能成功（2026-12-03 在 1.29.13 现场日志里对上：成功的那一条是手搓请求带上了
+    tls_cert，页面点的全是 400）。
+
+    服务端补而不是改页面：盒子自己就知道该钉哪张证书（它正在用的那一张），页面无从得知。
+    """
+    out = dict(values)
+    if not out.get("srv_pass"):
+        out["srv_pass"] = str(web_password or "")
+    if not out.get("tls_cert"):
+        load = reader or (lambda path: Path(path).read_text(encoding="utf-8"))
+        out["tls_cert"] = load(cert_path)
+    return out
 
 
 def _validated(values: dict) -> dict:

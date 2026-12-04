@@ -508,19 +508,23 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def copy_images() -> int:
-    """Copy the UI guide diagrams from docs/images into the site tree.
+    """Copy the diagrams from docs/images into the site tree.
 
     They were manual copies before (byte-identical by luck); the docs tree is
-    the single source, so an updated UI diagram lands with one rebuild.
+    the single source, so an updated diagram lands with one rebuild.  PNGs are
+    included too: the topology figure is offered as a bitmap as well, because an
+    SVG squeezed into a phone screen is unreadable and a 2x PNG is what people
+    actually forward to each other.
     """
     src = ROOT / "docs" / "images"
     dst = ROOT / "website" / "images"
     if not src.is_dir():
         return 0
     copied = 0
-    for svg in sorted(src.glob("*.svg")):
-        shutil.copyfile(svg, dst / svg.name)
-        copied += 1
+    for pattern in ("*.svg", "*.png"):
+        for art in sorted(src.glob(pattern)):
+            shutil.copyfile(art, dst / art.name)
+            copied += 1
     return copied
 
 

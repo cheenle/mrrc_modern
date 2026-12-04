@@ -345,6 +345,23 @@
           "录音 Recordings",
           "MRRC Modern"
         ]
+      },
+      {
+        "path": "docs/images/station-topology.svg",
+        "require": [
+          "/listen",
+          "/sdr",
+          "/terminal",
+          "ESP32",
+          "Passport",
+          "Watch",
+          "NanoVNA-H",
+          "SDRplay RSP",
+          "FlexRadio",
+          "SCU-LAN10",
+          "蓝牙遥控器",
+          "Cloud Hub"
+        ]
       }
     ],
     "max_versions_behind": 2

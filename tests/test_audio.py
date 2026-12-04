@@ -873,8 +873,15 @@ class RXBackpressureTests(unittest.TestCase):
         self.assertGreaterEqual(audio.attempts, len(pcm16_ticks))
         # Every tick ran the 16 kHz pass before the legacy encode was even
         # attempted, which is what makes the two failures non-interfering; the
-        # priming pass simply had nothing complete to send that tick.
-        self.assertEqual(audio.attempts, encoder.push.call_count)
+        # priming pass simply had nothing complete to send that tick.  The loop
+        # is cancelled **mid-tick** (``task.cancel()`` above), so the last read
+        # may carry no conversion yet — allow that one in-flight tick.  The
+        # defect this guards against is the conversion *stopping*, which shows
+        # up as a difference that keeps growing, not as one unwound read.
+        self.assertGreaterEqual(
+            encoder.push.call_count, audio.attempts - 1,
+            "the conversion stopped running once Opus began to die "
+            "(attempts=%d pushes=%d)" % (audio.attempts, encoder.push.call_count))
 
     def test_a_late_legacy_failure_keeps_the_pcm16_group_streaming(self):
         """libopus dying mid-session must not stall the 16 kHz group either.
@@ -972,9 +979,13 @@ class RXBackpressureTests(unittest.TestCase):
 
         audio, encoder, pcm16_sent, legacy_sent = asyncio.run(drive())
         # Every tick ran the conversion first, so a legacy encode that starts
-        # dying mid-session cannot stop the 16 kHz pass…
-        self.assertEqual(encoder.push.call_count, audio.attempts,
-                         "the conversion stopped running once Opus began to die")
+        # dying mid-session cannot stop the 16 kHz pass…  One in-flight tick is
+        # allowed for the same reason as above: the loop is cancelled mid-tick
+        # and the last read may not have reached the converter yet.
+        self.assertGreaterEqual(
+            encoder.push.call_count, audio.attempts - 1,
+            "the conversion stopped running once Opus began to die "
+            "(attempts=%d pushes=%d)" % (audio.attempts, encoder.push.call_count))
         # …and its frames keep reaching the wire afterwards.
         self.assertGreaterEqual(len(pcm16_sent), 2,
                                 "the PCM16 group was barely fed at all: %r"

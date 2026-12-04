@@ -123,6 +123,12 @@
 </thead>
 <tbody>
 <tr>
+<td>SDD V3.33</td>
+<td>2026-12-04</td>
+<td>pi</td>
+<td><strong>桌面安装包重建：追平镜像线 1.28.61–1.29.14（FP48–FP101），Windows/macOS 双平台。</strong> 两次桌面构建之间落了 51 个修复包，本版把它们全部收进安装包，<strong>不新增架构决策</strong>；盒子线 AD-030…AD-044 的依据与边界不变，本章新增的是一份发布记录。要点：① <strong>两个新后端入口</strong> —— <code class="scope-code">flex</code>（FlexRadio SmartSDR，AD-037 的对象归属：发现 → 握手 → pan/slice → VITA-49 频谱与音频；接收天线是 slice 上的 <code class="scope-code">rxant</code> 而非 <code class="scope-code">ant</code>，后者被电台静默接受并忽略，那正是 1.28.69–1.28.76「有声音、瀑布没信号」的根因）与 <strong>SCU-LAN10</strong>（AD-035，FTDX101D/MP、FTDX10、FT-710 走一根网线出 CAT + 瀑布 + 接收音频，TX 仍关闭）。② <strong>瀑布/频谱</strong> —— 亮度窗口与噪底两级提亮、横轴跟随 panadapter、CI-V 标定的真因（16 字节子头 + 分段末尾零终止符）、滚动与帧率解耦、画布行数才是「看着慢」的真因、方向改为从上到下；滤波器 <code class="scope-code">SH</code> 末两位是<strong>带宽级数</strong>不是槽号。③ <strong>音频</strong> —— RX 循环改按墙钟推进（AD-039 的度量基础）、削掉两处压事件循环的活、丢帧位置可数、终端媒体走有界队列（AD-042）并只保留 PCM48/PCM16（AD-038/AD-039）。④ <strong>发射安全</strong> —— PTF 活性闸门同时认持键 socket 的上行音频帧（1.28.96 · FP83），补上自释放守卫（1.28.98 · FP85）。⑤ <strong>稳定性</strong> —— 客户端集合改迭代快照（1.28.95 · FP82：<code class="scope-code">await</code> 期间 add/discard 让迭代器失效，从连接路径抛出会打死新 socket、从 scope 回调抛出会杀掉 scope 子进程）；「保存新机型不生效」的 <code class="scope-code">AttributeError</code> 修掉（1.28.67 · FP54）。桌面边界照旧：ad-hoc 签名（右键 → 打开）、SDRplay 与盒子运行期配置不进桌面包。全量回归 4548 项通过（macOS 本地与 Win11 构建机各一遍）；洁净室真跑（空 HOME + 显式 host 的现场配置）与符号走查按 <code class="scope-code">windows-installer</code> 技能四层执行。产物：macOS <code class="scope-code">MRRC-Modern-v1.29.15-arm64.dmg</code> <strong>101,727,683 B</strong>，SHA-256 <code class="scope-code">73edad09bf62c46597cb47c8ad40c2adff67f0d69be20e8efbea149277bf11e2</code>；Windows <code class="scope-code">MRRC-Modern-v1.29.15-Windows-x64-Setup.exe</code> <strong>105,382,383 B</strong>，SHA-256 <code class="scope-code">2dc2ecf903ce4cdb44e056b090667210e8c0e6dc86ed267c63168ec2efdce555</code>。两端哈希在构建机与本机一致。</td>
+</tr>
+<tr>
 <td>SDD V3.32</td>
 <td>2026-11-28</td>
 <td>Kimi</td>
@@ -1289,7 +1295,7 @@ SDD V2.15 | 2026-07-31 | Codex | <strong>Windows TX end-to-end audit and diagnos
 <footer class="scope-footer" style="margin-top: 0;">
     <div class="container">
         <div class="footer-bottom">
-            <p>&copy; 2026 MRRC Modern Project · V3.32 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
+            <p>&copy; 2026 MRRC Modern Project · V3.33 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
         </div>
     </div>
 </footer>

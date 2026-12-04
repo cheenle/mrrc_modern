@@ -45,9 +45,9 @@ Runtime facts are derived from the current `server.py`, `backends/*`, audio/stat
 | Attribute | Value |
 | --- | --- |
 | Document ID | SDD-MRRC-MODERN-2026-001 |
-| SDD Version | V3.32 |
-| Baseline Date | 2026-11-28 |
-| Status | AD-044 MRRC Watch box flashing implemented and deployed to production. Independent `/watch`, ESP32-S3 16 MB/DOUT catalog, expanded `mrrc` NVS provisioning and read-back verification. Passport behavior preserved; 47 focused flash/publish tests pass; production `/api/watch/flash` verified on hardware. |
+| SDD Version | V3.33 |
+| Baseline Date | 2026-12-04 |
+| Status | V3.33 is a desktop-package release record: the Windows and macOS installers were rebuilt after v1.28.60 and now carry every box-line fix through 1.29.14 · FP101 (FP48–FP101), including FlexRadio SmartSDR and SCU-LAN10 as selectable backends, a waterfall whose axis follows the panadapter, wall-clock-paced RX audio, the PTT liveness gate that counts uplink audio, and the client-set snapshot fix that had been killing sockets and the scope subprocess. No new architecture decision; the box-line ADs (AD-030…AD-044) are unchanged. |
 | Verified Models | Yaesu FT-710 / FT-991A; Icom IC-7300 / IC-7300MK2 |
 | TX-gated Models | Icom IC-705 / IC-7610 / IC-7760; Yaesu FTDX10 / FTDX101D / FTDX101MP / FTX-1F / FT-891; Xiegu G7250; SunSDR2 DX; FlexRadio |
 | Backend Selection | `MRRC_RADIO_MODEL=ft710\|ic7300\|ic7300mk2\|ic705\|ic7610\|ic7760\|ftdx10\|ftdx101d\|ftdx101mp\|ftx1\|ft891\|ft991a\|g7250\|sunsdr2dx\|flex` |

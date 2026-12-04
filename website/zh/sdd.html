@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">总览</a></li>
-          <li><a href="#updates">V3.04 更新</a></li>
+          <li><a href="#updates">V3.33 更新</a></li>
           <li><a href="#chapters">章节目录</a></li>
           <li><a href="#decisions">AD 索引</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.32 · 2026-11-30</span>
+          <span>SDD V3.33 · 2026-12-04</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient">软件设计说明书</span>
@@ -110,11 +110,11 @@
             </tr>
             <tr>
               <td>版本</td>
-              <td>V3.32</td>
+              <td>V3.33</td>
             </tr>
             <tr>
               <td>基线日期</td>
-              <td>2026-11-23</td>
+              <td>2026-12-04</td>
             </tr>
             <tr>
               <td>后端运行时</td>
@@ -143,6 +143,27 @@
           <h2 class="section-title">最新更新</h2>
         </div>
         <div class="features-grid">
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
+            <h3>
+              桌面安装包追上镜像线：FlexRadio 与 SCU-LAN10 成为可选机型
+              <small>（V3.33）</small>
+            </h3>
+            <p>
+              Windows 与 macOS 重建（v1.29.15），镜像线 FP48–FP101 的全部修复进入安装包。
+              两个新的电台入口：FlexRadio SmartSDR（发现 → 握手 → pan/slice → VITA-49
+              频谱与音频 —— 接收天线是 slice 上的 <code>rxant</code>，而 <code>ant</code>
+              会被静默接受并忽略）与 SCU-LAN10（FTDX101D/MP、FTDX10、FT-710 用一根网线
+              出 CAT、瀑布与接收音频）。PTT 活性闸门现在也把持键 socket 的上行音频帧算作
+              活着，拥堵链路上不再「按下去五秒自己放开」。这一轮还抓到一个只有打包才会
+              暴露的缺陷：<code>backends.create_backend()</code> 经 <code>importlib</code>
+              解析机型键，PyInstaller 看不见，于是 FlexRadio 整族没进第一个候选包 ——
+              现在 spec 显式列出全部 53 个后端模块，并用集合相等的测试钉住。
+            </p>
+            <p class="feature-metric">
+              Windows 105,382,383 B · macOS 101,727,683 B · 测试 4551
+            </p>
+          </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
             <h3>

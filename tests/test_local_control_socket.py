@@ -131,6 +131,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
+@unittest.skipUnless(_POSIX, "本地控制 socket 是 AF_UNIX，Windows 上没有")
 class ChannelTableRefreshTests(unittest.TestCase):
     """保存频道后必须**推**给已经在线的遥控器守护进程。
 

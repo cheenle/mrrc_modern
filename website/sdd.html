@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">Overview</a></li>
-          <li><a href="#updates">V3.04</a></li>
+          <li><a href="#updates">V3.33</a></li>
           <li><a href="#chapters">Chapters</a></li>
           <li><a href="#decisions">AD Index</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.32 · 2026-11-30</span>
+          <span>SDD V3.33 · 2026-12-04</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient"
@@ -113,11 +113,11 @@
             </tr>
             <tr>
               <td>Version</td>
-              <td>V3.32</td>
+              <td>V3.33</td>
             </tr>
             <tr>
               <td>Baseline Date</td>
-              <td>2026-11-23</td>
+              <td>2026-12-04</td>
             </tr>
             <tr>
               <td>Runtime</td>
@@ -146,6 +146,34 @@
           <h2 class="section-title">What's New</h2>
         </div>
         <div class="features-grid">
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
+            <h3>
+              The Desktop Installers Catch Up with the Box Line: FlexRadio and
+              SCU-LAN10 Become Selectable Radios
+              <small>(V3.33)</small>
+            </h3>
+            <p>
+              Windows and macOS are rebuilt (v1.29.15) and now carry every
+              box-line fix from FP48 through FP101. Two new radio entries:
+              FlexRadio SmartSDR (discovery → handshake → pan/slice → VITA-49
+              spectrum and audio — the receive antenna is <code>rxant</code> on
+              the slice, while <code>ant</code> is accepted and silently
+              ignored) and SCU-LAN10, which gives the Yaesu FTDX101D/MP, FTDX10
+              and FT-710 CAT, waterfall and receive audio over one LAN cable.
+              PTT liveness now counts uplink audio frames from the keying
+              socket, so a congested link no longer drops the key after five
+              seconds. The pass also caught a packaging defect of its own:
+              <code>backends.create_backend()</code> resolves model keys through
+              <code>importlib</code>, which PyInstaller cannot follow, so the
+              whole FlexRadio family was missing from the first candidate
+              bundle — the spec now names all 53 backend modules and a
+              set-equality test keeps it that way.
+            </p>
+            <p class="feature-metric">
+              Windows 105,382,383 B · macOS 101,727,683 B · tests 4551
+            </p>
+          </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
             <h3>

@@ -60,11 +60,11 @@ Windows 11/12 users can install the desktop package — no Python install
 required. The installer runs a user-launched desktop app with an embedded
 Python runtime; closing the launcher window stops the server.
 
-**Download v1.28.60 Stable** (171,415,253 bytes, SHA-256
-`410642286847445d4b100399e2ab57b70f21df8e688d45e97ad6a0eddaa8ee6b`):
+**Download v1.29.15 Stable** (105,382,383 bytes, SHA-256
+`2dc2ecf903ce4cdb44e056b090667210e8c0e6dc86ed267c63168ec2efdce555`):
 
 - Fast mirror: <https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-Setup.exe>
-- Versioned mirror: <https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-v1.28.60-Windows-x64-Setup.exe>
+- Versioned mirror: <https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-v1.29.15-Windows-x64-Setup.exe>
 - GitHub repository: <https://github.com/cheenle/mrrc_modern>
 
 After install, edit `%LOCALAPPDATA%\MRRC-Modern\mrrc_modern.env` (Start Menu →
@@ -86,10 +86,10 @@ Apple-silicon Macs (macOS 11+) can install the desktop package — no Python
 install required. The app lives in the menu bar (no Dock icon), starts the
 server itself, and opens the browser.
 
-**Download v1.28.60 Stable** (137,804,579 bytes, SHA-256
-`047131c445e5803523a4a910564f2a57145c2771cf1b27a0b9c7799898cae20d`):
+**Download v1.29.15 Stable** (101,727,683 bytes, SHA-256
+`73edad09bf62c46597cb47c8ad40c2adff67f0d69be20e8efbea149277bf11e2`):
 
-- <https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-v1.28.60-arm64.dmg>
+- <https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-v1.29.15-arm64.dmg>
 
 Two things to know before the first launch (full guide:
 [docs/MACOS_INSTALLER_GUIDE.md](docs/MACOS_INSTALLER_GUIDE.md)):

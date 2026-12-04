@@ -116,5 +116,57 @@ class WindowsPackagingFilesTests(unittest.TestCase):
         self.assertIn("MRRC_RADIO_MODEL", text)
 
 
+class LazilyImportedBackendSetTests(unittest.TestCase):
+    """The spec's backend list and the tree must be the same set.
+
+    ``backends.create_backend()`` resolves a model key through
+    ``importlib.import_module(<string>)``, which PyInstaller cannot follow.  A
+    family that is missing from the spec therefore works in the source tree and
+    is *absent* from the frozen build — the installer starts, the settings page
+    lists the model, and choosing it fails at connect time.
+
+    Measured 2026-12-04 (the v1.29.15 beta bundle): `backends.flex.*` (8
+    modules, added in box line 1.28.65) was missing from both the macOS and the
+    Windows packages while `sunsdr`/`xiegu`/`scu_lan` were present.  The old
+    per-family assertions could not catch it because they only checked the
+    families someone remembered to write a test for.
+    """
+
+    def _spec(self) -> str:
+        return (ROOT / "packaging" / "pyinstaller"
+                / "mrrc_modern_server.spec").read_text(encoding="utf-8")
+
+    def test_every_backend_module_in_the_tree_is_named_in_the_spec(self):
+        mods = set()
+        for path in (ROOT / "backends").rglob("*.py"):
+            parts = list(path.relative_to(ROOT).with_suffix("").parts)
+            if parts[-1] == "__init__":
+                parts = parts[:-1]
+            mods.add(".".join(parts))
+        spec = self._spec()
+        missing = sorted(m for m in mods if f'"{m}"' not in spec)
+        self.assertEqual(missing, [],
+                         "这些后端模块不在 PyInstaller 的 hiddenimports 里，"
+                         "打出来的安装包会缺整个机型：" + repr(missing))
+
+    def test_every_registered_model_backend_is_named_in_the_spec(self):
+        from backends import _BACKENDS
+
+        spec = self._spec()
+        for key, (module, cls) in sorted(_BACKENDS.items()):
+            with self.subTest(model=key):
+                self.assertIn(f'"{module}"', spec,
+                              f"机型 {key} 的后端 {module} 没进包")
+                self.assertTrue(cls)
+
+    def test_the_flexradio_family_is_packaged(self):
+        """The 1.29.15 headline backend — assert it by name, not by count."""
+        spec = self._spec()
+        for name in ("backend", "session", "engine", "vita", "protocol",
+                     "audio", "scope"):
+            with self.subTest(module=name):
+                self.assertIn(f"backends.flex.{name}", spec)
+
+
 if __name__ == "__main__":
     unittest.main()

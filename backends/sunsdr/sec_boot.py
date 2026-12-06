@@ -96,11 +96,12 @@ def _retune_dds(payload: bytes, freq_hz: float, if_offset: float) -> bytes:
     original = _struct.unpack_from("<Q", payload, 0)[0]
     if original == 0:
         return payload
-    ratio = original / _TEMPLATE_DDS_BASE
-    k = round(ratio)
-    if k < 1 or k > 4 or abs(ratio - k) > 0.02 * k:
-        return payload          # 不是基波/谐波，原样保留
-    new = int(round((k * float(freq_hz) + float(if_offset)) * 10.0))
+    # 模板里的 DDS 是旧会话的固定值（LO = 7,139,248.8 Hz）。引擎的 VFO 是
+    # 7,074,000 —— 差 65 kHz，已超出 96 kHz 采样的 ±48 kHz 半带宽，于是只能
+    # 收到带外噪声（「有瀑布但全是噪音」）。这里**无条件**改成当前 freq×10，
+    # 让 LO 永远等于 VFO，解调的 IF 偏移随之归零，频率轴与频谱也就天然对齐。
+    _ = original
+    new = int(round((float(freq_hz) + float(if_offset)) * 10.0))
     return _struct.pack("<Q", new & 0xFFFFFFFFFFFFFFFF) + payload[8:]
 
 

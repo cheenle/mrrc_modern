@@ -280,6 +280,10 @@ class SunSDREngine:
             self._iq_gain = float(_os.getenv("MRRC_SUNSDR_IQ_GAIN", "2000"))
         except ValueError:
             self._iq_gain = 2000.0
+        # DDS 的 IF 与解调的 IF 必须是同一个数，否则解调搬移不到信号上
+        # （实测：DDS 用 65249、解调用默认 30500，差 35 kHz → 只有噪声）。
+        if getattr(self, "demodulator", None) is not None:
+            self.demodulator.if_offset_hz = self._if_offset
         self._last_boot_ts = 0.0
         self._last_reboot_ts: Optional[float] = None
 

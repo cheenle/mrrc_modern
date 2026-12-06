@@ -626,7 +626,11 @@ class SunSDREngine:
         channel = hs.on_device_confirm(await self._await_sec_payload(1))
         st["channel"] = channel
 
-        frames = sec_boot.build_secured_boot(channel)
+        iq_local = None
+        if self._iq_transport is not None:
+            iq_local = self._iq_transport.get_extra_info("sockname")[1]
+        frames = sec_boot.build_secured_boot(channel, iq_port=iq_local)
+        logger.info("SunSDR engine: SEC 起流，IQ 端口=%s", iq_local)
         for frame in frames:
             self._send_control(frame)
             if self.boot_spacing_s > 0:

@@ -96,17 +96,37 @@ def inner_frame(cmd: int, payload: bytes = b"", *, seq: int = 0) -> bytes:
     return head + struct.pack("<I", crc) + payload
 
 
+HW_INIT_IQ_PORT_OFFSET = 0
+"""``HW_INIT (0x0001)`` 载荷的 [0:2] 是**小端 u16 的 IQ 目标端口**。
+
+实测：模板里是 ``40 E0`` = 57408 —— 原会话的 IQ 端口。原样重放会让设备把 IQ
+推到一个没人监听的端口（盒子 eth1 上能看到 596 KB/s 全发往 57408）。
+起流前必须替换成本机真实绑定的端口。
+"""
+
+
 def build_secured_boot(
     channel: SecChannel,
     *,
+    iq_port: int | None = None,
     config: Optional[Iterable[tuple[int, str]]] = None,
 ) -> list[bytes]:
-    """把 ``BOOT_CONFIG`` 逐条内层帧过 SEC 封装，返回可直接发送的报文列表。"""
+    """把 ``BOOT_CONFIG`` 逐条内层帧过 SEC 封装，返回可直接发送的报文列表。
+
+    ``iq_port`` 给出时，会把 ``HW_INIT`` 里的 IQ 目标端口改成本机端口。
+    """
+    import struct as _struct
+
     from .sec import build_sec_frame
 
     seq = BOOT_CONFIG if config is None else config
     out: list[bytes] = []
     for cmd, hex_payload in seq:
         payload = bytes.fromhex(hex_payload) if hex_payload else b""
+        if cmd == 0x0001 and iq_port is not None and len(payload) >= 2:
+            payload = (
+                _struct.pack("<H", iq_port & 0xFFFF)
+                + payload[2:]
+            )
         out.append(build_sec_frame(channel.wrap(inner_frame(cmd, payload))))
     return out

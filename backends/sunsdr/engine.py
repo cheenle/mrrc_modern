@@ -913,6 +913,20 @@ class SunSDREngine:
         so a paced boot can never interleave into the sequence."""
         freq = float(freq_hz)
         async with self._boot_lock:
+            # MCU 97：设备只认 SEC 封装帧，明文的频率命令会被直接丢弃
+            # （表现：声音正常但调频率没反应）。这里按实测的 0x0005 发 DDS，
+            # 值 = (VFO + IF) × 10，与起流模板同一公式。
+            if self._sec_mode():
+                channel = self._sec_state()["channel"]
+                if channel is not None:
+                    dds = int(round((freq + self._if_offset) * 10.0))
+                    frame = sec_boot.build_sec_frame(
+                        channel.wrap(sec_boot.inner_frame(
+                            0x0005, struct.pack("<Q", dds & 0xFFFFFFFFFFFFFFFF))))
+                    if self._send_control(frame):
+                        self._freq = freq
+                        self._emit("frequency", {"freq_hz": freq})
+                        return True
             ok = self._send_control(build_rx_frequency(freq))
             ok = self._send_control(build_tx_frequency(freq)) and ok
             ok = self._send_control(build_drive(self._drive_pct)) and ok

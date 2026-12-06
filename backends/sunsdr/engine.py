@@ -931,6 +931,22 @@ class SunSDREngine:
         so a paced boot can never interleave into the sequence."""
         freq = float(freq_hz)
         async with self._boot_lock:
+            # MCU 97 只认 SEC 封装帧，明文频率命令会被静默丢弃
+            # （症状：FT8 信号显示正常，但改频率毫无反应）。
+            # 实测调谐 = 0x0005 与 0x000F 都发 (freq + IF)×10。
+            if self._sec_mode() and getattr(self, "_last_boot_ts", None):
+                import time as _t
+                if _t.monotonic() - self._last_boot_ts > 10.0:
+                    channel = self._sec_state()["channel"]
+                    if channel is not None:
+                        dds = int(round((freq + self._if_offset) * 10.0))
+                        for _cmd in (0x0005, 0x000F):
+                            self._send_control(sec.build_sec_frame(
+                                channel.wrap(sec_boot.inner_frame(
+                                    _cmd, struct.pack("<Q", dds & 0xFFFFFFFFFFFFFFFF)))))
+                        self._freq = freq
+                        self._emit("frequency", {"freq_hz": freq})
+                        return True
             ok = self._send_control(build_rx_frequency(freq))
             ok = self._send_control(build_tx_frequency(freq)) and ok
             ok = self._send_control(build_drive(self._drive_pct)) and ok

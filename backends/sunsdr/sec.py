@@ -165,7 +165,8 @@ class SecChannel:
 
     def __init__(self, keys: Keys) -> None:
         self.keys = keys
-        self._tx = 0
+        # 实测：challenge（arg=1）占用计数器 0，第一帧密封数据从 2 开始。
+        self._tx = 1
         self._rx = 0
 
     def wrap(self, plaintext: bytes) -> bytes:
@@ -277,7 +278,10 @@ class SecHandshake:
         if self.identity is None:
             raise HandshakeError("必须先调用 on_device_begin()")
         self.label = self._rng(16)
-        return build_sec_frame(struct.pack("<I", 0) + self.label, arg=1)
+        body = struct.pack("<I", 0) + self.label
+        # 实测：arg=1 帧的 len 字段 == 真实载荷长度（20）；
+        # 只有 arg=2 的密封帧才是 len == 载荷+1。
+        return build_sec_frame(body, arg=1, length_field=len(body))
 
     # ── ④ 电台 → App：arg=1，u32 0 + 16B 入参 + 16B tag ────────────
     def on_device_confirm(self, payload: bytes) -> SecChannel:

@@ -89,7 +89,7 @@ def test_roundtrip_and_counter_advance():
     ch = sec.SecChannel(keys)
     plain = bytes.fromhex(PLAIN_HEX)
     blob = ch.wrap(plain)
-    assert struct.unpack_from("<I", blob, 0)[0] == 1
+    assert struct.unpack_from("<I", blob, 0)[0] == 2   # 实测起点
 
 
 def test_derive_rejects_bad_lengths():

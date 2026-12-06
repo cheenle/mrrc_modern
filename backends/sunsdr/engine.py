@@ -584,7 +584,7 @@ class SunSDREngine:
         if arg in (0, 1):
             self._sec_state()["pending"][arg] = data[sec.HEADER_SIZE:]
 
-    async def _await_sec_payload(self, arg: int, timeout: float = 3.0) -> bytes:
+    async def _await_sec_payload(self, arg: int, timeout: float = 6.0) -> bytes:
         """等握手阶段 ``arg`` 的回包；超时抛 asyncio.TimeoutError。"""
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:

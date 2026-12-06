@@ -168,7 +168,7 @@ class ClientResolutionTests(unittest.TestCase):
         out = subprocess.run(
             ["node", "-e", NODE_HARNESS, str(STATIC / "i18n_en.js"), str(STATIC / "i18n.js"),
              json.dumps(scenario)],
-            capture_output=True, text=True, check=True, timeout=30)
+            capture_output=True, text=True, encoding="utf-8", check=True, timeout=30)
         return json.loads(out.stdout)
 
     def test_an_english_browser_gets_english(self):

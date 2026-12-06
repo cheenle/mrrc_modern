@@ -82,8 +82,14 @@ BOOT_CONFIG: tuple[tuple[int, str], ...] = (
 )
 
 
-def inner_frame(cmd: int, payload: bytes = b"", *, seq: int = 0) -> bytes:
-    """拼一个内层帧（18 字节头 + 载荷），CRC 用的是标准 CRC-32。"""
+def inner_frame(cmd: int, payload: bytes = b"", *, seq: int = 0,
+                arg: int = 0) -> bytes:
+    """拼一个内层帧（18 字节头 + 载荷），CRC 用的是标准 CRC-32。
+
+``arg`` 是接收机/通道索引：ExpertSDR3 用 RX A2 时该值为 1（见协议笔记 §2.1
+「0x08 的 arg=1 即第二接收机」）。此前硬编码 0，等于一直在配置第一接收机 ——
+实测该路 IQ 比 ExpertSDR3 的低约 40 dB（stdev 3.3e3 vs 我们 max 75）。
+"""
     import struct
     import zlib
 
@@ -91,7 +97,7 @@ def inner_frame(cmd: int, payload: bytes = b"", *, seq: int = 0) -> bytes:
         struct.pack("<H", 0xFF32)
         + struct.pack("<H", cmd)
         + struct.pack("<H", len(payload))
-        + struct.pack("<I", 0)          # arg
+        + struct.pack("<I", arg)        # arg = 接收机/通道索引
         + struct.pack("<I", seq)
     )
     # 与设备一致：CRC 覆盖整帧（18 字节头 + 载荷），计算时 CRC 字段置零。
@@ -137,6 +143,7 @@ def build_secured_boot(
     iq_port: int | None = None,
     freq_hz: float | None = None,
     if_offset: float | None = None,
+    arg: int = 0,
     config: Optional[Iterable[tuple[int, str]]] = None,
 ) -> list[bytes]:
     """把 ``BOOT_CONFIG`` 逐条内层帧过 SEC 封装，返回可直接发送的报文列表。
@@ -163,5 +170,5 @@ def build_secured_boot(
                 _struct.pack("<H", iq_port & 0xFFFF)
                 + payload[2:]
             )
-        out.append(build_sec_frame(channel.wrap(inner_frame(cmd, payload))))
+        out.append(build_sec_frame(channel.wrap(inner_frame(cmd, payload, arg=arg))))
     return out

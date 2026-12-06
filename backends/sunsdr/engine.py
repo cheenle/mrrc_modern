@@ -642,14 +642,24 @@ class SunSDREngine:
         iq_local = None
         if self._iq_transport is not None:
             iq_local = self._iq_transport.get_extra_info("sockname")[1]
+        import os as _os2
+        try:
+            _arg = int(_os2.getenv("MRRC_SUNSDR_SEC_ARG", "0"))
+        except ValueError:
+            _arg = 0
         frames = sec_boot.build_secured_boot(
-            channel, iq_port=iq_local, freq_hz=self._freq, if_offset=self._if_offset)
+            channel, iq_port=iq_local, freq_hz=self._freq,
+            if_offset=self._if_offset, arg=_arg)
         logger.info("SunSDR engine: SEC 起流，IQ 端口=%s freq=%.0f IF=%.0f",
                     iq_local, self._freq, self._if_offset)
-        for frame in frames:
+        # 实测时序：App 发完 0x0028（问网络参数）后要等约 4 秒，设备回完
+        # IP/端口才继续配置。一口气轰完 53 帧会让后续配置被设备忽略。
+        _wait_after = {0x0028: 4.5, 0x002E: 0.2}
+        for (cmd, _payload), frame in zip(sec_boot.BOOT_CONFIG, frames):
             self._send_control(frame)
-            if self.boot_spacing_s > 0:
-                await asyncio.sleep(self.boot_spacing_s)
+            delay = _wait_after.get(cmd, self.boot_spacing_s)
+            if delay > 0:
+                await asyncio.sleep(delay)
 
         self._last_boot_ts = time.monotonic()
         logger.info(
@@ -834,6 +844,13 @@ class SunSDREngine:
         # 链路本身没问题），靠 DSP 放大。这里按**峰值自适应**归一到 1/4 满量程，
         # 让解调器的电平器工作在它设计的区间；换天线/波段不用重标常量。
         peak = float(np.abs(block).max()) if block.size else 0.0
+        _raw = getattr(self, "_raw_dbg", 0)
+        if _raw < 3:
+            self._raw_dbg = _raw + 1
+            logger.warning(
+                "SunSDR engine: IQ 原始幅度 #%d peak=%.0f rms=%.1f",
+                _raw + 1, peak,
+                float(np.sqrt(np.mean(np.abs(block) ** 2))) if block.size else 0.0)
         if peak > 1e-12:
             block *= 0.25 / peak
         self._rx_len = 0

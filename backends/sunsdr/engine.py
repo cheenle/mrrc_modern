@@ -581,8 +581,25 @@ class SunSDREngine:
         except ValueError:
             return
         arg = struct.unpack_from("<I", data, 6)[0]
+        st = self._sec_state()
         if arg in (0, 1):
-            self._sec_state()["pending"][arg] = data[sec.HEADER_SIZE:]
+            st["pending"][arg] = data[sec.HEADER_SIZE:]
+            return
+        if arg != 2 or st["channel"] is None:
+            return
+        # 设备→App 的密封回包：解密后把内层 cmd 打出来。
+        # 之前这里直接丢弃，导致「设备到底说了什么」是盲区。
+        try:
+            inner = sec.unseal(st["channel"].keys.rx, 1, data[sec.HEADER_SIZE:])
+        except Exception as exc:  # noqa: BLE001 - 解不开只是少一条日志
+            self._sec_bad_rx = getattr(self, "_sec_bad_rx", 0) + 1
+            if self._sec_bad_rx <= 3:
+                logger.warning("SEC: 设备帧解不开：%s", exc)
+            return
+        if len(inner) >= 18 and inner[:2] == b"\x32\xff":
+            cmd = struct.unpack_from("<H", inner, 2)[0]
+            logger.info("SEC ← 设备 cmd=0x%04X 载荷=%s",
+                        cmd, inner[18:50].hex().upper())
 
     async def _await_sec_payload(self, arg: int, timeout: float = 6.0) -> bytes:
         """等握手阶段 ``arg`` 的回包；超时抛 asyncio.TimeoutError。"""
@@ -713,8 +730,21 @@ class SunSDREngine:
         self.recv_packets += 1
         self.recv_bytes += len(data)
         if which != "iq":
-            # Control-port replies：SEC 握手回包要交给状态机，其余忽略。
+            # Control-port replies：SEC 握手回包交给状态机；MCU 97 下设备还可能
+            # 把 IQ/遥测推回控制端口，所以剩下的也试一次解析。
             self._maybe_feed_sec(data)
+            try:
+                parsed = parse_rx_packet(data)
+            except Exception:
+                parsed = None
+            if parsed is not None:
+                try:
+                    if parsed["kind"] == "iq":
+                        self._handle_iq(parsed["samples"])
+                    else:
+                        self._handle_telemetry(parsed)
+                except Exception:
+                    logger.exception("SunSDR engine: control-port RX error")
             return
         try:
             parsed = parse_rx_packet(data)

@@ -91,7 +91,8 @@ def inner_frame(cmd: int, payload: bytes = b"", *, seq: int = 0) -> bytes:
         + struct.pack("<I", 0)          # arg
         + struct.pack("<I", seq)
     )
-    crc = zlib.crc32(head + payload) & 0xFFFFFFFF
+    # 与设备一致：CRC 覆盖整帧（18 字节头 + 载荷），计算时 CRC 字段置零。
+    crc = zlib.crc32(head + bytes(4) + payload) & 0xFFFFFFFF
     return head + struct.pack("<I", crc) + payload
 
 

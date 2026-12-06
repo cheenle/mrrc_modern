@@ -190,7 +190,8 @@ def build_sec_frame(
     实测 ``len`` 字段比真实载荷多 1（``len = len(payload) + 1``），
     这里默认复刻该行为；``length_field`` 可显式覆盖。
     """
-    length = len(payload) + 1 if length_field is None else length_field
+    # 实测：len 字段 == 真实载荷长度（曾按 +1 发，设备直接静默丢弃）。
+    length = len(payload) if length_field is None else length_field
     head14 = (
         struct.pack("<H", SEC_MAGIC)
         + struct.pack("<H", SEC_CMD)

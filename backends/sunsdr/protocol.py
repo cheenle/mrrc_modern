@@ -38,6 +38,10 @@ IQ_SAMPLES_PER_PACKET = 200
 IQ_PAYLOAD_BYTES = 1200         # 200 samples x (3 bytes I + 3 bytes Q)
 IQ_PACKET_BYTES = 1210          # 10-byte stream header + 1200 payload
 IQ_SUBTYPE = 0xFFFE
+#: MCU 97（ExpertSDR3 2.0）把 IQ 流的 subtype 从 0xFFFE 改成了 0x0040。
+#: 实测包头 ``32FF 4000 | B004 7A12 | 4100``：magic 不变、计数器仍以 STREAM_COUNTER_START
+#: 起、每包 +STREAM_COUNTER_STEP，只是 subtype 变了。两种都接受。
+IQ_SUBTYPES = (IQ_SUBTYPE, 0x0040)
 TELEM_POWER_SUBTYPE = 0x1F00    # 34 bytes: power / volts / PA temp
 TELEM_STATUS_SUBTYPE = 0x1F01   # 22 bytes: TX-status flags
 PTT_CONFIRM_BIT = 0x00010000    # trailing-word bit 16 of 0x1F01 during TX
@@ -363,7 +367,7 @@ def parse_rx_packet(raw: bytes) -> Optional[dict]:
         magic, sub, counter, flags = _STREAM_HEADER.unpack_from(raw, 0)
         if magic != MAGIC:
             return None
-        if sub == IQ_SUBTYPE:
+        if sub in IQ_SUBTYPES:
             payload = raw[_STREAM_HEADER.size:]
             if len(payload) < 6 or len(payload) % 6 != 0:
                 return None

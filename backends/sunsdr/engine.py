@@ -756,6 +756,13 @@ class SunSDREngine:
             parsed = None
         if parsed is None:
             self.bad_packets += 1
+            # MCU 97 的流头可能与 1.x 不同；先把前 12 字节打出来（限 3 次），
+            # 这样「解析不了」就不再是黑箱。
+            n = getattr(self, "_iq_hdr_dumps", 0)
+            if n < 3:
+                self._iq_hdr_dumps = n + 1
+                logger.warning("SunSDR engine: IQ 包解析失败，长度=%d 头=%s",
+                               len(data), data[:12].hex().upper())
             return
         try:
             if parsed["kind"] == "iq":

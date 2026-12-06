@@ -863,7 +863,7 @@ class AudioDemodulator:
         if not self._wdsp_level_ready and rms > 1e-6:
             # Start at the correct level instead of letting a 5 s EMA walk
             # from unity into place (that made the first seconds loud).
-            self._wdsp_post_gain = max(0.25, min(12.0, target / rms))
+            self._wdsp_post_gain = max(0.25, min(1000.0, target / rms))
             self._wdsp_level_ready = True
             return audio * self._wdsp_post_gain
         if rms < 0.006:
@@ -872,7 +872,7 @@ class AudioDemodulator:
             ideal, alpha = target / max(rms, 1e-6), 0.002
         self._wdsp_post_gain = (self._wdsp_post_gain * (1.0 - alpha)
                                 + ideal * alpha)
-        self._wdsp_post_gain = max(0.25, min(12.0, self._wdsp_post_gain))
+        self._wdsp_post_gain = max(0.25, min(1000.0, self._wdsp_post_gain))
         return audio * self._wdsp_post_gain
 
     def _apply_agc(self, audio: np.ndarray, mode: str) -> np.ndarray:

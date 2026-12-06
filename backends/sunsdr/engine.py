@@ -276,6 +276,10 @@ class SunSDREngine:
             self._if_offset = float(_os.getenv("MRRC_SUNSDR_IF_OFFSET", "30500"))
         except ValueError:
             self._if_offset = 30500.0
+        try:
+            self._iq_gain = float(_os.getenv("MRRC_SUNSDR_IQ_GAIN", "2000"))
+        except ValueError:
+            self._iq_gain = 2000.0
         self._last_boot_ts = 0.0
         self._last_reboot_ts: Optional[float] = None
 
@@ -652,6 +656,18 @@ class SunSDREngine:
 
     async def _heartbeat_loop(self):
         while True:
+            # MCU 97：实测真实会话里 App 会**持续**发 0x0029 轮询（30+ 次），
+            # 只在起流时发一次的话设备维持静音（IQ 采样值仅 1e-5）。
+            if self._sec_mode():
+                channel = self._sec_state()["channel"]
+                if channel is not None:
+                    try:
+                        self._send_control(
+                            sec_boot.build_sec_frame(
+                                channel.wrap(sec_boot.inner_frame(0x0029))))
+                    except Exception:
+                        logger.debug("SunSDR engine: SEC poll send failed",
+                                     exc_info=True)
             # 22-byte heartbeat: u32 zero payload + zero trailing, as the
             # capture shows (PROTOCOL.md §16.2).
             self._send_control(
@@ -810,6 +826,12 @@ class SunSDREngine:
         if self._rx_len < self.rx_demod_block:
             return
         block = self._rx_buf[:self._rx_len].copy()
+        # 设备输出的 IQ 只有满量程 1e-5 量级（ExpertSDR3 实测同量级 —— 接收
+        # 链路本身没问题），靠 DSP 放大。这里按**峰值自适应**归一到 1/4 满量程，
+        # 让解调器的电平器工作在它设计的区间；换天线/波段不用重标常量。
+        peak = float(np.abs(block).max()) if block.size else 0.0
+        if peak > 1e-12:
+            block *= 0.25 / peak
         self._rx_len = 0
         try:
             pcm = self.demodulator.demodulate(block)

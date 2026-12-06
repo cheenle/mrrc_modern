@@ -4959,8 +4959,11 @@ def _make_audio_handler(backend):
         if factory is not None:
             handler = factory()
             if handler is not None:
+                logger.info("Audio handler: %s（后端自带）",
+                            type(handler).__name__)
                 return handler
         _caps = backend.capabilities
+        logger.info("Audio handler: AudioHandler（PyAudio 回退，后端未提供）")
         return AudioHandler(rx_rate=_caps.audio_rx_rate,
                             tx_rate=_caps.audio_tx_rate,
                             name_hints=tuple(_caps.audio_name_hints))

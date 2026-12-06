@@ -271,6 +271,11 @@ class SunSDREngine:
         self._started = False
         self._stream_counter = STREAM_COUNTER_START
         self._last_iq_ts = 0.0
+        import os as _os
+        try:
+            self._if_offset = float(_os.getenv("MRRC_SUNSDR_IF_OFFSET", "30500"))
+        except ValueError:
+            self._if_offset = 30500.0
         self._last_boot_ts = 0.0
         self._last_reboot_ts: Optional[float] = None
 
@@ -629,8 +634,10 @@ class SunSDREngine:
         iq_local = None
         if self._iq_transport is not None:
             iq_local = self._iq_transport.get_extra_info("sockname")[1]
-        frames = sec_boot.build_secured_boot(channel, iq_port=iq_local)
-        logger.info("SunSDR engine: SEC 起流，IQ 端口=%s", iq_local)
+        frames = sec_boot.build_secured_boot(
+            channel, iq_port=iq_local, freq_hz=self._freq, if_offset=self._if_offset)
+        logger.info("SunSDR engine: SEC 起流，IQ 端口=%s freq=%.0f IF=%.0f",
+                    iq_local, self._freq, self._if_offset)
         for frame in frames:
             self._send_control(frame)
             if self.boot_spacing_s > 0:
@@ -813,6 +820,24 @@ class SunSDREngine:
                     "SunSDR engine: demodulate failed (%d times): %s",
                     self.dsp_errors, e)
             return
+        n_amp = getattr(self, "_iq_amp_dbg", 0)
+        if n_amp < 3:
+            self._iq_amp_dbg = n_amp + 1
+            try:
+                import numpy as _np
+                amp = float(_np.abs(block).max()) if block.size else 0.0
+                rms = float(_np.sqrt(_np.mean(_np.abs(block) ** 2))) if block.size else 0.0
+                logger.warning("SunSDR engine: IQ 幅度 #%d peak=%.6f rms=%.6f",
+                               n_amp + 1, amp, rms)
+            except Exception:
+                pass
+        n_dbg = getattr(self, "_demod_dbg", 0)
+        if n_dbg < 5:
+            self._demod_dbg = n_dbg + 1
+            logger.warning(
+                "SunSDR engine: demod 诊断 #%d 输入=%d 样本(%s) 输出=%s 字节",
+                n_dbg + 1, int(block.size), self._rate_key,
+                len(pcm) if pcm is not None else "None")
         if pcm:
             if len(self.rx_audio) == self.rx_audio.maxlen:
                 self.rx_drops += 1      # deque evicts the oldest block

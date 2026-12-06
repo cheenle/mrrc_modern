@@ -105,10 +105,35 @@ HW_INIT_IQ_PORT_OFFSET = 0
 """
 
 
+#: 模板里 0x0005 / 0x000F 载荷的 u64 是 DDS 频率。实测原会话的基波
+#: 为 71,392,488（= (VFO + IF) × 10），另有 2×、3× 两个谐波用于选波段。
+_TEMPLATE_DDS_BASE = 71_392_488
+_DDS_CMDS = frozenset({0x0005, 0x000F})
+
+
+def _retune_dds(payload: bytes, freq_hz: float, if_offset: float) -> bytes:
+    """把模板里的 DDS 值按目标频率重算（只改基波与整数倍谐波）。"""
+    import struct as _struct
+
+    if len(payload) < 8:
+        return payload
+    original = _struct.unpack_from("<Q", payload, 0)[0]
+    if original == 0:
+        return payload
+    ratio = original / _TEMPLATE_DDS_BASE
+    k = round(ratio)
+    if k < 1 or k > 4 or abs(ratio - k) > 0.02 * k:
+        return payload          # 不是基波/谐波，原样保留
+    new = int(round((k * float(freq_hz) + float(if_offset)) * 10.0))
+    return _struct.pack("<Q", new & 0xFFFFFFFFFFFFFFFF) + payload[8:]
+
+
 def build_secured_boot(
     channel: SecChannel,
     *,
     iq_port: int | None = None,
+    freq_hz: float | None = None,
+    if_offset: float | None = None,
     config: Optional[Iterable[tuple[int, str]]] = None,
 ) -> list[bytes]:
     """把 ``BOOT_CONFIG`` 逐条内层帧过 SEC 封装，返回可直接发送的报文列表。
@@ -123,6 +148,8 @@ def build_secured_boot(
     out: list[bytes] = []
     for cmd, hex_payload in seq:
         payload = bytes.fromhex(hex_payload) if hex_payload else b""
+        if cmd in _DDS_CMDS and freq_hz is not None:
+            payload = _retune_dds(payload, freq_hz, if_offset or 0.0)
         if cmd == 0x0001 and iq_port is not None and len(payload) >= 2:
             payload = (
                 _struct.pack("<H", iq_port & 0xFFFF)

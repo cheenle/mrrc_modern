@@ -15,7 +15,16 @@
     function bubble(kind, text) {
         var el = document.createElement('div');
         el.className = 'bubble ' + kind;
-        el.textContent = text;
+        // What the user typed and the model's answers are content, not UI: keep
+        // them out of the UI translator (i18n.js). Canned 'warn' notices are UI.
+        if (kind === 'me' || (kind.indexOf('ai') === 0 && kind.indexOf('warn') < 0)) {
+            var span = document.createElement('span');
+            span.setAttribute('data-i18n-skip', '');
+            span.textContent = text;
+            el.appendChild(span);
+        } else {
+            el.textContent = text;
+        }
         byId('chat').appendChild(el);
         el.scrollIntoView({ block: 'end' });
         return el;
@@ -79,7 +88,11 @@
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
-            body: JSON.stringify({ conversation_id: state.conversationId, message: text }),
+            body: JSON.stringify({
+                conversation_id: state.conversationId,
+                message: text,
+                lang: (window.MRRC_I18N && window.MRRC_I18N.lang) || undefined,
+            }),
         })
             .then((r) => r.json())
             .then((payload) => {

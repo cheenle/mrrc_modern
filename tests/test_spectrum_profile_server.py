@@ -513,7 +513,7 @@ class WebClientCapsTests(unittest.TestCase):
         self.assertIn("ft710_main.js?v=47", html)
         self.assertIn("ft710_ui.js?v=53", html)
         sw = Path("static/sw.js").read_text(encoding="utf-8")
-        self.assertIn("const CACHE = 'mrrc-v69';", sw)
+        self.assertIn("const CACHE = 'mrrc-v70';", sw)
         self.assertIn("'/ft710_main.js?v=47'", sw)
         self.assertIn("'/ft710_ui.js?v=53'", sw)
 

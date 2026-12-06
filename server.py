@@ -1006,7 +1006,36 @@ def _served_fixpack() -> str:
         return ""
 
 
-def _assistant_prompt_state() -> dict:
+# ── UI language ─────────────────────────────────────────────────────
+# MRRC_UI_LANG sets the web UI's default language: "auto" (default — follow the
+# browser: any zh* → Chinese, otherwise English), "en" or "zh". A user's own
+# choice in Settings (stored in the browser) always wins over this default.
+UI_LANGS = ("auto", "en", "zh")
+
+
+def _ui_lang_default() -> str:
+    """The configured UI language default: "auto", "en" or "zh"."""
+    value = (os.environ.get("MRRC_UI_LANG") or "auto").strip().lower()
+    if value.startswith("zh"):
+        return "zh"
+    if value.startswith("en"):
+        return "en"
+    return "auto"
+
+
+def _assistant_ui_lang(requested) -> str:
+    """Language for assistant answers: the page's active language when it sent one,
+    else MRRC_UI_LANG when that is explicit, else Chinese (the historical default)."""
+    value = str(requested or "").strip().lower()
+    if value.startswith("zh"):
+        return "zh"
+    if value.startswith("en"):
+        return "en"
+    default = _ui_lang_default()
+    return default if default in ("en", "zh") else "zh"
+
+
+def _assistant_prompt_state(ui_lang: str | None = None) -> dict:
     """喂给助手的白名单事实源。键集由 assistant_client.ALLOWED_KEYS 决定。"""
     return assistant_client.state_summary({
         "model": RADIO_MODEL,
@@ -1017,7 +1046,7 @@ def _assistant_prompt_state() -> dict:
         "audio_tx_open": bool(getattr(audio, "_tx_stream", None)) if audio else False,
         "last_errors": _recent_error_codes(3),
         "platform": f"{sys.platform}-{platform.machine()}",
-        "ui_lang": "zh",
+        "ui_lang": ui_lang if ui_lang in ("en", "zh") else _assistant_ui_lang(None),
     })
 
 
@@ -5567,8 +5596,12 @@ async def add_security_headers(request: Request, call_next):
 # session — the same reason favicon.png and sw.js are here. It is a fetch
 # wrapper and a cookie reader that carries no secret, and anyone who can fetch
 # it is already being served setup.html.
+#
+# i18n.js / i18n_en.js are the UI translation scripts (language detection and the
+# English dictionary). The login, setup and SDR pages load them before any session
+# exists; they carry no secret — only UI strings and the MRRC_UI_LANG default.
 PUBLIC_PATHS = {"/login", "/api/auth/login", "/favicon.png", "/manifest.json", "/sw.js",
-                "/box_api.js"}
+                "/box_api.js", "/i18n.js", "/i18n_en.js"}
 # WebSocket paths: must NOT be redirected — WebSocket can't follow 302.
 # Let the WS handler check auth and close with proper code 4001.
 WS_PATHS = {"/WSradio", "/WSspectrum", "/WSaudioRX", "/WSaudioTX", "/WSsdr",
@@ -6018,6 +6051,7 @@ async def login_page(request: Request):
         html_body = """
     <!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport"
     content="width=device-width,initial-scale=1"><title>MRRC Modern Login</title>
+    <script src="i18n_en.js?v=1"></script><script src="i18n.js?v=1"></script>
     <style>body{font-family:-apple-system,sans-serif;background:#1a1a1a;color:#eee;
     display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;}
     form{background:#2a2a2a;padding:2rem;border-radius:12px;width:300px}
@@ -7990,6 +8024,7 @@ async def sdr_page(request: Request):
 
 
 _SDR_LOGIN_HTML = """<!DOCTYPE html><html lang="zh"><head><meta charset="UTF-8">
+<script src="i18n_en.js?v=1"></script><script src="i18n.js?v=1"></script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SDR 接收机</title>
 <style>body{font-family:-apple-system,system-ui,sans-serif;background:#12120f;color:#e8e2d4;
@@ -9114,7 +9149,8 @@ async def api_assistant_ask(request: Request):
     message = str(body.get("message") or "")[:4000]
     try:
         payload = await asyncio.to_thread(
-            client.ask, body.get("conversation_id"), message, _assistant_prompt_state())
+            client.ask, body.get("conversation_id"), message,
+            _assistant_prompt_state(_assistant_ui_lang(body.get("lang"))))
     except Exception:                                  # noqa: BLE001 - 助手永不影响主链路
         payload = assistant_client.offline()
     return JSONResponse(payload)
@@ -9997,7 +10033,8 @@ async def serve_static(path: str, request: Request):
         # 已登录的 SDR 会话要能取它自己页面的资源（sdr.html 用根相对路径，
         # 与 index.html 同一套约定）；除此之外仍旧回登录页。
         if not _sdr_static_allowed(request, path):
-            if path not in ("", "login", "favicon.png", "manifest.json", "sw.js", "box_api.js"):
+            if path not in ("", "login", "favicon.png", "manifest.json", "sw.js", "box_api.js",
+                            "i18n.js", "i18n_en.js"):
                 return RedirectResponse("/login")
 
     file_path = _resolve_static_path(path)
@@ -11976,6 +12013,25 @@ async def _probe_scu_lan(host: str, user: str, password: str, port: int) -> dict
 # GET /api/cloud/state came back as 200 + a web page in v1.24.0 (the settings dialog could not
 # read its own state), while the POST endpoints beside it worked. Keep this the last route in the
 # file; tests/test_cloud_endpoints.py fails if an /api/ route ends up below it.
+@app.get("/i18n.js", include_in_schema=False)
+async def i18n_script():
+    """static/i18n.js with the server's MRRC_UI_LANG default prepended.
+
+    One synchronous <script> gives the page both the language-resolution code and the
+    configured default, so the first paint is already in the right language. Served
+    ``no-cache`` (and not pre-cached by sw.js) so a changed MRRC_UI_LANG shows up on the
+    next reload.
+    """
+    page = STATIC_DIR / "i18n.js"
+    try:
+        body = await asyncio.to_thread(page.read_text, encoding="utf-8")
+    except OSError:
+        body = ""
+    prefix = "window.MRRC_UI_LANG_DEFAULT = " + json.dumps(_ui_lang_default()) + ";\n"
+    return Response(prefix + body, media_type="application/javascript",
+                    headers={"Cache-Control": CACHE_CONTROL_DOC})
+
+
 app.add_api_route("/{path:path}", serve_static, methods=["GET"])
 
 

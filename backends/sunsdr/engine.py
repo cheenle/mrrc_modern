@@ -575,22 +575,6 @@ class SunSDREngine:
         return os.getenv("MRRC_SUNSDR_SEC", "").strip().lower() not in (
             "", "0", "false", "no", "off")
 
-    def _sec_tune_enabled(self) -> bool:
-        """SEC 下调频率是否真的发 0x000F。
-
-        默认关闭：实测启动时的状态同步会覆盖起流模板设好的 DDS，导致 IQ 流
-        中断。等「改频率」在干净状态下验证通过后再打开。
-        """
-        import os
-
-        # 实测 freq.pcap：改频率时 App 只发 0x000F，值 = freq×10
-        # （7.2250→72,250,000 / 7.2051→72,051,000 / 14.2700→142,700,000）。
-        # 但**起流后的状态同步**也会调到这里，会覆盖模板设好的 DDS 把流搞断，
-        # 所以起流后 10 秒内忽略。
-        if self._last_boot_ts and time.monotonic() - self._last_boot_ts < 10.0:
-            return False
-        return True
-
     def _sec_state(self) -> dict:
         """惰性初始化 SEC 状态（握手对象、通道、待取回包）。"""
         st = self.__dict__.get("_sec")
@@ -627,6 +611,7 @@ class SunSDREngine:
             return
         if len(inner) >= 18 and inner[:2] == b"\x32\xff":
             cmd = struct.unpack_from("<H", inner, 2)[0]
+            st.setdefault("by_cmd", {})[cmd] = inner[18:]
             logger.info("SEC ← 设备 cmd=0x%04X 载荷=%s",
                         cmd, inner[18:50].hex().upper())
 
@@ -639,6 +624,16 @@ class SunSDREngine:
                 return payload
             await asyncio.sleep(0.02)
         raise asyncio.TimeoutError(f"SEC handshake: no reply for arg={arg}")
+
+    async def _await_sec_cmd(self, cmd: int, timeout: float = 2.0) -> bool:
+        """等设备回指定命令（实测 0x002E 是严格请求-应答）。"""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            by = self._sec_state().setdefault("by_cmd", {})
+            if by.pop(cmd, None) is not None:
+                return True
+            await asyncio.sleep(0.01)
+        return False
 
     async def _send_boot_secured(self) -> None:
         """MCU 97 起流：握手 → 按实测模板重放配置帧。"""
@@ -676,6 +671,9 @@ class SunSDREngine:
             delay = _wait_after.get(cmd, self.boot_spacing_s)
             if delay > 0:
                 await asyncio.sleep(delay)
+            # 实测：0x002E 与 0x0028 是严格请求-应答，必须等设备回同一个 cmd
+            if cmd in (0x002E, 0x0028):
+                await self._await_sec_cmd(cmd, 2.0)
 
         self._last_boot_ts = time.monotonic()
         logger.info(
@@ -688,12 +686,12 @@ class SunSDREngine:
         while True:
             # MCU 97：实测真实会话里 App 会**持续**发 0x0029 轮询（30+ 次），
             # 只在起流时发一次的话设备维持静音（IQ 采样值仅 1e-5）。
-            if self._sec_mode() and self._sec_tune_enabled():
+            if self._sec_mode():
                 channel = self._sec_state()["channel"]
                 if channel is not None:
                     try:
                         self._send_control(
-                            sec.build_sec_frame(
+                            sec_boot.build_sec_frame(
                                 channel.wrap(sec_boot.inner_frame(0x0029))))
                     except Exception:
                         logger.debug("SunSDR engine: SEC poll send failed",
@@ -929,28 +927,6 @@ class SunSDREngine:
         so a paced boot can never interleave into the sequence."""
         freq = float(freq_hz)
         async with self._boot_lock:
-            # MCU 97：设备只认 SEC 封装帧，明文的频率命令会被直接丢弃
-            # （表现：声音正常但调频率没反应）。这里按实测的 0x0005 发 DDS，
-            # 值 = (VFO + IF) × 10，与起流模板同一公式。
-            if self._sec_mode() and self._sec_tune_enabled():
-                channel = self._sec_state()["channel"]
-                if channel is not None:
-                    dds = int(round((freq + self._if_offset) * 10.0))
-                    # 实测（ExpertSDR3 改频率的抓包）：DDS = freq × 10，
-                    # 无 IF 偏移；0x0005 与 0x000F 发**同一个值**。
-                    #   7.2051 MHz → 72,051,000 ；14.270 MHz → 142,700,000
-                    # 只发 0x000F：实测 App 改到 7.2051 MHz 时**只发了 0x000F**
-                    # （=freq×10 精确相等）。0x0005 是**多值**的（模板里四个
-                    # 谐波 19M/71.4M/141.8M/214M），单独覆写一个值会破坏调谐，
-                    # 实测直接导致 IQ 流中断。
-                    for _cmd in (0x000F,):
-                        self._send_control(sec.build_sec_frame(
-                            channel.wrap(sec_boot.inner_frame(
-                                _cmd, struct.pack("<Q", dds & 0xFFFFFFFFFFFFFFFF)))))
-                    if True:
-                        self._freq = freq
-                        self._emit("frequency", {"freq_hz": freq})
-                        return True
             ok = self._send_control(build_rx_frequency(freq))
             ok = self._send_control(build_tx_frequency(freq)) and ok
             ok = self._send_control(build_drive(self._drive_pct)) and ok

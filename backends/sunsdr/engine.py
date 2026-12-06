@@ -87,8 +87,12 @@ from .protocol import (
     drive_byte,
     parse_rx_packet,
 )
+from . import sec, sec_boot
 
 logger = logging.getLogger(__name__)
+
+#: SEC（MCU 97 受保护通道）用的产品码，同时也是握手帧头里的 magic（u16 LE）。
+SEC_PRODUCT = 0xFF32
 
 DEFAULT_FREQ_HZ = 7_074_000.0
 DEFAULT_DRIVE_PCT = 100
@@ -525,7 +529,19 @@ class SunSDREngine:
 
     async def _send_boot(self):
         """The captured boot sequence, paced.  Caller holds _boot_lock for
-        re-boots; start() serializes via its own idempotency."""
+        re-boots; start() serializes via its own idempotency.
+
+        MCU 97（ExpertSDR3 2.0）起会话要先跑受保护通道握手，再按实测模板重放；
+        由 ``MRRC_SUNSDR_SEC=1`` 开启，未开启时走原来的明文序列。
+        """
+        if self._sec_mode():
+            try:
+                await self._send_boot_secured()
+                return
+            except Exception:
+                logger.exception(
+                    "SunSDR engine: SEC boot failed; falling back to plaintext")
+
         seq = build_boot_sequence(self._freq, rate=self._rate_key,
                                   drive=self._boot_drive_byte,
                                   att_preamp=self.att_preamp)
@@ -536,6 +552,73 @@ class SunSDREngine:
         self._last_boot_ts = time.monotonic()
         logger.info("SunSDR engine: boot complete (rate=%s, %d packets)",
                     self._rate_key, len(seq))
+
+    # ── SEC（MCU 97 受保护通道）───────────────────────────────────
+
+    def _sec_mode(self) -> bool:
+        """SEC 通道开关；默认关闭，靠 ``MRRC_SUNSDR_SEC=1`` 开启。"""
+        import os
+
+        return os.getenv("MRRC_SUNSDR_SEC", "").strip().lower() not in (
+            "", "0", "false", "no", "off")
+
+    def _sec_state(self) -> dict:
+        """惰性初始化 SEC 状态（握手对象、通道、待取回包）。"""
+        st = self.__dict__.get("_sec")
+        if st is None:
+            st = {"hs": None, "channel": None, "pending": {}}
+            self.__dict__["_sec"] = st
+        return st
+
+    def _maybe_feed_sec(self, data: bytes) -> None:
+        """从控制端口回包里抽 SEC 握手应答（arg = 0 / 1）。"""
+        if not self._sec_mode():
+            return
+        if len(data) < sec.HEADER_SIZE + 4 or data[:2] != b"\x32\xff":
+            return
+        try:
+            sec.split_sec_frame(data)
+        except ValueError:
+            return
+        arg = struct.unpack_from("<I", data, 6)[0]
+        if arg in (0, 1):
+            self._sec_state()["pending"][arg] = data[sec.HEADER_SIZE:]
+
+    async def _await_sec_payload(self, arg: int, timeout: float = 3.0) -> bytes:
+        """等握手阶段 ``arg`` 的回包；超时抛 asyncio.TimeoutError。"""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            payload = self._sec_state()["pending"].pop(arg, None)
+            if payload is not None:
+                return payload
+            await asyncio.sleep(0.02)
+        raise asyncio.TimeoutError(f"SEC handshake: no reply for arg={arg}")
+
+    async def _send_boot_secured(self) -> None:
+        """MCU 97 起流：握手 → 按实测模板重放配置帧。"""
+        st = self._sec_state()
+        st["pending"].clear()
+
+        hs = sec.SecHandshake(SEC_PRODUCT)
+        st["hs"] = hs
+
+        self._send_control(hs.begin())
+        hs.on_device_begin(await self._await_sec_payload(0))
+
+        self._send_control(hs.challenge())
+        channel = hs.on_device_confirm(await self._await_sec_payload(1))
+        st["channel"] = channel
+
+        frames = sec_boot.build_secured_boot(channel)
+        for frame in frames:
+            self._send_control(frame)
+            if self.boot_spacing_s > 0:
+                await asyncio.sleep(self.boot_spacing_s)
+
+        self._last_boot_ts = time.monotonic()
+        logger.info(
+            "SunSDR engine: SEC boot complete (tx=%s…, %d packets)",
+            channel.keys.tx.hex()[:16], len(frames))
 
     # ── housekeeping loops ───────────────────────────────────────
 
@@ -630,8 +713,8 @@ class SunSDREngine:
         self.recv_packets += 1
         self.recv_bytes += len(data)
         if which != "iq":
-            # Control-port replies (INFO/CALIB/STATUS responses) are not
-            # part of this engine's contract; count and ignore.
+            # Control-port replies：SEC 握手回包要交给状态机，其余忽略。
+            self._maybe_feed_sec(data)
             return
         try:
             parsed = parse_rx_packet(data)

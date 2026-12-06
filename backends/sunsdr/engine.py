@@ -658,8 +658,12 @@ class SunSDREngine:
             _arg = int(_os2.getenv("MRRC_SUNSDR_SEC_ARG", "0"))
         except ValueError:
             _arg = 0
+        ctrl_local = None
+        if self._ctrl_transport is not None:
+            ctrl_local = self._ctrl_transport.get_extra_info("sockname")[1]
         frames = sec_boot.build_secured_boot(
-            channel, iq_port=iq_local, freq_hz=self._freq,
+            channel, iq_port=iq_local, control_port=ctrl_local,
+            freq_hz=self._freq,
             if_offset=self._if_offset, arg=_arg)
         logger.info("SunSDR engine: SEC 起流，IQ 端口=%s freq=%.0f IF=%.0f",
                     iq_local, self._freq, self._if_offset)

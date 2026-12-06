@@ -108,6 +108,7 @@ def build_secured_boot(
     channel: SecChannel,
     *,
     iq_port: int | None = None,
+    control_port: int | None = None,
     freq_hz: float | None = None,
     if_offset: float | None = None,
     arg: int = 0,
@@ -132,10 +133,15 @@ def build_secured_boot(
         payload = bytes.fromhex(hex_payload) if hex_payload else b""
         if cmd in _DDS_CMDS and freq_hz is not None:
             payload = _retune_dds(payload, freq_hz, if_offset or 0.0)
-        if cmd == 0x0001 and iq_port is not None and len(payload) >= 2:
+        # HW_INIT 的三个端口都要换，只换第一个的话设备会把控制回包发到旧端口：
+        #   [0:2] IQ 端口  [2:4] 控制端口  [4:6] IQ 端口（重复）
+        # 实测 App: B8D5(54712) 9DDF(57245) B8D5 —— 三个都是它本次会话的端口。
+        if cmd == 0x0001 and iq_port is not None and len(payload) >= 6:
             payload = (
                 _struct.pack("<H", iq_port & 0xFFFF)
-                + payload[2:]
+                + _struct.pack("<H", (control_port or 0) & 0xFFFF)
+                + _struct.pack("<H", iq_port & 0xFFFF)
+                + payload[6:]
             )
         out.append(build_sec_frame(channel.wrap(inner_frame(cmd, payload, arg=arg))))
     return out

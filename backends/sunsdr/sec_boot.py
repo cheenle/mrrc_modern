@@ -23,6 +23,9 @@ from .sec import SecChannel
 
 #: (cmd, 载荷 hex) —— App→电台，按实测顺序。
 BOOT_CONFIG: tuple[tuple[int, str], ...] = (
+    # MCU 97 的完整配置序列（实测重放）。注意：其中 HW_INIT(0x0001) 会重初始化
+    # DDC、SET_5(0x0005) 带衰减/前置，二者很可能把 RX 重新静音 ——
+    # 实测重放后 IQ 采样值只有满量程 6e-6（±10 count）。下一步应逐条剔除定位。
     (0x001A, ""),
     (0x0020, ""),
     (0x001F, ""),
@@ -144,9 +147,14 @@ def build_secured_boot(
 
     from .sec import build_sec_frame
 
+    import os as _os
+
     seq = BOOT_CONFIG if config is None else config
+    _skip = {int(x, 16) for x in _os.getenv("MRRC_SUNSDR_SKIP_CMDS", "").replace(",", " ").split() if x}
     out: list[bytes] = []
     for cmd, hex_payload in seq:
+        if cmd in _skip:
+            continue
         payload = bytes.fromhex(hex_payload) if hex_payload else b""
         if cmd in _DDS_CMDS and freq_hz is not None:
             payload = _retune_dds(payload, freq_hz, if_offset or 0.0)

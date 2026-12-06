@@ -669,7 +669,7 @@ class SunSDREngine:
                     iq_local, self._freq, self._if_offset)
         # 实测时序：App 发完 0x0028（问网络参数）后要等约 4 秒，设备回完
         # IP/端口才继续配置。一口气轰完 53 帧会让后续配置被设备忽略。
-        _wait_after = {0x0028: 4.5, 0x002E: 0.2}
+        _wait_after = {0x0028: 2.0, 0x002E: 0.012}
         for (cmd, _payload), frame in zip(sec_boot.BOOT_CONFIG, frames):
             self._send_control(frame)
             delay = _wait_after.get(cmd, self.boot_spacing_s)

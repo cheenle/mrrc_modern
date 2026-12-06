@@ -344,3 +344,188 @@ Go 运行时的 cgo 指针检查直接 `fatal error`（不是 panic，进程当�
 
 未移植：参考实现的 per-band power 表/API（MRRC 用全局 RF Power 滑块）与可选 WDSP
 NR2/NB/ANF（`capabilities` 仍报 unsupported，避免新增原生依赖）。
+
+---
+
+## 10. MCU 97 / ExpertSDR3 2.0：受保护通道（2026-12-06 实测 + 反编译）
+
+> 现场：本机 ExpertSDR3 **2.0.2**（`/Applications/ExpertSDR3.app`），电台 SunSDR2DX
+> 序列 `EED06422520078`，固件从 **88.8 刷到 97.27**（PA 18，ATU 未变）。
+> 抓包：`~/HAM/sunsdr/device/captures/sunsdr2dx_mcu97_handshake_2026-12-06.pcap`
+> （sha256 `49d27c92…`，6000 包，含一次完整成功握手 + 768 kHz 稳态流）。
+
+### 10.1 固件门槛（实测）
+
+ExpertSDR3 2.0 要求 SunSDR2DX **MCU 97（FPGA 27）**；低于此值**不打开设备**，
+卡片不给 `Start`，实例窗口的「开始工作」保持灰色，且**不发任何 UDP 包到电台**
+（en0/en1/lo0 三接口抓包确认）。诊断用厂商工具的命令行（§8.9）：
+
+```bash
+/Applications/ExpertSDR3.app/Contents/MacOS/Firmware --check \
+  --model SunSDR2DX --address <IP> --port 50001
+# {"event":"check","mcu":97,"version":"97.27","required":97,
+#  "mcuOutdated":false,"pa":18,"paOutdated":false,"outdated":false,...}
+```
+
+刷机用同一条命令换 `--update`；`--service_mode=true` 可无条件重刷（含 PA/ATU）。
+**不可逆**：官方不提供旧固件镜像，1.3.2 不支持 MCU ≥ 93。
+
+### 10.2 CRC32 已启用（实测，**修正 §2.1**）
+
+§2.1 记的「两边都没启用 CRC，实测 216 个请求全为 0」**只对 1.2.1 成立**。
+MCU 97 起**应答帧全部带 CRC**，且算法可逐位复现：
+
+```python
+crc = zlib.crc32(frame_with_crc_field_zeroed) & 0xFFFFFFFF   # 覆盖整帧
+```
+
+实测：`INFO_QUERY` 应答 `0xE32A54CB`、`CALIB_QUERY` 应答 `0xA4AC16B4`，
+同法计算完全吻合。Dylib 内实现符号：`ee::sdr::crc32(std::span<const u8>)`。
+
+### 10.3 最小帧应答（实测）
+
+未完成受保护通道握手时，电台只给最小回复：
+
+| 命令 | 88.8 | 97.27 |
+| --- | --- | --- |
+| `INFO_QUERY 0x000E` | 486 B（468 B 校准表） | **22 B**（`len=4`，载荷全 0） |
+| `CALIB_QUERY 0x0010` | 486 B | **19 B**（`len=1`） |
+| `STATUS 0x005A` | 28 B（FF×10） | **完全不应答** |
+
+### 10.4 会话建立整个换掉（实测）
+
+一次成功打开设备，App→电台的**控制帧只有 81 个，全部 `cmd=0x0002`**，
+没有任何 `HW_INIT` / `STREAM_CTRL` / `PRE_CONFIG` / `SET_PARAM_*` / 频率帧：
+
+| `arg` | 帧数 | 载荷 |
+| --- | --- | --- |
+| `0` | 1 | 空（与旧 `START_OPS` 同形） |
+| `1` | 1 | `u32 0` + **16 字节随机块** |
+| `2` | 79 | `u32 计数器`(1…0x4F) + 34–54 B 密文，合计 2840 B |
+
+结论：**采样率/频率/增益/feature 授权全部在这 79 帧密文里**，§5 的明文起流时序在 MCU 97 上失效。
+
+### 10.5 密码学栈（反编译，符号表直读）
+
+`libSunSDR2dx.dylib` 静态链接了整套 **Monocypher**：`crypto_blake2b*`、
+`crypto_chacha20_*`、`crypto_poly1305*`、`crypto_aead_*`、`crypto_x25519*`、
+`crypto_argon2`、`crypto_eddsa_*`、`crypto_elligator_*`。
+
+实际**用到**的只有三样：
+
+| 用途 | 实现 |
+| --- | --- |
+| KDF | keyed **BLAKE2b-512**（`crypto_blake2b_keyed_init` + 6×`update` + `final`） |
+| 帧加密 | `crypto_aead_init_ietf` + `crypto_aead_write` → **ChaCha20-Poly1305 IETF**（12 B nonce / 16 B tag） |
+| 校验 | `crypto_verify16` |
+
+**`crypto_x25519` 在 `ee::` 代码里零调用点** —— 没有 ECDH，握手是**纯对称**的。
+
+### 10.6 密钥是二进制常量（反编译 + 文件取证）
+
+`ee::sdr::sec::productKey(u16 product)` 按产品码选一对 32 字节常量，
+再经 `halves()`（**逐字节 XOR**）合成 32 字节产品密钥：
+
+```
+0xFF32 → 组0（SunSDR2DX）   0xFF01 → 组1
+0xFF22 → 组2                0xFF12 → 组3        其它 → 全 0
+```
+
+常量位于 `__TEXT` 只读段（文件偏移 = vmaddr）；DX（`0xFF32`）取值：
+
+```
+a = 95d47d51b451eb4051fb79285efd561594539c6f465e48af37a49d657c6eefaf   @0xD4E1D
+b = ad65dcc885ebf0f72a64f8ca271745b756cb1a603e346832efe4be19759cd2f8   @0xD4E3D
+productKey = a ^ b
+           = 38b1a19931ba1bb77b9f81e279ea13a2c298860f786a209dd840237c09f23d57
+```
+
+KDF 标签常量（同段）：`Label = "ESDR3-SEC-v0"`（12 B，@0xD4E00）、
+`ConfirmLabel = "ESDR3-SEC-confirm"`（17 B，@0xD4E0C）。
+
+**这条最关键**：密钥是**每机型静态**的客户端常量，不涉及设备私钥或硬件认证。
+所以第三方客户端在密码学上是可实现的；门槛只在协议语义（§10.8）。
+
+### 10.7 帧与 KDF 构造（反编译）
+
+`ee::sdr::sec::seal(key[32], u32 a, u32 b, plaintext)`：
+
+```c
+out_len   = plaintext_len + 20            // +4 计数器 +16 tag
+out[0..4) = b                             // 线上那 4 字节计数器
+nonce[12] = { u32 a (LE), u32 b (LE), 0u32 }
+crypto_aead_init_ietf(ctx, key, nonce); crypto_aead_write(ctx, out+4, plaintext)
+```
+
+`ee::sdr::sec::derive(shared[32], Identity const& id, label[16], confirm[16])`：
+
+```c
+D[64] = BLAKE2b-512(key = shared,
+                    msg = "ESDR3-SEC-v0"(12)
+                        || id.product(u16) || id.A(u32)
+                        || id.B(u32) || id.C(u16)
+                        || id.nonce(16)
+                        || label(16) || confirm(16))
+Keys.ch_low [0..32) = D[0..32)            // 两个 32 字节通道密钥
+Keys.ch_high[32..64)= D[32..64)
+Keys.confirm(16)   = BLAKE2b-128(key = D[32..64), msg = "ESDR3-SEC-confirm"(17))
+```
+
+`Handshake::open()` 从 `[obj+0x148]` 取 16 字节 nonce（即 arg=1 那块的对应值）、
+`[obj+0x158]/[obj+0x15c]/[obj+0x15e]` 取 A/B/C，随后 `crypto_verify16(&Keys.confirm, peer+0x14)`
+验证对端标签；`Channel::start(Keys, product)` 装载 80 字节（64 密钥 + 16 确认）。
+
+### 10.8 未解清单（MCU 97）
+
+- **`Identity` 的 A/B/C 三个数值**由握手过程填充，具体来自哪条应答字段未定；
+- **`label` / `confirm` 两个 16 字节参数**是 `Handshake` 对象里的运行时值（构造函数只清零），
+  来源未定；
+- **79 帧密文的明文语义**未知（推测是整份配置 + feature 授权）；
+  解出需完整重放握手（上述两项定死后即可写解密器）；
+- 受保护通道建立后是否仍接受明文 setter（频率/PTT 等）——未测。
+
+### 10.9 IQ 流格式**未变**（实测）
+
+| 项 | 实测值 |
+| --- | --- |
+| 包长 | **1210 B** = 10 B 流头 + 200 样本 × 6 B（24-bit I + 24-bit Q） |
+| 包速率 | 3842 包/秒 |
+| 样本率 | 3842 × 200 = **768,400 ≈ 768 kHz** |
+| 带宽 | 4540 KB/s，每样本 6.05 B |
+| 端口 | App 用**随机本地端口**：`60823` 控制、`54479` 收 IQ（非 50001/50002） |
+
+结论：`parse_rx_packet()` / `unpack_iq_24bit()` **可原样复用**；失效的是会话建立与采样率表。
+
+### 10.10 采样率栅格（实测 + 手册 §7.7）
+
+SunSDR2DX 在 2.0 固件上是 **48 / 96 / 192 / 384 / 768 kHz**；旧的 39/78/156/312
+「no longer used」。`config.py` 的四档与 `protocol.py::HW_INIT_RATE_INDEX` 均需重做——
+实测旧索引 0–5 在 MCU 97 上**全部 0 个 IQ 包**。
+
+### 10.11 握手时序（实测，已完整解出）
+
+全部是明文帧（`cmd=0x0002`，`arg` = 阶段），密文帧从 `arg=2` 才开始：
+
+| # | 方向 | `arg` | 载荷 | 含义 |
+| --- | --- | --- | --- | --- |
+| 1 | App→电台 | 0 | 空 | 开始 |
+| 2 | 电台→App | 0 | **30 B** | 身份素材：`[4:20]` = Identity[14:30]，`[20:26]` = hw_id，`[26:30]` = 序列号 |
+| 3 | App→电台 | 1 | `u32 0` + **16 B 随机** | App 自选的 `label` |
+| 4 | 电台→App | 1 | `u32 0` + **16 B** + **16 B** | 前 16 B = `confirm` 入参，后 16 B = 应校验的 tag |
+| 5 | App→电台 | 2 | 79 帧密封 | 配置 + 校验（见 §10.7） |
+
+App 侧 `Identity` 拼法（已验证）：
+
+```
+Identity[0:2]  = 产品码 0xFF32
+Identity[2:4]  = 0x07CE（常量，含义未定；实测硬编码可用）
+Identity[4:8]  = 序列号（来自设备第 2 帧 [26:30]）
+Identity[8:14] = hw_id（来自设备第 2 帧 [20:26]）
+Identity[14:30]= 16 B（来自设备第 2 帧 [4:20]）
+```
+
+派生密钥后 App 用 `crypto_verify16(Keys.confirm, 设备帧[+0x14..])` 校验设备。
+
+**实现状态**：密码学层已落地并带真机向量回归 —— `backends/sunsdr/sec.py` +
+`tests/test_sunsdr2dx_sec.py`（9 个用例全过，含 KDF 三值、帧还原、解帧）。
+尚未接入 `engine.py` 的 boot 序列。

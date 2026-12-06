@@ -96,7 +96,7 @@ SEC_PRODUCT = 0xFF32
 
 DEFAULT_FREQ_HZ = 7_074_000.0
 DEFAULT_DRIVE_PCT = 100
-BOOT_SPACING_S = 0.03            # inter-packet spacing measured in the capture
+BOOT_SPACING_S = 0.06            # inter-packet spacing measured in the capture
 # TX stream sub-type (PROTOCOL.md §17.2).  Task 1's protocol module only
 # needed the RX sub-types; the TX frame header lives here at the send site.
 TX_SUBTYPE = 0xFFFD

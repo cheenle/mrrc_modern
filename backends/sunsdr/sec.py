@@ -191,15 +191,16 @@ def build_sec_frame(
     这里默认复刻该行为；``length_field`` 可显式覆盖。
     """
     length = len(payload) + 1 if length_field is None else length_field
-    head = (
+    head14 = (
         struct.pack("<H", SEC_MAGIC)
         + struct.pack("<H", SEC_CMD)
         + struct.pack("<H", length)
         + struct.pack("<I", arg)    # 握手阶段：0=begin 1=challenge 2=密封数据
         + struct.pack("<I", seq)
     )
-    crc = _crc32(head + payload + (b"\x00" if len(payload) + 1 == length else b""))
-    return head[:14] + struct.pack("<I", crc) + payload
+    # 实测：CRC 覆盖整帧（18 字节头 + 载荷），计算时 CRC 字段本身置 0。
+    crc = _crc32(head14 + bytes(4) + payload)
+    return head14 + struct.pack("<I", crc) + payload
 
 
 def _crc32(data: bytes) -> int:

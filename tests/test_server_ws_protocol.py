@@ -357,7 +357,7 @@ class StateBroadcastLogicTests(unittest.TestCase):
         self.assertIn('ft710_ui.js?v=53', index_source)
 
         sw_source = Path("static/sw.js").read_text(encoding="utf-8")
-        self.assertIn("const CACHE = 'mrrc-v69'", sw_source)
+        self.assertIn("const CACHE = 'mrrc-v70'", sw_source)
         self.assertIn("'/ft710_main.js?v=47'", sw_source)
         self.assertIn("'/ft710_ui.js?v=53'", sw_source)
 

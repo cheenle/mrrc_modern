@@ -575,6 +575,22 @@ class SunSDREngine:
         return os.getenv("MRRC_SUNSDR_SEC", "").strip().lower() not in (
             "", "0", "false", "no", "off")
 
+    def _sec_tune_enabled(self) -> bool:
+        """SEC 下调频率是否真的发 0x000F。
+
+        默认关闭：实测启动时的状态同步会覆盖起流模板设好的 DDS，导致 IQ 流
+        中断。等「改频率」在干净状态下验证通过后再打开。
+        """
+        import os
+
+        # 实测 freq.pcap：改频率时 App 只发 0x000F，值 = freq×10
+        # （7.2250→72,250,000 / 7.2051→72,051,000 / 14.2700→142,700,000）。
+        # 但**起流后的状态同步**也会调到这里，会覆盖模板设好的 DDS 把流搞断，
+        # 所以起流后 10 秒内忽略。
+        if self._last_boot_ts and time.monotonic() - self._last_boot_ts < 10.0:
+            return False
+        return True
+
     def _sec_state(self) -> dict:
         """惰性初始化 SEC 状态（握手对象、通道、待取回包）。"""
         st = self.__dict__.get("_sec")
@@ -672,7 +688,7 @@ class SunSDREngine:
         while True:
             # MCU 97：实测真实会话里 App 会**持续**发 0x0029 轮询（30+ 次），
             # 只在起流时发一次的话设备维持静音（IQ 采样值仅 1e-5）。
-            if self._sec_mode():
+            if self._sec_mode() and self._sec_tune_enabled():
                 channel = self._sec_state()["channel"]
                 if channel is not None:
                     try:
@@ -916,14 +932,18 @@ class SunSDREngine:
             # MCU 97：设备只认 SEC 封装帧，明文的频率命令会被直接丢弃
             # （表现：声音正常但调频率没反应）。这里按实测的 0x0005 发 DDS，
             # 值 = (VFO + IF) × 10，与起流模板同一公式。
-            if self._sec_mode():
+            if self._sec_mode() and self._sec_tune_enabled():
                 channel = self._sec_state()["channel"]
                 if channel is not None:
                     dds = int(round((freq + self._if_offset) * 10.0))
                     # 实测（ExpertSDR3 改频率的抓包）：DDS = freq × 10，
                     # 无 IF 偏移；0x0005 与 0x000F 发**同一个值**。
                     #   7.2051 MHz → 72,051,000 ；14.270 MHz → 142,700,000
-                    for _cmd in (0x0005, 0x000F):
+                    # 只发 0x000F：实测 App 改到 7.2051 MHz 时**只发了 0x000F**
+                    # （=freq×10 精确相等）。0x0005 是**多值**的（模板里四个
+                    # 谐波 19M/71.4M/141.8M/214M），单独覆写一个值会破坏调谐，
+                    # 实测直接导致 IQ 流中断。
+                    for _cmd in (0x000F,):
                         self._send_control(sec.build_sec_frame(
                             channel.wrap(sec_boot.inner_frame(
                                 _cmd, struct.pack("<Q", dds & 0xFFFFFFFFFFFFFFFF)))))

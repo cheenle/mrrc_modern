@@ -850,6 +850,8 @@ $([ -n "${MRRC_SCOPE_BAUD:-}" ] && echo "MRRC_SCOPE_BAUD=$MRRC_SCOPE_BAUD" || ec
 MRRC_WEB_PORT=$web_port
 MRRC_WEB_HOST=0.0.0.0
 MRRC_WEB_PASSWORD=$password
+# Web UI language: auto (follow the browser), en, zh
+#MRRC_UI_LANG=auto
 
 # ── Scope ───────────────────────────────────────────────────────────
 MRRC_FT4222_CLK_DIV=6

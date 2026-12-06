@@ -677,7 +677,7 @@ class SunSDREngine:
                 if channel is not None:
                     try:
                         self._send_control(
-                            sec_boot.build_sec_frame(
+                            sec.build_sec_frame(
                                 channel.wrap(sec_boot.inner_frame(0x0029))))
                     except Exception:
                         logger.debug("SunSDR engine: SEC poll send failed",
@@ -920,10 +920,14 @@ class SunSDREngine:
                 channel = self._sec_state()["channel"]
                 if channel is not None:
                     dds = int(round((freq + self._if_offset) * 10.0))
-                    frame = sec_boot.build_sec_frame(
-                        channel.wrap(sec_boot.inner_frame(
-                            0x0005, struct.pack("<Q", dds & 0xFFFFFFFFFFFFFFFF))))
-                    if self._send_control(frame):
+                    # 实测（ExpertSDR3 改频率的抓包）：DDS = freq × 10，
+                    # 无 IF 偏移；0x0005 与 0x000F 发**同一个值**。
+                    #   7.2051 MHz → 72,051,000 ；14.270 MHz → 142,700,000
+                    for _cmd in (0x0005, 0x000F):
+                        self._send_control(sec.build_sec_frame(
+                            channel.wrap(sec_boot.inner_frame(
+                                _cmd, struct.pack("<Q", dds & 0xFFFFFFFFFFFFFFFF)))))
+                    if True:
                         self._freq = freq
                         self._emit("frequency", {"freq_hz": freq})
                         return True

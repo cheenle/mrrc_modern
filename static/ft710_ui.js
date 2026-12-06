@@ -1102,8 +1102,13 @@ function renderWaterfallRow(wf1) {
         ctx.stroke();
     }
 
-    // Update frequency scale
-    renderFreqScale(w, range);
+    // Update frequency scale.  `range` 原本只在 renderFFTPlot 里算过，
+    // 这里直接引用会抛 "range is not defined"（瀑布每帧都崩，2026-12-07）。
+    const _spanHz = _scopeSpanHz(radioState.scope_span);
+    const _vfoFreq = radioState.active_freq ||
+        (radioState.active_vfo === 'B' ? radioState.vfo_b_freq : radioState.vfo_a_freq) ||
+        14200000;
+    renderFreqScale(w, _computeFreqRange(_vfoFreq, _spanHz));
 }
 
 function renderFreqScale(canvasWidth, range) {

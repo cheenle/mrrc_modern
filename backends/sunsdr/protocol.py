@@ -61,8 +61,18 @@ SAMPLE_RATES: dict[str, int] = {
     "78k": 78125,               # verified default
     "156k": 78125 * 2,          # 156250
     "312k": 78125 * 4,          # 312500
+    # MCU 97 的新栅格（实测设备按 96 kHz 推流）
+    "48k": 48000,
+    "96k": 96000,
+    "192k": 192000,
+    "384k": 384000,
+    "768k": 768000,
 }
-HW_INIT_RATE_INDEX: dict[str, int] = {"39k": 0, "78k": 1, "156k": 2, "312k": 3}
+HW_INIT_RATE_INDEX: dict[str, int] = {
+    "39k": 0, "78k": 1, "156k": 2, "312k": 3,
+    # 新栅格的索引语义未实测（SEC 路径重放固定 HW_INIT，不用这个表）
+    "48k": 0, "96k": 1, "192k": 2, "384k": 3, "768k": 4,
+}
 DEFAULT_RATE = "78k"
 
 # 0x0020 STREAM_CTRL fixed payload (13 u32 LE words, rate-independent).

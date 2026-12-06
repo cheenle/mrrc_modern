@@ -157,8 +157,10 @@ class FrequencyTests(unittest.TestCase):
 
 class SampleRateTests(unittest.TestCase):
     def test_rate_tables(self):
+        # 旧四档（1.x）保留，新五档（MCU 97）并存。
         self.assertEqual(sorted(sdp.SAMPLE_RATES.values()),
-                         [39062, 78125, 156250, 312500])
+                         [39062, 48000, 78125, 96000, 156250, 192000,
+                          312500, 384000, 768000])
         self.assertEqual(sdp.HW_INIT_RATE_INDEX["39k"], 0)
         self.assertEqual(sdp.HW_INIT_RATE_INDEX["78k"], 1)
         self.assertEqual(sdp.HW_INIT_RATE_INDEX["156k"], 2)

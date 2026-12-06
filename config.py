@@ -416,8 +416,12 @@ SUNSDR_HOST = (_env("MRRC_SUNSDR_HOST", "") or "").strip()
 SUNSDR_LOCAL_HOST = (_env("MRRC_SUNSDR_LOCAL_HOST", "") or "").strip()
 SUNSDR_CONTROL_PORT = _env_port("MRRC_SUNSDR_CONTROL_PORT", 50001)
 SUNSDR_IQ_PORT = _env_port("MRRC_SUNSDR_IQ_PORT", 50002)
+# MCU 97（ExpertSDR3 2.0）把 DX 的采样率栅格换成了 48/96/192/384/768 kHz，
+# 旧的 39/78/156/312 在新固件上不再使用（见 docs/sunsdr2dx-protocol.md §10.10）。
+# 两套并存：新栅格给 2.0 固件，旧栅格给 1.x。
 SUNSDR_SAMPLE_RATE = _env_choice("MRRC_SUNSDR_SAMPLE_RATE", 78125,
-                                  (39062, 78125, 156250, 312500))
+                                  (39062, 78125, 156250, 312500,
+                                   48000, 96000, 192000, 384000, 768000))
 
 # ── FlexRadio (SmartSDR) network backend ─────────────────────────────
 # Empty host = discover the radio from its UDP 4992 broadcast (design §8.2).

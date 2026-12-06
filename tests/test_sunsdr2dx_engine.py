@@ -837,15 +837,18 @@ class TxTests(EngineCase):
 # ── sample rate / reboot ──────────────────────────────────────────
 
 class RateSwitchTests(EngineCase):
-    async def test_only_four_protocol_rates_accepted(self):
+    async def test_only_known_protocol_rates_accepted(self):
+        """旧四档（1.x）+ 新五档（MCU 97，48/96/192/384/768 kHz）都收。"""
         await self.start_engine()
-        for bad in (0, 1, 48000, 12345, "99k", "78K ", None):
+        for bad in (0, 1, 12345, 96001, "99k", "78K ", None):
             with self.assertRaises(ValueError):
                 await self.engine.set_sample_rate(bad)
         for good in ("39k", "78k", "156k", "312k",
-                     39062, 78125, 156250, 312500):
+                     39062, 78125, 156250, 312500,
+                     "48k", "96k", "192k", "384k", "768k",
+                     48000, 96000, 192000, 384000, 768000):
             await self.engine.set_sample_rate(good)   # must not raise
-        self.assertEqual(self.engine.sample_rate, 312500)
+        self.assertEqual(self.engine.sample_rate, 768000)
 
     async def test_rate_switch_refused_while_tx_active(self):
         engine = self.make_engine(tx_interval_s=0.001)

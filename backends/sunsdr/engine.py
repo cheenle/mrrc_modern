@@ -940,13 +940,28 @@ class SunSDREngine:
                     channel = self._sec_state()["channel"]
                     if channel is not None:
                         dds = int(round((freq + self._if_offset) * 10.0))
-                        for _cmd in (0x0005, 0x000F):
+                        # 实测 freq.pcap 切波段/改频率的帧序：
+                        #   0x0007 0000 ×2  →  0x0005 = freq×10  →  0x000F = freq×10
+                        # 少了 0x0007，设备认不出这是「换频」，DDS 写了也不生效。
+                        for _cmd, _pay in ((0x0007, b"\x00\x00"),
+                                           (0x0007, b"\x00\x00"),
+                                           (0x0005, None),
+                                           (0x000F, None)):
+                            _body = (_pay if _pay is not None else
+                                     struct.pack("<Q", dds & 0xFFFFFFFFFFFFFFFF))
                             self._send_control(sec.build_sec_frame(
-                                channel.wrap(sec_boot.inner_frame(
-                                    _cmd, struct.pack("<Q", dds & 0xFFFFFFFFFFFFFFFF)))))
+                                channel.wrap(sec_boot.inner_frame(_cmd, _body))))
+                        logger.warning(
+                            "调谐诊断: 走 SEC 路径 freq=%.0f dds=%d cmd=0x0005+0x000F",
+                            freq, dds)
                         self._freq = freq
                         self._emit("frequency", {"freq_hz": freq})
                         return True
+            _why = "sec_off" if not self._sec_mode() else (
+                "no_boot" if not getattr(self, "_last_boot_ts", None) else (
+                    "guard10s" if (time.monotonic() - self._last_boot_ts) <= 10.0
+                    else "no_channel"))
+            logger.warning("调谐诊断: 走明文路径（原因=%s）freq=%.0f", _why, freq)
             ok = self._send_control(build_rx_frequency(freq))
             ok = self._send_control(build_tx_frequency(freq)) and ok
             ok = self._send_control(build_drive(self._drive_pct)) and ok

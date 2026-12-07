@@ -950,7 +950,8 @@ class SunSDREngine:
                             _body = (_pay if _pay is not None else
                                      struct.pack("<Q", dds & 0xFFFFFFFFFFFFFFFF))
                             self._send_control(sec.build_sec_frame(
-                                channel.wrap(sec_boot.inner_frame(_cmd, _body))))
+                                channel.wrap(sec_boot.inner_frame(_cmd, _body)),
+                                arg=0))
                         logger.warning(
                             "调谐诊断: 走 SEC 路径 freq=%.0f dds=%d cmd=0x0005+0x000F",
                             freq, dds)

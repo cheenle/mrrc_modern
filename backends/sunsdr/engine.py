@@ -875,8 +875,12 @@ class SunSDREngine:
             #   我们发 32ff 0600 0400 … 01000000 → 设备回 32ff 0600 0000 …），
             # 不是 1.x 的 0x1F01 流帧。只看 ACK 才不会误报「device did not
             # confirm TX」并重复按键。
+            # 设备对 0x0010（Trx）的回复：18 字节，**状态码在 +10**（int32）。
+            # 0 = 接受；-4（0xFFFFFFFC）= 拒绝（0x0006 就是被这样拒的，
+            # 2026-12-09 22:02 抓包里 `…fcffffff…`）。
             if (len(data) >= 18 and data[:2] == b"\x32\xff"
-                    and data[2] == 0x06 and data[3] == 0x00
+                    and data[2] == 0x10 and data[3] == 0x00
+                    and struct.unpack_from("<i", data, 10)[0] == 0
                     and self.ptt_requested and not self.ptt_confirmed):
                 self.ptt_confirmed = True
                 self._ptt_confirm_deadline = None
@@ -1092,7 +1096,10 @@ class SunSDREngine:
         # （cmd 0x0006「收发通道使能」，u32 0/1），设备回 18 字节 ACK。
         # 1.x 是老布局（14 字节头 + trailing），两套并存，按 SEC 开关选。
         if self._sec_mode():
-            return sec_boot.inner_frame(0x0006, struct.pack("<I", 1 if tx else 0))
+            # 厂商 2.0 的收发切换是 `setTrx(trx, tx)` → `Cmd<u8>` 成员 @0xa68
+            # （id 存 0xa48+0x38 = 0xaa0 = **0x0010**），载荷 1 字节。
+            # 0x0006 在本机被设备以状态 -4 拒绝（2026-12-09 抓包），不是 PTT。
+            return sec_boot.inner_frame(0x0010, b"\x01" if tx else b"\x00")
         return build_ptt(tx)
 
     def _drive_frame(self, percent: Union[int, float]) -> bytes:

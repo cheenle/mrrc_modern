@@ -422,10 +422,12 @@ class ControlTests(EngineCase):
         with patch.dict(_os.environ, {"MRRC_SUNSDR_SEC": "1"}):
             on = self.engine._ptt_frame(True)
             off = self.engine._ptt_frame(False)
-        self.assertEqual(on[:4], b"\x32\xff\x06\x00")
-        self.assertEqual(on[4:6], b"\x04\x00")
-        self.assertEqual(on[18:22], b"\x01\x00\x00\x00")
-        self.assertEqual(off[18:22], b"\x00\x00\x00\x00")
+        # 厂商 2.0 的收发切换 = setTrx → Cmd<u8> @0x0010（0x0006 被设备以
+        # 状态 -4 拒绝，2026-12-09 抓包）。
+        self.assertEqual(on[:4], b"\x32\xff\x10\x00")
+        self.assertEqual(on[4:6], b"\x01\x00")
+        self.assertEqual(on[18:19], b"\x01")
+        self.assertEqual(off[18:19], b"\x00")
 
     async def test_set_ptt_true_sends_drive_then_ptt1(self):
         await self.start_engine()

@@ -540,7 +540,7 @@ class SunSDREngine:
             if (self.ptt_requested or self.ptt_confirmed
                     or release_retry_pending):
                 try:
-                    self._send_control(build_ptt(False))
+                    self._send_control(self._ptt_frame(False))
                 except Exception as e:
                     logger.warning("SunSDR engine: PTT release failed: %s", e)
             self.ptt_requested = False
@@ -851,6 +851,16 @@ class SunSDREngine:
             # Control-port replies：SEC 握手回包交给状态机；MCU 97 下设备还可能
             # 把 IQ/遥测推回控制端口，所以剩下的也试一次解析。
             self._maybe_feed_sec(data)
+            # 2.0 的收发确认是**对 0x0006 的 18 字节 ACK**（真机抓包：
+            #   我们发 32ff 0600 0400 … 01000000 → 设备回 32ff 0600 0000 …），
+            # 不是 1.x 的 0x1F01 流帧。只看 ACK 才不会误报「device did not
+            # confirm TX」并重复按键。
+            if (len(data) >= 18 and data[:2] == b"\x32\xff"
+                    and data[2] == 0x06 and data[3] == 0x00
+                    and self.ptt_requested and not self.ptt_confirmed):
+                self.ptt_confirmed = True
+                self._ptt_confirm_deadline = None
+                self._emit("ptt_confirmed", {"ptt": True})
             try:
                 parsed = parse_rx_packet(data)
             except Exception:
@@ -1045,10 +1055,36 @@ class SunSDREngine:
                     else "no_channel"))
             logger.warning("调谐诊断: 走明文路径（原因=%s）freq=%.0f", _why, freq)
             ok = self._send_control(build_rx_frequency(freq))
-            ok = self._send_control(build_tx_frequency(freq)) and ok
-            ok = self._send_control(build_drive(self._drive_pct)) and ok
+            ok = self._send_control(self._tx_freq_frame(freq)) and ok
+            ok = self._send_control(self._drive_frame(self._drive_pct)) and ok
         self._freq = freq
         return ok
+
+    # ── TX（明文内层帧）─────────────────────────────────────────────
+    #
+    # 2026-12-09 反编译定论：2.0 的收发切换是 `HardwareSunSDR2dx::setTrx(trx, tx)`
+    # → `writeRetry<Cmd<u8>>(this+0xa68, tx, 100)`，成员 id 存 `0xaa0` = **0x0010**，
+    # 载荷 1 字节（1=TX）。发射功率 `Cmd<u8>` @ `0x8e0` = **0x0017**（0…255）。
+    # 发射频率 `Cmd<u64>` @ **0x0009**。旧的 `build_ptt`/`build_drive` 是 1.x 的
+    # 14 字节头 + trailing 布局，MCU 97 不认（症状：按键没功率）。
+    def _ptt_frame(self, tx: bool) -> bytes:
+        # 2.0（MCU 97）真机抓包 2026-12-09 22:02:59：按键 = `32ff 0600 0400 … 01000000`
+        # （cmd 0x0006「收发通道使能」，u32 0/1），设备回 18 字节 ACK。
+        # 1.x 是老布局（14 字节头 + trailing），两套并存，按 SEC 开关选。
+        if self._sec_mode():
+            return sec_boot.inner_frame(0x0006, struct.pack("<I", 1 if tx else 0))
+        return build_ptt(tx)
+
+    def _drive_frame(self, percent: Union[int, float]) -> bytes:
+        if self._sec_mode():
+            return sec_boot.inner_frame(0x0017, bytes([drive_byte(percent)]))
+        return build_drive(percent)
+
+    def _tx_freq_frame(self, hz: Union[int, float]) -> bytes:
+        if self._sec_mode():
+            return sec_boot.inner_frame(
+                0x0009, struct.pack("<Q", int(round(float(hz) * 10.0))))
+        return build_tx_frequency(hz)
 
     # ── 天线 / 监听（明文内层帧，命令号从 HardwareSunSDR2dx 构造函数反推）──
     #
@@ -1085,7 +1121,7 @@ class SunSDREngine:
         self._drive_pct = max(0.0, min(100.0, float(percent)))
         self._boot_drive_byte = drive_byte(self._drive_pct)
         async with self._boot_lock:
-            return self._send_control(build_drive(self._drive_pct))
+            return self._send_control(self._drive_frame(self._drive_pct))
 
     async def set_ptt(self, tx: bool) -> bool:
         self._ptt_epoch += 1                     # supersede any stale retry
@@ -1101,8 +1137,8 @@ class SunSDREngine:
             # very low power).  DRIVE+PTT1 are one atomic sequence w.r.t.
             # boot/recovery via _boot_lock.
             async with self._boot_lock:
-                self._send_control(build_drive(self._drive_pct))
-                ok = self._send_control(build_ptt(True))
+                self._send_control(self._drive_frame(self._drive_pct))
+                ok = self._send_control(self._ptt_frame(True))
             if not ok:
                 logger.warning(
                     "SunSDR engine: PTT ON was not sent — device may not "
@@ -1126,7 +1162,7 @@ class SunSDREngine:
         self.ptt_confirmed = False
         self._ptt_confirm_deadline = None
         self._ptt_confirm_attempts = 0
-        if not self._send_control(build_ptt(False)):
+        if not self._send_control(self._ptt_frame(False)):
             self._schedule_release_retry(self._ptt_epoch)
             return False
         return True
@@ -1160,7 +1196,7 @@ class SunSDREngine:
                 return                          # superseded by a newer PTT op
             if not self._started or self._ctrl_transport is None:
                 return                          # engine stopped/closed
-            if self._send_control(build_ptt(False)):
+            if self._send_control(self._ptt_frame(False)):
                 logger.info(
                     "SunSDR engine: PTT release delivered on retry %d",
                     tries + 1)
@@ -1204,8 +1240,8 @@ class SunSDREngine:
         async with self._boot_lock:
             if epoch != self._ptt_epoch or not self.ptt_requested:
                 return False
-            self._send_control(build_drive(self._drive_pct))
-            return self._send_control(build_ptt(True))
+            self._send_control(self._drive_frame(self._drive_pct))
+            return self._send_control(self._ptt_frame(True))
 
     async def set_mode(self, mode: str):
         """Mode is DSP-owned (AD-003 style): the demodulator always follows

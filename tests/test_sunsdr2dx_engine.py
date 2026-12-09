@@ -416,6 +416,17 @@ class ControlTests(EngineCase):
         self.assertEqual(_ctrl_trailing(pkt), 0xB4)
         self.assertEqual(pkt[14:18], b"\x00" * 4)
 
+    async def test_ptt_frame_uses_plaintext_inner_layout_in_sec_mode(self):
+        """MCU 97：按键 = 明文 0x0006 + u32(1)，不是 1.x 的 trailing 布局。"""
+        from unittest.mock import patch
+        with patch.dict(_os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+            on = self.engine._ptt_frame(True)
+            off = self.engine._ptt_frame(False)
+        self.assertEqual(on[:4], b"\x32\xff\x06\x00")
+        self.assertEqual(on[4:6], b"\x04\x00")
+        self.assertEqual(on[18:22], b"\x01\x00\x00\x00")
+        self.assertEqual(off[18:22], b"\x00\x00\x00\x00")
+
     async def test_set_ptt_true_sends_drive_then_ptt1(self):
         await self.start_engine()
         self.radio.control.clear()

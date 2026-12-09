@@ -164,6 +164,26 @@ class _EngineDatagramProtocol(asyncio.DatagramProtocol):
                            self._which, exc)
 
 
+def _to_int16_iq(payload: bytes) -> bytes:
+    """24-bit interleaved I/Q (6 B/sample) -> int16 I/Q (4 B/sample).
+
+    2.0 的 TX 流要的是 200 对 int16（800 B），见 ``TxStream::sendFrame``。
+    取高 16 位等同于 »8，量化噪声与设备的 16-bit 输入一致。
+    """
+    n = len(payload) // 6
+    out = bytearray(n * 4)
+    src = memoryview(payload)
+    for k in range(n):
+        b = k * 6
+        o = k * 4
+        # 24-bit LE 的 I/Q：取第 2、3 字节（高 16 位）
+        out[o] = src[b + 1]
+        out[o + 1] = src[b + 2]
+        out[o + 2] = src[b + 4]
+        out[o + 3] = src[b + 5]
+    return bytes(out)
+
+
 class SunSDREngine:
     """Single-asyncio UDP engine for one SunSDR2 DX device session."""
 
@@ -1435,7 +1455,18 @@ class SunSDREngine:
     def _send_tx_packet(self, payload: Optional[bytes]):
         if payload is None:
             payload = b"\x00" * IQ_PAYLOAD_BYTES       # underrun silence
-        hdr = struct.pack("<HHIH", MAGIC, TX_SUBTYPE,
+        # 2.0（MCU 97）的厂商客户端→设备流用 subtype **0x0040**（真机抓包
+        # 2026-12-09 12:45：`32ff 4000 b004 …`）；1.x 的 TX 是 0xFFFD。
+        # 用错 subtype 时设备照样 ACK 按键，但一个字节都不吃 → 没有功率。
+        _sub = 0x0040 if self._sec_mode() else TX_SUBTYPE
+        if self._sec_mode():
+            # 2.0 的 TX 帧载荷是 **200 个 int16 I/Q 对 = 800 字节**
+            # （`ee::sdr::TxStream::sendFrame` 反编译：double 样本 ×32767 后
+            #   逐样本写 u16 I、u16 Q，循环 200 次，步长 4 字节）。
+            # 我们的调制器输出是 24-bit I/Q（200 × 6 = 1200 B），这里降到 int16：
+            # 取每个 24-bit 样本的高 16 位（即 >>8）。
+            payload = _to_int16_iq(payload)
+        hdr = struct.pack("<HHIH", MAGIC, _sub,
                           self._next_stream_counter(), TX_FLAGS)
         self._send_stream(hdr + payload)
 

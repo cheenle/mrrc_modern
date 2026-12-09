@@ -1102,9 +1102,16 @@ class SunSDREngine:
             return sec_boot.inner_frame(0x0010, b"\x01" if tx else b"\x00")
         return build_ptt(tx)
 
+    def _pa_frame(self, on: bool = True) -> bytes:
+        """PA 使能 = **0x0017**（`setPa` 的 `Cmd<u8>` 在 `0x8a8`，id 存 `0x8e0`）。"""
+        return sec_boot.inner_frame(0x0017, b"\x01" if on else b"\x00")
+
     def _drive_frame(self, percent: Union[int, float]) -> bytes:
+        # 发射功率 = **0x0011**（`setDrive` 的 `Cmd<u8>` 在 `0x850`，id 存 `0x888`）。
+        # 我们一直把功率字节发到 0x0017 —— 那是 **PA 使能**，所以「驱动」永远没写进去，
+        # 按键有灯、PA 有电、输出 0 W（2026-12-09 现场，反编译定案）。
         if self._sec_mode():
-            return sec_boot.inner_frame(0x0017, bytes([drive_byte(percent)]))
+            return sec_boot.inner_frame(0x0011, bytes([drive_byte(percent)]))
         return build_drive(percent)
 
     def _tx_freq_frame(self, hz: Union[int, float]) -> bytes:
@@ -1164,6 +1171,8 @@ class SunSDREngine:
             # very low power).  DRIVE+PTT1 are one atomic sequence w.r.t.
             # boot/recovery via _boot_lock.
             async with self._boot_lock:
+                if self._sec_mode():
+                    self._send_control(self._pa_frame(True))
                 self._send_control(self._drive_frame(self._drive_pct))
                 ok = self._send_control(self._ptt_frame(True))
             if not ok:

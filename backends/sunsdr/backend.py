@@ -439,6 +439,43 @@ class SunSDR2DXController:
     async def set_drive(self, value: int) -> bool:
         return await self._engine.set_drive(value)
 
+    async def set_antenna(self, ant: int) -> bool:
+        """RX/TX 都切到 ANT1(1) / ANT2(2)（SunSDR2 DX 只有两个口）。"""
+        return await self._engine.set_antenna(rx=int(ant), tx=int(ant))
+
+    async def set_antenna_name(self, name: str) -> bool:
+        wanted = str(name).strip().upper()
+        idx = {"ANT1": 1, "ANT2": 2}.get(wanted)
+        if idx is None:
+            logger.warning("SunSDR: %r 不是这台电台的接收天线（ANT1/ANT2）", name)
+            return False
+        return await self._engine.set_antenna(rx=idx, tx=self._engine.antenna_state["tx"])
+
+    async def set_tx_antenna_name(self, name: str) -> bool:
+        wanted = str(name).strip().upper()
+        idx = {"ANT1": 1, "ANT2": 2}.get(wanted)
+        if idx is None:
+            return False
+        return await self._engine.set_antenna(rx=self._engine.antenna_state["rx"], tx=idx)
+
+    async def set_monitor(self, on: bool) -> bool:
+        return await self._engine.set_monitor(bool(on))
+
+    async def set_monitor_gain(self, value: int) -> bool:
+        return await self._engine.set_monitor_gain(int(value))
+
+    async def get_monitor(self) -> bool:
+        return bool(getattr(self, "_monitor_on", False))
+
+    def antennas_snapshot(self) -> dict:
+        st = self._engine.antenna_state
+        return {
+            "simple": True,                      # 非 Flex：没有 pan/slice 概念
+            "rx": ["ANT1", "ANT2"],
+            "tx": ["ANT1", "ANT2"],
+            "current": {"rx": f"ANT{st['rx']}", "tx": f"ANT{st['tx']}"},
+        }
+
     async def set_preamp(self, value: int) -> bool:
         return await self._engine.set_att_preamp(value)
 
@@ -670,6 +707,10 @@ class SunSDR2DXController:
             "filter_width": self._filter_index,
             "s_meter": await self.get_s_meter(),
             "scope_span": self._span_index,
+            # 天线快照（UI 的「天线」区块读它；simple 形状 = 没有 pan/slice）
+            "antennas": self.antennas_snapshot(),
+            "antenna_name": f"ANT{self._engine.antenna_state['rx']}",
+            "antenna_list": ["ANT1", "ANT2"],
         }
         t = self._engine.latest_telemetry
         if t:
@@ -764,6 +805,8 @@ class SunSDR2DXBackend(RadioBackend):
             has_noise_blanker=True,
             has_compressor=False,
             has_squelch=False,
+            # 2.0 起有独立的监听通道（setMonEnable/MonVolume，命令 0x0012/0x0013）
+            has_monitor=True,
             has_rf_gain=False,
             has_af_gain=False,
             has_mic_gain=False,

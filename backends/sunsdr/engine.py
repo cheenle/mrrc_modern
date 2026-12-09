@@ -318,6 +318,9 @@ class SunSDREngine:
         # 外差窗口：LO（0x0005）与 VFO（0x000F）是两条独立的绝对频率。
         # 厂商 FrequencyControl::setVfo 的判据是 0.4 × 采样率。
         self._lo_freq = float(self._freq)
+        # 天线端口（1 = ANT1，2 = ANT2）；SunSDR2 DX 只有两个口。
+        self._rx_ant = 1
+        self._tx_ant = 1
         self._last_boot_ts = 0.0
         self._last_reboot_ts: Optional[float] = None
 
@@ -1046,6 +1049,37 @@ class SunSDREngine:
             ok = self._send_control(build_drive(self._drive_pct)) and ok
         self._freq = freq
         return ok
+
+    # ── 天线 / 监听（明文内层帧，命令号从 HardwareSunSDR2dx 构造函数反推）──
+    #
+    # 天线：`HardwareSunSDR2dx::setAntenna(rx, tx)` → `Cmd<ant_data_t>` @ 0x0007
+    #   取值位：bit0 = RX 用 ANT2，bit8 = TX 用 ANT2（AntennaID 1=ANT1, 2=ANT2）
+    # 监听开关：`setMonEnable(bool)` 手拼 0x0012（载荷 1 字节）
+    # 监听音量：`setMonVolume(u8)` → `Cmd<u8>` @ 0x0013
+    async def set_antenna(self, rx: int = 1, tx: int = 1) -> bool:
+        """Select the RX/TX antenna (1 = ANT1, 2 = ANT2)."""
+        rx_id = 2 if int(rx) == 2 else 1
+        tx_id = 2 if int(tx) == 2 else 1
+        value = (1 if rx_id == 2 else 0) | (0x100 if tx_id == 2 else 0)
+        ok = self._send_control(
+            sec_boot.inner_frame(0x0007, struct.pack("<I", value)))
+        if ok:
+            self._rx_ant, self._tx_ant = rx_id, tx_id
+            self._emit("antenna", {"rx": rx_id, "tx": tx_id})
+        return ok
+
+    @property
+    def antenna_state(self) -> dict:
+        return {"rx": self._rx_ant, "tx": self._tx_ant}
+
+    async def set_monitor(self, on: bool) -> bool:
+        return self._send_control(
+            sec_boot.inner_frame(0x0012, b"\x01" if on else b"\x00"))
+
+    async def set_monitor_gain(self, value: int) -> bool:
+        level = max(0, min(255, int(value)))
+        return self._send_control(
+            sec_boot.inner_frame(0x0013, struct.pack("<B", level)))
 
     async def set_drive(self, percent: Union[int, float]) -> bool:
         self._drive_pct = max(0.0, min(100.0, float(percent)))

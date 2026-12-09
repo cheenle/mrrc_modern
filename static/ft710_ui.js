@@ -2397,8 +2397,50 @@ function showMemoryManager() {
 // 天线，改一条等于改整块；发射天线才是每条 slice 自己的。所以这里**按 pan 分组**，
 // RX 是每组一个下拉，TX 是每条 slice 一个下拉。候选全部来自电台自己上报的
 // ant_list / tx_ant_list —— 接入之后才知道，写死机型必然在某个型号上撒谎。
+function buildSimpleAntennaSection(snap) {
+    const wrap = document.createElement('div');
+    wrap.id = 'antenna-section';
+    wrap.style.cssText = 'margin:0 2px 12px;';
+    const head = document.createElement('div');
+    head.style.cssText = 'font-size:13px;font-weight:600;color:var(--accent);margin-bottom:6px;';
+    head.textContent = '天线';
+    wrap.appendChild(head);
+
+    function row(label, options, current, cmd) {
+        const div = document.createElement('div');
+        div.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:6px;';
+        const name = document.createElement('span');
+        name.textContent = label;
+        name.style.cssText = 'color:#9ca3af;min-width:2.5em;';
+        const sel = document.createElement('select');
+        sel.className = 'scope-select';
+        sel.style.cssText = 'font-size:12px;padding:2px 4px;';
+        (options || []).forEach((opt) => {
+            const o = document.createElement('option');
+            o.value = opt;
+            o.textContent = opt;
+            if (opt === current) o.selected = true;
+            sel.appendChild(o);
+        });
+        sel.addEventListener('change', () => {
+            sendCommand(cmd, sel.value);
+            sel.disabled = true;      // 等电台回推，失败会在错误提示里看到
+        });
+        div.append(name, sel);
+        return div;
+    }
+
+    const cur = (snap && snap.current) || {};
+    wrap.appendChild(row('接收', snap.rx, cur.rx, 'antenna'));
+    wrap.appendChild(row('发射', snap.tx, cur.tx, 'tx_antenna'));
+    return wrap;
+}
+
 function buildAntennaSection() {
     const snap = radioState.antennas;
+    // 非 Flex 的机型（SunSDR2 DX 等）只有「接收/发射两个天线口」，没有
+    // panadapter/slice 的概念，后端给 `simple: true` 的快照，这里单独渲染。
+    if (snap && snap.simple) return buildSimpleAntennaSection(snap);
     if (!snap || !Array.isArray(snap.pans) || !snap.pans.length) return null;
     const rxOptions = Array.isArray(snap.rx) ? snap.rx : [];
     const txOptions = Array.isArray(snap.tx) ? snap.tx : [];

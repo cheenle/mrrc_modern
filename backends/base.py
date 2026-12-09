@@ -93,6 +93,7 @@ class RadioCapabilities:
     has_mic_gain: bool = True
     has_nr_level: bool = True
     has_nb_level: bool = True
+    has_monitor: bool = False             # TX monitor (radio-side, audible locally)
     has_vd_id_meters: bool = False        # drain voltage/current meters
     vfo_b_direct: bool = False            # can address VFO-B directly (FB)
     filter_model: str = "width_table"     # "width_table" | "fil123"

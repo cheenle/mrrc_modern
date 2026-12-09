@@ -138,3 +138,36 @@ bl   0xa4dd8             ; CRC32
 
 **噪声底随频率单调下降**（80m 热、6m 静）—— 这是电台真的在换频才会有的现象。
 `tests/test_sunsdr*.py` 287 项全绿。
+
+## 8. 采样率栅格（手册 §7.7）与我们实测的落差
+
+**手册原文**（ExpertSDR3 2.0 User Manual, §7.7 "Sample rates and number of receivers"）：
+
+| 设备 | 采样率 | 接收机 |
+| --- | --- | --- |
+| **SunSDR2DX / PRO / MB1** | **48, 96, 192, 384, 768 kHz** | RX1–RX3 |
+| ColibriDDC | 48, 96, 192, 384, 768 kHz | RX1–RX4 |
+| SunSDR2QRP | 48, 96, 192, 384 kHz | RX1, RX2 |
+| SunSDR2 / ColibriDDC2023 | 39, 78, 156, 312 kHz（旧栅格） | RX1, RX2 |
+
+> "the former 39, 78, 156 and 312 kHz are no longer used" —— 旧栅格在 DX 上已经取消。
+> 另外：**接收机数量随采样率变化**（1 个到 768 kHz、2 个到 384、3–4 个到 192），
+> 768 kHz 时 RX2/RX3 不可用；2.0 起 SunSDR2DX 支持**全双工**（发射时接收不停）。
+
+**已按手册改到代码里**：`SPAN_RATE_KEYS` / `SCOPE_HALF_SPANS`（5 档：24/48/96/192/384 kHz 半宽）、
+`protocol.DEFAULT_RATE = "96k"`、`config.SUNSDR_SAMPLE_RATE` 默认 96000、相关测试同步（287 绿）。
+
+**实测落差（必须记住）**：切 span 会让引擎重新走一遍 SEC 起流（51 帧成功、日志 `sample rate now 192k/768k`），
+但**电台的 IQ 包率完全不变**：
+
+```
+span=1 (96k)   3 秒 1236 包
+span=4 (768k)  3 秒 1236 包
+span=3 (384k)  3 秒 1236 包
+```
+
+1236/3s × 200 samples ≈ 82 kS/s ≈ **78.125 kHz** —— 设备还在用起流模板里的固定采样率。
+SEC 模板里的 HW_INIT 只有 10 字节（`40E06CF840E001010101`），**2.0 的采样率编码位置未知**：
+旧协议的「word[11] = 0/1/2/3」是 1.x 的 50 字节 HW_INIT，不适用。
+
+⇒ 下一件事：找出 2.0 HW_INIT / 起流序列里采样率字段的位置（可变索引试 0…4，用包率判定）。

@@ -62,8 +62,10 @@ DEFAULT_BAUD_RATE = 115200     # registry-derived table entry only — the
 
 # Span index -> the IQ sample rate that produces it (and the half-width the
 # scope producer publishes).  Four real device rates, nothing interpolated.
+#: span index -> SAMPLE_RATES key. 2.0 栅格（手册 §7.7）；旧网格的 39/78/156/312
+#: 只在 1.x 固件上有效，2.0 起不再使用。
 SPAN_RATE_KEYS: dict[int, str] = {
-    0: "39k", 1: "78k", 2: "156k", 3: "312k",
+    0: "48k", 1: "96k", 2: "192k", 3: "384k", 4: "768k",
 }
 
 # Mode register numbers are this backend's own (the protocol has no mode

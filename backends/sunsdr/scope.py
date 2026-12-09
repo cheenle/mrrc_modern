@@ -40,11 +40,14 @@ OnFrameCallback = Callable[["ScopeHandler"], Awaitable[None]]
 # SAMPLE_RATES halved and rounded the same way the protocol table derives
 # them: 39062/2=19531, 78125/2=39062 (floor), 156250/2=78125, 312500/2=156250.
 # ``capabilities.scope_spans`` publishes this same map.
+#: span index -> half-width (Hz). 2.0 栅格：闸带宽 = 采样率，所以半宽 = rate/2
+#: （ExpertSDR3 2.0 手册 §7.7；旧栅格 39/78/156/312 已不再用于 SunSDR2DX）。
 SCOPE_HALF_SPANS: dict[int, int] = {
-    0: 19531,     # 39k IQ  (39062 Hz stream)
-    1: 39062,     # 78k IQ  (78125 Hz stream, default)
-    2: 78125,     # 156k IQ (156250 Hz stream)
-    3: 156250,    # 312k IQ (312500 Hz stream)
+    0: 24000,     # 48k  IQ (48 kHz stream)
+    1: 48000,     # 96k  IQ (96 kHz stream, default)
+    2: 96000,     # 192k IQ
+    3: 192000,    # 384k IQ
+    4: 384000,    # 768k IQ（2.0 起只有 RX1）
 }
 DEFAULT_SPAN_INDEX = 1
 DEFAULT_FPS = 15.0

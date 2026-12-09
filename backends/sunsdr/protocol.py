@@ -54,8 +54,13 @@ STREAM_COUNTER_STEP = 0x10000
 _HEADER = struct.Struct("<HHIIH")
 _STREAM_HEADER = struct.Struct("<HHIH")
 
-# IQ sample rates: multiples of 5^7 (78125). Selected by HW_INIT word[11],
-# NOT by STREAM_CTRL (rate changes need a full re-boot — see PROTOCOL.md §4.3).
+# IQ sample rates. Two grids:
+#   1.x 固件（SunSDR2 / ColibriDDC2023）：39/78/156/312 kHz —— 78125 的倍数
+#   2.0 固件（MCU 97：SunSDR2DX/PRO/MB1/ColibriDDC）：48/96/192/384/768 kHz
+#     —— 见 ExpertSDR3 2.0 手册 §7.7「Sample rates and number of receivers」，
+#        原文："the former 39, 78, 156 and 312 kHz are no longer used"。
+# 由 HW_INIT word[11] 选择，**不是** STREAM_CTRL（改采样率要整条重起流，
+# 见 PROTOCOL.md §4.3）。
 SAMPLE_RATES: dict[str, int] = {
     "39k": 78125 // 2,          # 39062
     "78k": 78125,               # verified default
@@ -73,7 +78,7 @@ HW_INIT_RATE_INDEX: dict[str, int] = {
     # 新栅格的索引语义未实测（SEC 路径重放固定 HW_INIT，不用这个表）
     "48k": 0, "96k": 1, "192k": 2, "384k": 3, "768k": 4,
 }
-DEFAULT_RATE = "78k"
+DEFAULT_RATE = "96k"
 
 # 0x0020 STREAM_CTRL fixed payload (13 u32 LE words, rate-independent).
 # word[1] = 0 matches the original 78k capture that had working TX.
@@ -151,7 +156,7 @@ def build_tx_frequency(freq_hz: Union[int, float]) -> bytes:
 
 
 def _rate_index(rate: Union[str, int]) -> int:
-    """Normalize a rate key (``"78k"``) or an integer rate (78125) to 0-3."""
+    """Normalize a rate key (``"96k"``) or an integer rate (96000) to its index."""
     if isinstance(rate, str):
         try:
             return HW_INIT_RATE_INDEX[rate]

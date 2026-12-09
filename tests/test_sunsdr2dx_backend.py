@@ -171,6 +171,7 @@ def _loopback_engine(radio: FakeRadio, **kw) -> SunSDREngine:
     args = dict(host="127.0.0.1", local_host="127.0.0.1",
                 control_port=radio.control_port, iq_port=radio.stream_port,
                 bind_control_port=0, bind_iq_port=0,
+                sample_rate=96000,          # 2.0 栅格默认值（手册 §7.7）
                 heartbeat_s=0.02, boot_spacing_s=0.0)
     args.update(kw)
     return SunSDREngine(**args)
@@ -276,10 +277,12 @@ class CapabilityTests(unittest.TestCase):
         self.assertEqual(self.caps.audio_tx_rate, 48000)
         self.assertEqual(self.caps.audio_name_hints, ())
 
-    def test_scope_lan_iq_four_real_spans(self):
+    def test_scope_lan_iq_five_real_spans(self):
+        # ExpertSDR3 2.0 手册 §7.7：SunSDR2DX 的栅格是 48/96/192/384/768 kHz，
+        # 旧的 39/78/156/312 kHz 已不再使用。跨度半宽 = 采样率 / 2。
         self.assertEqual(self.caps.scope_type, "lan_iq")
         self.assertEqual(self.caps.scope_spans,
-                         {0: 19531, 1: 39062, 2: 78125, 3: 156250})
+                         {0: 24000, 1: 48000, 2: 96000, 3: 192000, 4: 384000})
         self.assertEqual(self.caps.scope_speeds, ())
 
     def test_no_atu_auto_notch_vd_id(self):
@@ -511,11 +514,11 @@ class ConnectionTests(BackendCase):
 
     async def test_scope_span_switches_engine_rate(self):
         await self.cat.connect()
-        self.assertEqual(self.engine.sample_rate, 78125)
+        self.assertEqual(self.engine.sample_rate, 96000)
         self.assertTrue(await self.cat.set_scope_span(2))
-        self.assertEqual(self.engine.sample_rate, 156250)
+        self.assertEqual(self.engine.sample_rate, 192000)
         self.assertTrue(await self.cat.set_scope_span(0))
-        self.assertEqual(self.engine.sample_rate, 39062)
+        self.assertEqual(self.engine.sample_rate, 48000)
         self.assertFalse(await self.cat.set_scope_span(9))
         self.assertTrue(await self.cat.set_scope_on(True))
         self.assertFalse(await self.cat.set_scope_on(False))
@@ -1069,7 +1072,7 @@ class ScopeAdapterTests(BackendCase):
             await _wait_until(lambda: scope._frame_count >= 1)
             self.assertEqual(scope.scope_span, 3)
             self.assertEqual(scope.scope_start_freq,
-                             int(self.engine.freq) - 156250)
+                             int(self.engine.freq) - 192000)
         finally:
             await producer.stop()
 

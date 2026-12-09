@@ -1455,18 +1455,22 @@ class SunSDREngine:
     def _send_tx_packet(self, payload: Optional[bytes]):
         if payload is None:
             payload = b"\x00" * IQ_PAYLOAD_BYTES       # underrun silence
-        # 2.0（MCU 97）的厂商客户端→设备流用 subtype **0x0040**（真机抓包
-        # 2026-12-09 12:45：`32ff 4000 b004 …`）；1.x 的 TX 是 0xFFFD。
-        # 用错 subtype 时设备照样 ACK 按键，但一个字节都不吃 → 没有功率。
-        _sub = 0x0040 if self._sec_mode() else TX_SUBTYPE
         if self._sec_mode():
-            # 2.0 的 TX 帧载荷是 **200 个 int16 I/Q 对 = 800 字节**
-            # （`ee::sdr::TxStream::sendFrame` 反编译：double 样本 ×32767 后
-            #   逐样本写 u16 I、u16 Q，循环 200 次，步长 4 字节）。
-            # 我们的调制器输出是 24-bit I/Q（200 × 6 = 1200 B），这里降到 int16：
-            # 取每个 24-bit 样本的高 16 位（即 >>8）。
+            # —— 2.0（MCU 97）的 TX 帧，两条硬约束，缺一条设备就整帧丢掉 ——
+            # ① 载荷 = **200 个 int16 I/Q 对 = 800 字节**（`TxStream::sendFrame`
+            #    反编译：样本 ×32767 后写 u16 I / u16 Q，循环 200 次、步长 4）；
+            # ② 帧头 = **5 × u16**：magic / subtype **0x0041** / **len** / 序号 / flags
+            #    （厂商 TX 抓包 2026-12-09 22:31：`32ff 4100 2003 c006 0000`）。
+            #    1.x 的 `<HHIH` 把 u32 计数器写在 +4，恰好与「1200 字节」撞值，
+            #    所以旧帧「碰巧」是合法的；换 800 字节后长度字段还是计数器，
+            #    设备认不出 → 没有功率（现场 2026-12-09）。
             payload = _to_int16_iq(payload)
-        hdr = struct.pack("<HHIH", MAGIC, _sub,
+            self._tx_seq = (getattr(self, "_tx_seq", 0) + 1) & 0xFFFF
+            hdr = struct.pack("<HHHHH", MAGIC, 0x0041,
+                              len(payload) & 0xFFFF, self._tx_seq, 0x0000)
+            self._send_stream(hdr + payload)
+            return
+        hdr = struct.pack("<HHIH", MAGIC, TX_SUBTYPE,
                           self._next_stream_counter(), TX_FLAGS)
         self._send_stream(hdr + payload)
 

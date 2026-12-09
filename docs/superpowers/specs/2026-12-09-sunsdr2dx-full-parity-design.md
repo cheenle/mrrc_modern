@@ -17,7 +17,7 @@
 | 项 | 原因 | 处理 |
 | --- | --- | --- |
 | VFO-B / SPLIT | DX 是单接收机（`dual_rx=False`），没有第二个本振 | 能力位保持 `has_split=False` / `has_vfo_b=False`，UI 隐藏，绝不假装 |
-| 内置天调 | DX 无 ATU；`0x5a` 实测回 `10×0xFF` | `has_atu=False`；`ATU info` 只做**如实上报**（面板显示「无天调」），不提供调谐按钮 |
+| 内置天调 | DX 无 ATU；`0x5a` 实测回 `10×0xFF` | `has_atu=False`（表述改为「无内置 ATU」）；软件层仍保留外接天调的可能（2.0.2 有 `setUseExternalAtu`，见 `docs/sunsdr2dx-2.0.2-control-surface.md`）；`ATU info` 只做**如实上报** |
 | 电台电源开关 | 协议表里没有电源命令 | `has_radio_power=False` 保持 |
 
 ## 3. 基线（已实现，不能再动坏）
@@ -59,7 +59,7 @@ MCU 97 的受保护通道用的是**另一套命令号**（`0x0005` = LO、`0x00
 | --- | --- | --- | --- | --- | --- |
 | L1-1 | **stopIQ** | `0x02` | u32 | —（生命周期） | 停服后抓包：电台 5 s 内停止发 IQ；EESDR3 可立即连 |
 | L1-2 | **启动前踢掉残留会话** | `0x02`（先发） | u32 | — | MRRC 启动时若 :50002 仍在收包，先 stopIQ 再起流 |
-| L1-3 | 天线选择 | `0x1e` | u32 | 新字段 `antennas: tuple`、`rx_ant` | 切换后底噪/S 表变化，回读一致 |
+| L1-3 | 天线选择 | `0x1e` | u32 | 新字段 `antennas: tuple`、`rx_ant`、`tx_follows_rx` | 2.0.2 的真名是 `setRxAnt` / `setRxAntEnable` / `setRxAntInput` / `setTxLockRxAnt` / `setTxAntVisible`（符号证据见 `docs/sunsdr2dx-2.0.2-control-surface.md`）；切换后底噪/S 表变化，回读一致 |
 | L1-4 | HF 低通 | `0x1b` | u32 | `has_hf_lpf` | 开/关后广播频谱可见变化 |
 | L1-5 | 外部 10 MHz 参考 | `0x1d` | u32 | `has_ext_ref` | 开/关，面板值回读 |
 | L1-6 | MON 开关/音量 | `0x18`/`0x19` | u32 | `has_monitor`, `mon_level` 0…255 | 发射时本地能听到自己 |

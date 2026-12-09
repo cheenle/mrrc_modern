@@ -280,6 +280,21 @@ class BindStartTests(EngineCase):
         await self.start_engine()
         self.assertTrue(self.engine.connected)
 
+    async def test_stop_sends_plaintext_stop_iq(self):
+        """停流 = 明文 `0x0001`（HW_INIT）+ 10 个零字节。
+
+        真机逐一试过：`0x0002`、`0x0020`+52B 都不停，只有这条能让 IQ 立刻断
+        （停服 5 秒后抓包 0 包）。不做的话电台会继续往死端口推 3–4 分钟，
+        厂商软件在那段时间抢不到会话（2026-12-09 现场）。
+        """
+        await self.start_engine()
+        await self.engine.stop()
+        frames = [d for _, d in self.radio.control]
+        hits = [f for f in frames
+                if f[:4] == b"\x32\xff\x01\x00" and f[4:6] == b"\x0a\x00"]
+        self.assertTrue(hits, "stop() 必须发明文 0x0001 + 10B 载荷")
+        self.assertEqual(hits[-1][18:28], b"\x00" * 10)
+
     async def test_stop_is_repeatable_and_stops_heartbeat(self):
         await self.start_engine()
         await _wait_until(lambda: self.radio.control_cmds().count(

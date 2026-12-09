@@ -138,9 +138,25 @@ class _EngineDatagramProtocol(asyncio.DatagramProtocol):
     def datagram_received(self, data: bytes, addr):
         self._engine._on_datagram(self._which, data, addr)
 
+    #: 同一类 UDP 错误最多每 30 秒报一次（掉线时 ICMP/ENETDOWN 每发一个包
+    #: 都会回调一次，2026-12-09 一天刷了 1278 行，支持包全是噪音）。
+    _ERR_REPEAT_S = 30.0
+
     def error_received(self, exc):
-        logger.warning("SunSDR engine: UDP error on %s socket: %s",
-                       self._which, exc)
+        eng = self._engine
+        now = time.monotonic()
+        key = (self._which, type(exc).__name__, str(exc))
+        last = getattr(eng, "_udp_err_last", None) or {}
+        if now - last.get(key, 0.0) < self._ERR_REPEAT_S:
+            eng._udp_err_suppressed = getattr(eng, "_udp_err_suppressed", 0) + 1
+            return
+        suppressed = getattr(eng, "_udp_err_suppressed", 0)
+        eng._udp_err_suppressed = 0
+        last[key] = now
+        eng._udp_err_last = last
+        extra = f" (+{suppressed} 条同类已折叠)" if suppressed else ""
+        logger.warning("SunSDR engine: UDP error on %s socket: %s%s",
+                       self._which, exc, extra)
 
     def connection_lost(self, exc):
         if exc is not None:
@@ -526,6 +542,16 @@ class SunSDREngine:
                     logger.warning("SunSDR engine: PTT release failed: %s", e)
             self.ptt_requested = False
             self.ptt_confirmed = False
+            # 让电台停流：**明文 `0x0001`（HW_INIT）+ 10 个零字节**。
+            # 协议表 §3 早就写过「0x01 startIQ，rate=0 即停」，2.0 的 HW_INIT 是
+            # 10 字节，全零就是停。真机逐一试过：0x0002/0x0020+52B 都不停，
+            # 只有这一条能让 IQ 立刻断（停服 5 秒后抓包 0 包）。
+            # 不做这件事的代价：电台继续往死端口推 3–4 分钟，EESDR3 在这段时间
+            # 抢不到会话（2026-12-09 现场，11:07→11:10 实测 595 KB/s）。
+            try:
+                self._send_control(sec_boot.inner_frame(0x0001, b"\x00" * 10))
+            except Exception as e:
+                logger.debug("SunSDR engine: stopIQ send failed: %s", e)
             self._tx_stop.set()
             self._tx_queue.clear()
             for t in tasks:
@@ -586,12 +612,17 @@ class SunSDREngine:
         由 ``MRRC_SUNSDR_SEC=1`` 开启，未开启时走原来的明文序列。
         """
         if self._sec_mode():
+            # **不许回落到明文**：MCU 97 只认受保护通道，明文起流只会得到
+            # 「29 帧 + boot complete」这种假成功（2026-12-09 现场，电台掉线时
+            # 日志里出现过）。失败就让上层按失败处理，交给重连/退避。
             try:
                 await self._send_boot_secured()
-                return
             except Exception:
                 logger.exception(
-                    "SunSDR engine: SEC boot failed; falling back to plaintext")
+                    "SunSDR engine: SEC boot failed — MCU 97 不吃明文起流，"
+                    "这里不做回落（旧固件请把 MRRC_SUNSDR_SEC 关掉）")
+                raise
+            return
 
         seq = build_boot_sequence(self._freq, rate=self._rate_key,
                                   drive=self._boot_drive_byte,

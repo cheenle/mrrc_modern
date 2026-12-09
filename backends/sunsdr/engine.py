@@ -1045,33 +1045,26 @@ class SunSDREngine:
             if self._sec_mode() and getattr(self, "_last_boot_ts", None):
                 import time as _t
                 if _t.monotonic() - self._last_boot_ts > 10.0:
-                    window = 0.4 * float(self.sample_rate)
-                    moved_lo = abs(freq - self._lo_freq) > window
-                    _ok = True
-                    if moved_lo:
-                        self._lo_freq = float(freq)
-                        _lo_body = struct.pack("<Q", int(round(freq * 10.0)))
-                        _ok = self._send_control(
-                            sec_boot.inner_frame(0x0005, _lo_body))
-                    _vfo_body = struct.pack(
+                    # 2.0 的调谐只有两条命令：
+                    #   0x0005 = **接收频率**（setRxFrequency，Cmd<u64> @0x3c8）
+                    #   0x000F = **发射频率**（setTxFrequency，Cmd<u64> @0x428）
+                    # 没有单独的「VFO / LO」命令 —— 所谓外差偏移是**客户端 DSP**
+                    # 的事（IQ 永远以拨盘频率居中），所以这里两者同值、IF 归零。
+                    _body = struct.pack(
                         "<Q", int(round(freq * 10.0)) & 0xFFFFFFFFFFFFFFFF)
+                    _ok = self._send_control(sec_boot.inner_frame(0x0005, _body))
                     _ok = self._send_control(
-                        sec_boot.inner_frame(0x000F, _vfo_body)) and _ok
+                        sec_boot.inner_frame(0x000F, _body)) and _ok
                     if _ok:
                         self._freq = freq
-                        # 解调器的契约：``if_offset_hz`` 是「把 VFO 搬到 0」
-                        # 所需的**正向**混频量。VFO 在 IQ 里的位置 = VFO − LO，
-                        # 所以要搬的量是 LO − VFO（符号不能反，否则镜像：
-                        # 标线在 +2.5 kHz、声音却来自 −2.5 kHz —— 现场 2026-12-09）。
-                        self._if_offset = self._lo_freq - float(freq)
-                        self._dds_freq = self._lo_freq
-                        self.demodulator.if_offset_hz = self._if_offset
+                        self._lo_freq = float(freq)
+                        self._if_offset = 0.0
+                        self._dds_freq = freq
+                        self.demodulator.if_offset_hz = 0.0
                         logger.warning(
-                            "调谐诊断: 明文 VFO=%.0f LO=%.0f IF=%+.0f %s",
-                            freq, self._lo_freq, self._if_offset,
-                            "(迁 LO)" if moved_lo else "(窗口内，LO 不动)")
+                            "调谐诊断: 明文 RX=TX=%.0f (0x0005 + 0x000F)", freq)
                         self._emit("frequency", {"freq_hz": freq})
-                        self._emit("lo_frequency", {"freq_hz": self._lo_freq})
+                        self._emit("lo_frequency", {"freq_hz": float(freq)})
                         return True
             _why = "sec_off" if not self._sec_mode() else (
                 "no_boot" if not getattr(self, "_last_boot_ts", None) else (
@@ -1115,9 +1108,12 @@ class SunSDREngine:
         return build_drive(percent)
 
     def _tx_freq_frame(self, hz: Union[int, float]) -> bytes:
+        # **0x000F 是发射频率**（`setTxFrequency` 的 `Cmd<u64>` 在 `0x428`，
+        # id 存 `0x460` = 0x0FFF32）；0x0009 是 1.x 的号，2.0 不用。
+        # 我们一直把它当「VFO」发，于是 TX 频率从来没设过 → 有载波无功率。
         if self._sec_mode():
             return sec_boot.inner_frame(
-                0x0009, struct.pack("<Q", int(round(float(hz) * 10.0))))
+                0x000F, struct.pack("<Q", int(round(float(hz) * 10.0))))
         return build_tx_frequency(hz)
 
     # ── 天线 / 监听（明文内层帧，命令号从 HardwareSunSDR2dx 构造函数反推）──
@@ -1173,6 +1169,8 @@ class SunSDREngine:
             async with self._boot_lock:
                 if self._sec_mode():
                     self._send_control(self._pa_frame(True))
+                    # TX 频率必须显式下发（0x000F），否则发射用的是陈旧的 TX DDS。
+                    self._send_control(self._tx_freq_frame(self._freq))
                 self._send_control(self._drive_frame(self._drive_pct))
                 ok = self._send_control(self._ptt_frame(True))
             if not ok:

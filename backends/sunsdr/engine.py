@@ -891,9 +891,13 @@ class SunSDREngine:
         if _raw < 3:
             self._raw_dbg = _raw + 1
             logger.warning(
-                "SunSDR engine: IQ 原始幅度 #%d peak=%.0f rms=%.1f",
+                "SunSDR engine: IQ 原始幅度 #%d peak=%.0f rms=%.1f "
+                "|real|=%.4f |imag|=%.4f corr=%.3f",
                 _raw + 1, peak,
-                float(np.sqrt(np.mean(np.abs(block) ** 2))) if block.size else 0.0)
+                float(np.sqrt(np.mean(np.abs(block) ** 2))) if block.size else 0.0,
+                float(np.abs(block.real).mean()) if block.size else 0.0,
+                float(np.abs(block.imag).mean()) if block.size else 0.0,
+                float(np.corrcoef(block.real, block.imag)[0, 1]) if block.size > 8 else 0.0)
         if peak > 1e-12:
             block *= 0.25 / peak
         self._rx_len = 0
@@ -913,8 +917,14 @@ class SunSDREngine:
                 import numpy as _np
                 amp = float(_np.abs(block).max()) if block.size else 0.0
                 rms = float(_np.sqrt(_np.mean(_np.abs(block) ** 2))) if block.size else 0.0
-                logger.warning("SunSDR engine: IQ 幅度 #%d peak=%.6f rms=%.6f",
-                               n_amp + 1, amp, rms)
+                logger.warning(
+                    "SunSDR engine: IQ 幅度 #%d peak=%.6f rms=%.6f "
+                    "|real|=%.6f |imag|=%.6f corr=%.3f",
+                    n_amp + 1, amp, rms,
+                    float(_np.abs(block.real).mean()) if block.size else 0.0,
+                    float(_np.abs(block.imag).mean()) if block.size else 0.0,
+                    (float(_np.corrcoef(block.real, block.imag)[0, 1])
+                     if block.size > 8 else 0.0))
             except Exception:
                 pass
         n_dbg = getattr(self, "_demod_dbg", 0)

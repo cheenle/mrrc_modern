@@ -1470,19 +1470,16 @@ class SunSDREngine:
         if payload is None:
             payload = b"\x00" * IQ_PAYLOAD_BYTES       # underrun silence
         if self._sec_mode():
-            # —— 2.0（MCU 97）的 TX 帧，两条硬约束，缺一条设备就整帧丢掉 ——
-            # ① 载荷 = **200 个 int16 I/Q 对 = 800 字节**（`TxStream::sendFrame`
-            #    反编译：样本 ×32767 后写 u16 I / u16 Q，循环 200 次、步长 4）；
-            # ② 帧头 = **5 × u16**：magic / subtype **0x0041** / **len** / 序号 / flags
-            #    （厂商 TX 抓包 2026-12-09 22:31：`32ff 4100 2003 c006 0000`）。
-            #    1.x 的 `<HHIH` 把 u32 计数器写在 +4，恰好与「1200 字节」撞值，
-            #    所以旧帧「碰巧」是合法的；换 800 字节后长度字段还是计数器，
-            #    设备认不出 → 没有功率（现场 2026-12-09）。
-            payload = _to_int16_iq(payload)
-            self._tx_seq = (getattr(self, "_tx_seq", 0) + 1) & 0xFFFF
-            hdr = struct.pack("<HHHHH", MAGIC, 0x0041,
-                              len(payload) & 0xFFFF, self._tx_seq, 0x0000)
-            self._send_stream(hdr + payload)
+            # 厂商发射抓包（22:31:13–20）显示 **两条流同时在跑、都是 240 帧/秒**：
+            #   0x0040 + 1200 B（24-bit I/Q，48k）—— 一直在跑，TX 结束后也不停
+            #   0x0041 +  800 B（16-bit I/Q，48k）—— 只在发射期间
+            # 我们之前只发了其中一条。两条都发，帧头一律 5×u16（len 在 +4）。
+            def _f(sub: int, body: bytes) -> bytes:
+                self._tx_seq = (getattr(self, "_tx_seq", 0) + 1) & 0xFFFF
+                return struct.pack("<HHHHH", MAGIC, sub, len(body) & 0xFFFF,
+                                   self._tx_seq, 0x0000) + body
+            self._send_stream(_f(0x0040, payload))
+            self._send_stream(_f(0x0041, _to_int16_iq(payload)))
             return
         hdr = struct.pack("<HHIH", MAGIC, TX_SUBTYPE,
                           self._next_stream_counter(), TX_FLAGS)

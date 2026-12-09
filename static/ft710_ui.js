@@ -1096,8 +1096,10 @@ function renderWaterfallRow(wf1) {
     const vfoX = axis.vfoRatio * w;
     if (vfoX >= 0 && vfoX <= w) {
         const vx = Math.round(vfoX) + 0.5;
-        ctx.strokeStyle = 'rgba(239, 68, 68, 0.45)';
-        ctx.lineWidth = 0.2;
+        // 0.2 是亚像素：Retina 上也只画出 ~40% 透明度的发丝线，几乎看不见。
+        // 1.0（CSS px）才是一条清晰的线；要更粗就继续往上加。
+        ctx.strokeStyle = 'rgba(239, 68, 68, 0.6)';
+        ctx.lineWidth = 1.0;
         ctx.beginPath();
         ctx.moveTo(vx, 0);
         ctx.lineTo(vx, h);

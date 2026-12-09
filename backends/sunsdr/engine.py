@@ -54,6 +54,7 @@ from __future__ import annotations
 import asyncio
 import collections
 import logging
+import os
 import socket
 import struct
 import time
@@ -71,7 +72,6 @@ from .dsp import (
 from .protocol import (
     MAGIC,
     CmdID,
-    IF_OFFSET_HZ,
     IQ_PAYLOAD_BYTES,
     IQ_SAMPLES_PER_PACKET,
     IQ_SUBTYPE,
@@ -88,11 +88,13 @@ from .protocol import (
     parse_rx_packet,
 )
 from . import sec, sec_boot
+from . import discovery
 
 logger = logging.getLogger(__name__)
 
 #: SEC（MCU 97 受保护通道）用的产品码，同时也是握手帧头里的 magic（u16 LE）。
 SEC_PRODUCT = 0xFF32
+SEC_PREFERRED_IF_HZ = 24_100.0
 
 DEFAULT_FREQ_HZ = 7_074_000.0
 DEFAULT_DRIVE_PCT = 100
@@ -171,6 +173,18 @@ class SunSDREngine:
                  ptt_confirm_retries: int = 1,
                  on_event: Optional[Callable[[str, dict], None]] = None):
         self.host = str(host).strip() if host else ""
+        # "auto" = 自己找电台：先发厂家的发现广播，再按 MAC 查 ARP。
+        # 2026-12-09：同一台 DX 一个下午换了三个地址（.16.200 → .1.52 → .1.53），
+        # 每次换地址都表现为「启动失败」。
+        # 只有显式的 "auto" 才去发现：留空是要被拒绝的（既有契约与测试）。
+        self.auto_host = self.host.lower() == "auto"
+        self.auto_mac = os.getenv("MRRC_SUNSDR_MAC", "").strip()
+        self.auto_serial = 0
+        _serial_raw = os.getenv("MRRC_SUNSDR_SERIAL", "") or ""
+        try:
+            self.auto_serial = int(_serial_raw, 16)
+        except ValueError:
+            self.auto_serial = 0
         self.local_host = local_host
         self.control_port = int(control_port)
         self.iq_port = int(iq_port)
@@ -284,6 +298,7 @@ class SunSDREngine:
         # （实测：DDS 用 65249、解调用默认 30500，差 35 kHz → 只有噪声）。
         if getattr(self, "demodulator", None) is not None:
             self.demodulator.if_offset_hz = self._if_offset
+        self._dds_freq = self._freq + self._if_offset
         self._last_boot_ts = 0.0
         self._last_reboot_ts: Optional[float] = None
 
@@ -355,12 +370,10 @@ class SunSDREngine:
             [self._spec_iq[self._spec_head:], self._spec_iq[:self._spec_head]])
 
     def get_spectrum(self, bins: int = 850) -> list:
-        # +IF shift: the device's IQ is LO-centred (VFO at -30500 Hz).  The
-        # browser's CENTER mode and click-to-tune both treat the returned
-        # frame as VFO-centred, so this must match the RX demodulator's own
-        # +IF mix.  Without it every waterfall label is 30.5 kHz off.
+        # The browser's CENTER mode and click-to-tune treat the returned frame
+        # as VFO-centred, so its shift must match the demodulator's configured IF.
         return iq_to_spectrum(self._spec_ordered(), self.sample_rate,
-                              bins=bins, if_shift_hz=IF_OFFSET_HZ)
+                              bins=bins, if_shift_hz=self._if_offset)
 
     def _new_tx_modulator(self) -> TXModulator:
         # Device fact (PROTOCOL.md §17.3): TX IQ runs at HALF the RX rate.
@@ -385,6 +398,21 @@ class SunSDREngine:
         async with self._start_lock:
             if self._started:
                 return True
+            if self.auto_host:
+                dev = await asyncio.to_thread(
+                    discovery.discover, self.auto_mac,
+                    prefer_serial=self.auto_serial)
+                if dev is None:
+                    logger.error(
+                        "SunSDR engine: no device found — set MRRC_SUNSDR_HOST "
+                        "to the radio's address, or MRRC_SUNSDR_MAC to its MAC "
+                        "so the backend can look it up after a DHCP change")
+                    return False
+                self.host = dev.ip
+                logger.info(
+                    "SunSDR engine: discovered device at %s (via %s%s)",
+                    dev.ip, dev.source,
+                    f", serial {dev.serial_hex}" if dev.serial else "")
             if not self.host:
                 logger.error(
                     "SunSDR engine: no device host configured — set the "
@@ -667,9 +695,8 @@ class SunSDREngine:
             if_offset=self._if_offset, arg=_arg)
         logger.info("SunSDR engine: SEC 起流，IQ 端口=%s freq=%.0f IF=%.0f",
                     iq_local, self._freq, self._if_offset)
-        # 实测时序：App 发完 0x0028（问网络参数）后要等约 4 秒，设备回完
-        # IP/端口才继续配置。一口气轰完 53 帧会让后续配置被设备忽略。
-        _wait_after = {0x0028: 2.0, 0x002E: 0.012}
+        # 实测时序：0x0028 后等 2.0 秒；30 条初始化轮询按官方的 10 ms 节奏。
+        _wait_after = {0x0028: 2.0, 0x002E: 0.012, 0x0029: 0.01}
         for (cmd, _payload), frame in zip(sec_boot.BOOT_CONFIG, frames):
             self._send_control(frame)
             delay = _wait_after.get(cmd, self.boot_spacing_s)
@@ -688,22 +715,10 @@ class SunSDREngine:
 
     async def _heartbeat_loop(self):
         while True:
-            # MCU 97：实测真实会话里 App 会**持续**发 0x0029 轮询（30+ 次），
-            # 只在起流时发一次的话设备维持静音（IQ 采样值仅 1e-5）。
-            if self._sec_mode():
-                channel = self._sec_state()["channel"]
-                if channel is not None:
-                    try:
-                        self._send_control(
-                            sec_boot.build_sec_frame(
-                                channel.wrap(sec_boot.inner_frame(0x0029))))
-                    except Exception:
-                        logger.debug("SunSDR engine: SEC poll send failed",
-                                     exc_info=True)
-            # 22-byte heartbeat: u32 zero payload + zero trailing, as the
-            # capture shows (PROTOCOL.md §16.2).
-            self._send_control(
-                build_packet(CmdID.HEARTBEAT, struct.pack("<I", 0)))
+            # 0x0029 只属于 MCU 97 的启动轮询窗口；稳态没有旧式明文心跳。
+            if not self._sec_mode():
+                self._send_control(
+                    build_packet(CmdID.HEARTBEAT, struct.pack("<I", 0)))
             await asyncio.sleep(self.heartbeat_s)
 
     async def _keepalive_loop(self):
@@ -931,31 +946,48 @@ class SunSDREngine:
         so a paced boot can never interleave into the sequence."""
         freq = float(freq_hz)
         async with self._boot_lock:
-            # MCU 97 只认 SEC 封装帧，明文频率命令会被静默丢弃
-            # （症状：FT8 信号显示正常，但改频率毫无反应）。
-            # 实测调谐 = 0x0005 与 0x000F 都发 (freq + IF)×10。
+            # MCU 97 只认 SEC 封装帧；0x0005 是硬件 LO，0x000F 是 VFO。
+            # 每条命令必须等对应 ACK，无等待连发会被设备静默丢弃。
             if self._sec_mode() and getattr(self, "_last_boot_ts", None):
                 import time as _t
                 if _t.monotonic() - self._last_boot_ts > 10.0:
                     channel = self._sec_state()["channel"]
                     if channel is not None:
-                        dds = int(round((freq + self._if_offset) * 10.0))
-                        # 实测 freq.pcap 切波段/改频率的帧序：
-                        #   0x0007 0000 ×2  →  0x0005 = freq×10  →  0x000F = freq×10
-                        # 少了 0x0007，设备认不出这是「换频」，DDS 写了也不生效。
-                        for _cmd, _pay in ((0x0007, b"\x00\x00"),
-                                           (0x0007, b"\x00\x00"),
-                                           (0x0005, None),
-                                           (0x000F, None)):
-                            _body = (_pay if _pay is not None else
-                                     struct.pack("<Q", dds & 0xFFFFFFFFFFFFFFFF))
-                            self._send_control(sec.build_sec_frame(
-                                channel.wrap(sec_boot.inner_frame(_cmd, _body)),
-                                arg=0))
-                        logger.warning(
-                            "调谐诊断: 走 SEC 路径 freq=%.0f dds=%d cmd=0x0005+0x000F",
-                            freq, dds)
+                        new_if = self._dds_freq - freq
+                        new_dds = self._dds_freq
+                        if abs(new_if) < self.sample_rate / 2.0:
+                            commands = [(0x000F, int(round(freq * 10.0)))]
+                        else:
+                            preferred_if = (self._if_offset if self._if_offset
+                                            else SEC_PREFERRED_IF_HZ)
+                            new_dds = freq + preferred_if
+                            commands = [
+                                (0x0007, None), (0x0007, None),
+                                (0x0005, int(round(new_dds * 10.0))),
+                                (0x000F, int(round(freq * 10.0))),
+                            ]
+                        for _cmd, _value in commands:
+                            _body = (b"\x00\x00" if _value is None else
+                                     struct.pack("<Q", _value & 0xFFFFFFFFFFFFFFFF))
+                            if not self._send_control(sec.build_sec_frame(
+                                    channel.wrap(sec_boot.inner_frame(_cmd, _body)),
+                                    arg=2)):
+                                return False
+                            try:
+                                await self._await_sec_cmd(_cmd, 0.5)
+                            except asyncio.TimeoutError:
+                                logger.warning(
+                                    "SunSDR engine: SEC 调谐未获 ACK cmd=0x%04X", _cmd)
+                                return False
                         self._freq = freq
+                        applied_if = new_dds - freq
+                        self._if_offset = applied_if
+                        self._dds_freq = new_dds
+                        self.demodulator.if_offset_hz = applied_if
+                        logger.warning(
+                            "调谐诊断: SEC freq=%.0f dds=%.0f if=%.0f commands=%s",
+                            freq, new_dds, applied_if,
+                            "+".join(f"0x{cmd:04X}" for cmd, _ in commands))
                         self._emit("frequency", {"freq_hz": freq})
                         return True
             _why = "sec_off" if not self._sec_mode() else (

@@ -413,6 +413,11 @@ SCU_LAN_PORT = _env_port("MRRC_SCU_LAN_PORT", 50000)
 
 # ── Expert Electronics SunSDR2 DX native UDP backend ────────────────
 SUNSDR_HOST = (_env("MRRC_SUNSDR_HOST", "") or "").strip()
+#: ``MRRC_SUNSDR_HOST=auto``（或留空）时用来找电臺：MAC 不会变，IP 会变。
+#: 2026-12-09 同一个下午这台 DX 换了三次地址，每次都表现为「启动失败」。
+SUNSDR_MAC = (_env("MRRC_SUNSDR_MAC", "") or "").strip()
+#: 同一网段有两台 DX 时，用序列号（十六进制，从发现应答里读）指定认哪一台。
+SUNSDR_SERIAL = (_env("MRRC_SUNSDR_SERIAL", "") or "").strip()
 SUNSDR_LOCAL_HOST = (_env("MRRC_SUNSDR_LOCAL_HOST", "") or "").strip()
 SUNSDR_CONTROL_PORT = _env_port("MRRC_SUNSDR_CONTROL_PORT", 50001)
 SUNSDR_IQ_PORT = _env_port("MRRC_SUNSDR_IQ_PORT", 50002)

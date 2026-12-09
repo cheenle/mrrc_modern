@@ -1,3 +1,19 @@
+## [Unreleased] — 2026-12-09 — SunSDR：电台地址会变，靠「发现 + MAC」把它找回来
+
+- **起因（2026-12-09 现场）**：同一台 SunSDR2 DX 一个下午换了三个地址（`192.168.16.200` → `192.168.1.52` → `192.168.1.53`，DHCP）。每换一次，后端都只报 `cannot resolve device host`，读起来像电台坏了；实际机器好好的，只是地址不对。
+- **新增 `backends/sunsdr/discovery.py`**（stdlib，全部 I/O 走可注入 runner）：
+  ① 厂家发现探测 `32 FF 00 1A …`（24 B，广播 UDP 50001，抓包原样保存）→ 电台回 24 B，带序列号与自身 IPv4；
+  ② **按 MAC 查 ARP**：向本网段每个地址发一个 UDP 包把 ARP 表填满，再读 `arp -an`（macOS）/`/proc/net/arp`（Linux），按 MAC 认人 —— 已经连着别的客户端的电台不会回应发现，但仍会回 ARP。
+- **配置**：`MRRC_SUNSDR_HOST=auto`（或留空）即启用；`MRRC_SUNSDR_MAC=00:ee:00:00:4e:6e` 给 MAC 回退；`MRRC_SUNSDR_SERIAL`（十六进制）在一网段有两台 DX 时指定认哪台。
+- **实测**：本机同网段，`discover()` 通过广播拿到 `192.168.1.53 / serial 4E6E`，后端日志 `discovered device at 192.168.1.53 (via discovery, serial 4E6E)` 后正常起流（96 kHz）。`tests/test_sunsdr_discovery.py` 17 例（探测帧字节、应答解析、两种 ARP 表格式、MAC 归一化、序列号过滤、回退顺序）。
+
+## [Unreleased] — 2026-12-07 — SunSDR MCU 97：修复 SEC 起流后的运行时调谐
+
+- **MCU 97 / ExpertSDR3 2.0 的 SEC 接收调谐已打通**：启动模板补回 `HW_INIT` 前 30 条 `0x0029` 初始化轮询（10 ms 节奏），旧 21 帧模板虽有 IQ/频谱/音频，却会让后续控制命令全部没有 ACK。
+- **运行时改为逐条 `exchange`**：每发一条都等对应 ACK，失败返回 False，不再无等待连发并乐观更新频率。窗口内按 `IF = LO − VFO` 只发 `0x000F`、保持 LO 不动；超出窗口才迁移 LO。密封数据外层 `arg=2`，稳态不再发送周期轮询或旧式明文心跳。
+- **证据与验收**：本机 ExpertSDR3 2.0.2 通过 TCI `vfo:0,0,<Hz>;` 完成同波段与跨波段抓包，反编译确认官方使用 `Cmd::exchange`；生产 `set_frequency()` 连续五次调谐全部收到 ACK，窗口内 LO 保持 7.074 MHz、IF 依次为 +24/0/−26/+44/0 kHz，频谱同步移动，未做 PTT/TX。SunSDR 相关测试 297 项及 3 个子测试通过，SEC 专项 23 例；7.074→14.270→21.074→7.074 MHz 跨波段命令路径按官方 LO=VFO+24.1 kHz 对齐，但切换后的真实瀑布/外部信号接收仍待现场复核。频谱与解调共用配置的 IF，旧固件默认 30.5 kHz 不变。
+- 配置仍为 `MRRC_SUNSDR_SEC=1`、`MRRC_SUNSDR_SAMPLE_RATE=96000`、`MRRC_SUNSDR_IF_OFFSET=0`；发射门禁不变。详见 `docs/sunsdr2dx-protocol.md` §11。
+
 ## [v1.29.15] — 2026-12-04 — 桌面安装包重建：追平镜像线 FP48–FP101
 
 - **桌面安装包自 v1.28.60 后首次重建**，把镜像线 1.28.61–1.29.14（FP48–FP101）的全部修复

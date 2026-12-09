@@ -72,6 +72,7 @@ MCU 97 的受保护通道用的是**另一套命令号**（`0x0005` = LO、`0x00
 | L1-13 | **CW 键控** | `0x23` + 推送 `0x1f03/0x1f04/0x1f06` | u32 | `has_cw_keyer` | 发 `TEST` 能听到等幅报；**每次发报必须成对收尾** |
 | L1-14 | 出厂校准读写 | `0x0d`–`0x10`/`0x12` | 468 B | 维护页（只读+导出） | 读回 468 B，写回后值不变（校验） |
 | L1-15 | 未解 `0x15`/`0x61` | — | — | — | 定名或明确记为「不需要」 |
+| L1-16 | **电台地址自动发现**（已完成） | 广播 `32 FF 00 1A …` + MAC/ARP | 24 B 探测 | `MRRC_SUNSDR_HOST=auto`、`MRRC_SUNSDR_MAC`、`MRRC_SUNSDR_SERIAL` | 换 DHCP 地址后仍能起流；`tests/test_sunsdr_discovery.py` 17 例 |
 
 ### L2 DSP / UI（EESDR3 的日常处理）
 

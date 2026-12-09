@@ -992,8 +992,6 @@ class SunSDREngine:
                         self._emit("frequency", {"freq_hz": freq})
                         self._emit("lo_frequency", {"freq_hz": self._lo_freq})
                         return True
-                        self._emit("frequency", {"freq_hz": freq})
-                        return True
             _why = "sec_off" if not self._sec_mode() else (
                 "no_boot" if not getattr(self, "_last_boot_ts", None) else (
                     "guard10s" if (time.monotonic() - self._last_boot_ts) <= 10.0

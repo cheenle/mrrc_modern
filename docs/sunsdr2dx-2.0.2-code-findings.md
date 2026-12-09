@@ -49,3 +49,35 @@ analyzeHeadless /tmp/ghsd2 proj -process libSunSDR2dx.dylib -noanalysis \
 ```
 
 REA 侧：`GHIDRA_INSTALL_DIR` + `JAVA_HOME=/opt/homebrew/opt/openjdk@25`，`rea decompile <dylib> --procedure <mangled>`。
+
+## 5. 命令号表（从构造函数里读出来的，2026-12-09）
+
+`HardwareSunSDR2dx` 的构造函数给每个 `Cmd<T>` 成员写入一个 32 位字，低 16 位是 cmd、高 16 位是 magic `0xFF32`
+（小端字节即 `32 FF <cmd>`）：
+
+```c
+*(u32 *)(this + 0x298) = 0x01FF32;   // cmd 0x0001
+*(u32 *)(this + 0x2F8) = 0x1DFF32;   // cmd 0x001D
+*(u32 *)(this + 0x350) = 0x06FF32;   // cmd 0x0006
+*(u32 *)(this + 0x3A8) = 0x0DFF32;   // cmd 0x000D
+*(u32 *)(this + 0x400) = 0x05FF32;   // cmd 0x0005  ← setRxFrequency 用的那个
+*(u32 *)(this + 0x460) = 0x0FFF32;   // cmd 0x000F
+*(u32 *)(this + 0x4C0) = 0x1AFF32;   // cmd 0x001A
+*(u32 *)(this + 0x548) = 0x09FF32;   // cmd 0x0009
+*(u32 *)(this + 0x5B0) = 0x08FF32;   // cmd 0x0008
+*(u32 *)(this + 0x610) = 0x28FF32;   // cmd 0x0028
+*(u32 *)(this + 0x678) = 0x27FF32;   // cmd 0x0027
+*(u32 *)(this + 0x6D0) = 0x3CFF32;   // cmd 0x003C
+*(u32 *)(this + 0x728) = 0x0CFF32;   // cmd 0x000C
+```
+
+**结论：`docs/sunsdr2dx-protocol.md` §3 的老命令表在 2.0.2 里依然成立** —— 我们的命令号一直是对的。
+
+## 6. 仍未解释的差异（下一步）
+
+即使 cmd（0x0005）、载荷（`freq × 10`）、`arg`（0 / 2 都试过）、`seq`（0 / 自增）都与厂商一致，
+真机仍然**不换频**：切到 1.000 / 1.500 MHz 的 AM 广播段，频谱统计与 7 MHz 完全相同
+（mean≈86.7、p99≈113、max≈133），而那里必然有强载波。
+
+⇒ 差异只可能在**内层帧的字节布局**或 **SEC 封装本身**。下一步：反编译
+`ee::sdr::Cmd<u64>::exchange()`（它负责把 Cmd 变成线上字节）与 SEC 封装函数，逐字节对比我们发的帧。

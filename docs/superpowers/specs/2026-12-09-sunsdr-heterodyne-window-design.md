@@ -54,3 +54,22 @@
 | 点击调谐 | 点在轴上任意位置，VFO 落到该频点，视图不跳 |
 | 换波段 | 只跳一次（因为必然越界） |
 | 单测 | 窗口判据、越界迁移、IF 符号、`scope_start_freq` 计算 |
+
+## 6. 修正记录（2026-12-09 现场：标线与声音差约 5 kHz）
+
+`AudioDemodulator` 的契约写在 `dsp.py:298`：**「VFO 在 IQ 里的位置是 −IF，解调器要把它
+搬到 0，所以正向混频 if_offset」**。换到外差窗口后 VFO 不再等于 LO，符号就显出来了：
+
+```python
+_if_offset = freq - self._lo_freq      # ✗ 镜像：标线在 +2.5k，声音来自 −2.5k（相差 5 kHz）
+_if_offset = self._lo_freq - freq      # ✓ 与解调器契约一致
+```
+
+用合成 IQ 验证（96 kHz，VFO 比 LO 高 3 kHz，载波放在 VFO 上）：
+
+```
+if_offset = -3000 → USB 音频峰  58 Hz（正确，落到基带）, rms 5383
+if_offset = +3000 → USB 音频峰 3976 Hz（镜像，差 6 kHz）, rms 1850
+```
+
+`tests/test_sunsdr*.py` 287 项仍全绿（该符号在 IF=0 时不可见，所以旧测试没抓到）。

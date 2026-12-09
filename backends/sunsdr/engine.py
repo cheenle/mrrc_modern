@@ -981,8 +981,11 @@ class SunSDREngine:
                         sec_boot.inner_frame(0x000F, _vfo_body)) and _ok
                     if _ok:
                         self._freq = freq
-                        # IF 是「VFO 相对 LO」的有符号偏移，交给解调器混频。
-                        self._if_offset = float(freq) - self._lo_freq
+                        # 解调器的契约：``if_offset_hz`` 是「把 VFO 搬到 0」
+                        # 所需的**正向**混频量。VFO 在 IQ 里的位置 = VFO − LO，
+                        # 所以要搬的量是 LO − VFO（符号不能反，否则镜像：
+                        # 标线在 +2.5 kHz、声音却来自 −2.5 kHz —— 现场 2026-12-09）。
+                        self._if_offset = self._lo_freq - float(freq)
                         self._dds_freq = self._lo_freq
                         self.demodulator.if_offset_hz = self._if_offset
                         logger.warning(

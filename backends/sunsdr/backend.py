@@ -778,6 +778,8 @@ class SunSDR2DXBackend(RadioBackend):
             filter_model="width_table",
             att_steps=(),
             preamp_steps=ATT_PREAMP_LABELS,
+            # 轴以 LO 为准（VFO 可偏离中心），复用 Flex 的同一套机制。
+            scope_axis_from_pan=True,
             scope_type="lan_iq",
             scope_spans=dict(SCOPE_HALF_SPANS),
             scope_speeds=(),

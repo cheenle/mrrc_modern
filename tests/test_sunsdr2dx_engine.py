@@ -210,13 +210,14 @@ class EngineCase(unittest.IsolatedAsyncioTestCase):
         return [d for _, d in self.radio.control
                 if _ctrl_cmd(d) != sdp.CmdID.HEARTBEAT]
 
-    async def _pump_tone(self, n_samples=6000, hz=1500.0):
+    async def _pump_tone(self, n_samples=6000, hz=1500.0, if_offset=None):
         # ``hz`` is the offset from the tuned VFO, not a raw LO-relative
         # frequency: the device puts the VFO at -IF_OFFSET in the IQ stream.
         # Continuous-phase tone sliced into 200-sample packets (a fresh
         # tone per packet would splatter); loopback UDP buffers are small,
         # so send in batches with yields for the engine to drain.
-        full = _tone(n_samples, hz=hz - sdp.IF_OFFSET_HZ)
+        off = sdp.IF_OFFSET_HZ if if_offset is None else if_offset
+        full = _tone(n_samples, hz=hz - off)
         for i, off in enumerate(range(0, n_samples, 200)):
             self.radio.send_iq(full[off:off + 200],
                                counter=0x1000 + off)
@@ -563,7 +564,10 @@ class RxTests(EngineCase):
     async def test_rolling_iq_and_spectrum_for_scope_adapter(self):
         await self.start_engine()
         await _wait_until(lambda: len(self.radio.stream) > 0)
-        await self._pump_tone()
+        # 外差窗口：图以 LO 居中。IF=0 时 LO==VFO，等价于老的「VFO 居中」。
+        self.engine._if_offset = 0.0
+        self.engine.demodulator.if_offset_hz = 0.0
+        await self._pump_tone(if_offset=0)
         await _wait_until(lambda: len(self.engine.latest_iq) >= 2048)
         spec = self.engine.get_spectrum()
         self.assertEqual(len(spec), 850)
@@ -572,15 +576,17 @@ class RxTests(EngineCase):
         # A VFO-relative +1500 Hz tone sits RIGHT of the display centre.
         self.assertGreater(spec.index(max(spec)), 425)
 
-    async def test_spectrum_is_vfo_centred(self):
+    async def test_spectrum_is_lo_centred(self):
         await self.start_engine()
         await _wait_until(lambda: len(self.radio.stream) > 0)
-        await self._pump_tone(hz=0.0)          # exactly on the tuned VFO
+        # 外差窗口：轴以 LO 居中（VFO 的偏移由前端画线）。IF=0 → LO==VFO。
+        self.engine._if_offset = 0.0
+        self.engine.demodulator.if_offset_hz = 0.0
+        await self._pump_tone(hz=0.0, if_offset=0)   # exactly on the tuned VFO
         await _wait_until(lambda: len(self.engine.latest_iq) >= 2048)
         spec = self.engine.get_spectrum()
         idx = spec.index(max(spec))
-        # The raw IQ carries the VFO at -IF_OFFSET; get_spectrum() must shift
-        # it to the centre the browser's CENTER mode and click-to-tune use.
+        # IQ 以 LO 居中；IF=0 时 VFO 就在正中。
         self.assertLess(abs(idx - 425), 12, f"peak at {idx}")
 
     async def test_s_meter_available_after_iq(self):

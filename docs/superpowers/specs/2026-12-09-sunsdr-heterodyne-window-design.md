@@ -24,6 +24,7 @@
 
 1. **LO 与 VFO 分离**：`SunSDREngine` 记 `_lo_freq`（0x0005）与 `_freq`（VFO，0x000F）。
 2. `set_frequency(freq)`：
+
    ```python
    if abs(freq - lo) <= 0.4 * sample_rate:      # 厂商判据
        send 0x000F = freq*10                     # 只动 VFO
@@ -32,6 +33,7 @@
        send 0x000F = freq*10
    self._if_offset = freq - lo                   # 有符号，喂解调器
    ```
+
 3. 频谱**不再按 IF 平移**（保持 LO 居中）；解调器仍按 `if_offset` 混频。
 4. `scope_start_freq = lo - sample_rate/2`（每帧随状态推送）。
 5. 能力位 `scope_axis_from_pan = True`（复用 Flex 的机制）。

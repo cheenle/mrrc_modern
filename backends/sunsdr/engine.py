@@ -299,6 +299,9 @@ class SunSDREngine:
         if getattr(self, "demodulator", None) is not None:
             self.demodulator.if_offset_hz = self._if_offset
         self._dds_freq = self._freq + self._if_offset
+        # 外差窗口：LO（0x0005）与 VFO（0x000F）是两条独立的绝对频率。
+        # 厂商 FrequencyControl::setVfo 的判据是 0.4 × 采样率。
+        self._lo_freq = float(self._freq)
         self._last_boot_ts = 0.0
         self._last_reboot_ts: Optional[float] = None
 
@@ -324,6 +327,11 @@ class SunSDREngine:
     @property
     def sample_rate(self) -> int:
         return SAMPLE_RATES[self._rate_key]
+
+    @property
+    def lo_freq(self) -> float:
+        """Local-oscillator (DDS) frequency — the centre of the IQ window."""
+        return float(self._lo_freq)
 
     @property
     def freq(self) -> float:
@@ -372,8 +380,10 @@ class SunSDREngine:
     def get_spectrum(self, bins: int = 850) -> list:
         # The browser's CENTER mode and click-to-tune treat the returned frame
         # as VFO-centred, so its shift must match the demodulator's configured IF.
+        # 外差窗口：图以 **LO** 居中，VFO 的偏移由前端用
+        # (vfo - scope_start_freq) 画成红线，不再把整幅图平移。
         return iq_to_spectrum(self._spec_ordered(), self.sample_rate,
-                              bins=bins, if_shift_hz=self._if_offset)
+                              bins=bins, if_shift_hz=0.0)
 
     def _new_tx_modulator(self) -> TXModulator:
         # Device fact (PROTOCOL.md §17.3): TX IQ runs at HALF the RX rate.
@@ -957,20 +967,30 @@ class SunSDREngine:
             if self._sec_mode() and getattr(self, "_last_boot_ts", None):
                 import time as _t
                 if _t.monotonic() - self._last_boot_ts > 10.0:
-                    _v = int(round(freq * 10.0))
-                    _body = struct.pack("<Q", _v & 0xFFFFFFFFFFFFFFFF)
-                    _ok = self._send_control(sec_boot.inner_frame(0x0005, _body))
+                    window = 0.4 * float(self.sample_rate)
+                    moved_lo = abs(freq - self._lo_freq) > window
+                    _ok = True
+                    if moved_lo:
+                        self._lo_freq = float(freq)
+                        _lo_body = struct.pack("<Q", int(round(freq * 10.0)))
+                        _ok = self._send_control(
+                            sec_boot.inner_frame(0x0005, _lo_body))
+                    _vfo_body = struct.pack(
+                        "<Q", int(round(freq * 10.0)) & 0xFFFFFFFFFFFFFFFF)
                     _ok = self._send_control(
-                        sec_boot.inner_frame(0x000F, _body)) and _ok
+                        sec_boot.inner_frame(0x000F, _vfo_body)) and _ok
                     if _ok:
                         self._freq = freq
-                        self._if_offset = 0.0
-                        self._dds_freq = freq
-                        self.demodulator.if_offset_hz = 0.0
+                        # IF 是「VFO 相对 LO」的有符号偏移，交给解调器混频。
+                        self._if_offset = float(freq) - self._lo_freq
+                        self._dds_freq = self._lo_freq
+                        self.demodulator.if_offset_hz = self._if_offset
                         logger.warning(
-                            "调谐诊断: 明文 0x0005+0x000F freq=%.0f (LO=VFO，IF=0)",
-                            freq)
+                            "调谐诊断: 明文 VFO=%.0f LO=%.0f IF=%+.0f %s",
+                            freq, self._lo_freq, self._if_offset,
+                            "(迁 LO)" if moved_lo else "(窗口内，LO 不动)")
                         self._emit("frequency", {"freq_hz": freq})
+                        self._emit("lo_frequency", {"freq_hz": self._lo_freq})
                         return True
                         self._emit("frequency", {"freq_hz": freq})
                         return True

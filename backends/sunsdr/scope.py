@@ -134,7 +134,8 @@ class SunSDRScopeProducer:
         scope.spectrum_rx2 = [0] * WF_SIZE
         scope.scope_mode = 0                     # CENTER
         scope.scope_span = self.span_index
-        scope.scope_start_freq = (int(self._engine.freq)
+        # 外差窗口：轴以 **LO** 居中；VFO 可能偏离它（前端画成红线）。
+        scope.scope_start_freq = (int(self._engine.lo_freq)
                                   - SCOPE_HALF_SPANS[self.span_index])
         # s_meter stays at its -1 sentinel: the S-meter belongs to the CAT
         # poll path (from filtered IQ energy), not to scope frames.

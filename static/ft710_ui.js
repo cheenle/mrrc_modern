@@ -918,7 +918,9 @@ let _capSpanTable = null;
 function _rebuildSpanTable(c) {
     _capSpanTable = null;
     if (!c || !c.scope_spans) return;
-    const half = c.scope_type === 'civ27';
+    // 有些后端发布的是**半宽**（±x），有些是全宽。civ27（Icom 0x27）和
+    // lan_iq（SunSDR 的 IQ 流）都是半宽 = 采样率/2；Flex 的 pan 给的是全宽。
+    const half = c.scope_type === 'civ27' || c.scope_type === 'lan_iq';
     const table = {};
     for (const k of Object.keys(c.scope_spans)) {
         const entry = c.scope_spans[k];

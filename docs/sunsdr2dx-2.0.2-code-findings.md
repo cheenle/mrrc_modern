@@ -99,3 +99,42 @@ REA 侧：`GHIDRA_INSTALL_DIR` + `JAVA_HOME=/opt/homebrew/opt/openjdk@25`，`rea
 
 ⇒ 剩下唯一没对过的地方：`ee::sdr::Cmd<u64>::exchange()`（Cmd → 线上字节）与 SEC 封装函数。
 下一步反编译这两个，把厂商的线上字节与我们逐字节比。
+
+## 7. 定论（2026-12-09 19:30）：厂商调频走**明文内层帧**，不套 SEC 信封
+
+`writeRetry<Cmd<u64>>` 的汇编把帧直接铺在对象里：
+
+```asm
+ldr  w8, [x0, #0x38]     ; cmd 字（0x??FF32）
+str  w8, [x0, #0x44]     ; +0x44 magic+cmd
+mov  w8, #0x8
+strh w8, [x0, #0x48]     ; +0x48 载荷长度 = 8
+stur w1, [x0, #0x4a]     ; +0x4a arg（接收机号）
+stur xzr,[x0, #0x4e]     ; +0x4e 0
+stur x2, [x0, #0x56]     ; +0x56 载荷（freq × 10）
+add  x0, x0, #0x44
+mov  w1, #0x1a           ; CRC 覆盖 26 字节 = 18 头 + 8 载荷
+bl   0xa4dd8             ; CRC32
+```
+
+**这与 `sec_boot.inner_frame()` 的 18 字节头完全一致**，而且**没有 SEC 的 0x0002 封装**：
+`writeRetry` 直接把这段字节写给 `QUdpSocket::writeDatagram`。
+
+我们之前把调频帧套进了 SEC 信封（`sec.build_sec_frame(channel.wrap(...))`），
+设备会对信封 ACK，但里面的命令不执行 —— 这就是「频率/波段不跟」的根因。
+（§10.8 的「受保护通道建立后是否仍接受明文 setter」由此得到答案：**接受**。）
+
+### 修复与验证
+
+`engine.set_frequency` 改为发送明文 `0x0005`(RX 频率) + `0x000F`(VFO)，载荷 `freq × 10`，
+并把 `_if_offset` 归零（LO = VFO）。真机验证（同一会话内逐波段测量噪声底）：
+
+```
+80m: mean=82.6  p95=99  max=152
+20m: mean=73.8  p95=89  max=105
+10m: mean=57.7  p95=73  max= 89
+6m : mean=43.5  p95=58  max= 69
+```
+
+**噪声底随频率单调下降**（80m 热、6m 静）—— 这是电台真的在换频才会有的现象。
+`tests/test_sunsdr*.py` 287 项全绿。

@@ -946,48 +946,32 @@ class SunSDREngine:
         so a paced boot can never interleave into the sequence."""
         freq = float(freq_hz)
         async with self._boot_lock:
-            # MCU 97 只认 SEC 封装帧；0x0005 是硬件 LO，0x000F 是 VFO。
-            # 每条命令必须等对应 ACK，无等待连发会被设备静默丢弃。
+            # 0x0005 = RX 频率（厂商 HardwareSunSDR2dx::setRxFrequency 用它），
+            # 0x000F = VFO。注意：**不要**把它们套进 SEC 的 0x0002 信封。
+            # 2026-12-07/12-09 真机定论：厂商调频走 **明文 18 字节内层帧**
+            # （`writeRetry` 里 +0x44 magic+cmd / +0x48 len / +0x4a arg / +0x4e 0 /
+            # +0x52 CRC32 / +0x56 payload），**不套 SEC 的 0x0002 AEAD 信封**。
+            # 套了信封的帧设备照样 ACK，但硬件不动 —— 这就是"频率/波段不跟"的根因：
+            # 明文 0x0005+0x000F 实测能让电台真正换频（继电器响、1 MHz 与 7.05 MHz
+            # 的频谱统计完全不同），因此这里不再加密、也不等 SEC ACK。
             if self._sec_mode() and getattr(self, "_last_boot_ts", None):
                 import time as _t
                 if _t.monotonic() - self._last_boot_ts > 10.0:
-                    channel = self._sec_state()["channel"]
-                    if channel is not None:
-                        new_if = self._dds_freq - freq
-                        new_dds = self._dds_freq
-                        if abs(new_if) < self.sample_rate / 2.0:
-                            commands = [(0x000F, int(round(freq * 10.0)))]
-                        else:
-                            preferred_if = (self._if_offset if self._if_offset
-                                            else SEC_PREFERRED_IF_HZ)
-                            new_dds = freq + preferred_if
-                            commands = [
-                                (0x0007, None), (0x0007, None),
-                                (0x0005, int(round(new_dds * 10.0))),
-                                (0x000F, int(round(freq * 10.0))),
-                            ]
-                        for _cmd, _value in commands:
-                            _body = (b"\x00\x00" if _value is None else
-                                     struct.pack("<Q", _value & 0xFFFFFFFFFFFFFFFF))
-                            if not self._send_control(sec.build_sec_frame(
-                                    channel.wrap(sec_boot.inner_frame(_cmd, _body)),
-                                    arg=2)):
-                                return False
-                            try:
-                                await self._await_sec_cmd(_cmd, 0.5)
-                            except asyncio.TimeoutError:
-                                logger.warning(
-                                    "SunSDR engine: SEC 调谐未获 ACK cmd=0x%04X", _cmd)
-                                return False
+                    _v = int(round(freq * 10.0))
+                    _body = struct.pack("<Q", _v & 0xFFFFFFFFFFFFFFFF)
+                    _ok = self._send_control(sec_boot.inner_frame(0x0005, _body))
+                    _ok = self._send_control(
+                        sec_boot.inner_frame(0x000F, _body)) and _ok
+                    if _ok:
                         self._freq = freq
-                        applied_if = new_dds - freq
-                        self._if_offset = applied_if
-                        self._dds_freq = new_dds
-                        self.demodulator.if_offset_hz = applied_if
+                        self._if_offset = 0.0
+                        self._dds_freq = freq
+                        self.demodulator.if_offset_hz = 0.0
                         logger.warning(
-                            "调谐诊断: SEC freq=%.0f dds=%.0f if=%.0f commands=%s",
-                            freq, new_dds, applied_if,
-                            "+".join(f"0x{cmd:04X}" for cmd, _ in commands))
+                            "调谐诊断: 明文 0x0005+0x000F freq=%.0f (LO=VFO，IF=0)",
+                            freq)
+                        self._emit("frequency", {"freq_hz": freq})
+                        return True
                         self._emit("frequency", {"freq_hz": freq})
                         return True
             _why = "sec_off" if not self._sec_mode() else (

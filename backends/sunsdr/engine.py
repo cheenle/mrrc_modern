@@ -771,6 +771,9 @@ class SunSDREngine:
                 await self._await_sec_cmd(cmd, 2.0)
 
         self._last_boot_ts = time.monotonic()
+        # 厂商的 0x0040 流在**整个会话期间**都以 240 帧/秒跑（发射前后都不停），
+        # 所以 pacer 在起流后就要常驻，而不是等按键才创建。
+        self._ensure_tx_pacer()
         logger.info(
             "SunSDR engine: SEC boot complete (tx=%s…, %d packets)",
             channel.keys.tx.hex()[:16], len(frames))
@@ -1400,10 +1403,29 @@ class SunSDREngine:
         self._tx_drain = False
         self._tx_primed = False
         self._tx_prime_target = self.tx_prime_packets
-        self._tx_stop.clear()
-        self._tx_pacer_task = asyncio.create_task(self._tx_pacer_loop(),
-                                                  name="sunsdr-tx-pacer")
+        if self._tx_stop.is_set():
+            # stop() 之后重启会话才会走到这里
+            self._tx_stop.clear()
+        self._ensure_tx_pacer()
         return True
+
+    def _ensure_tx_pacer(self) -> None:
+        """常驻 TX 节拍器：0x0040 流没有「开始/结束」，整场会话都在跑。"""
+        if self._tx_pacer_task is not None and not self._tx_pacer_task.done():
+            return
+        self._tx_stop.clear()
+        self._tx_pacer_task = asyncio.create_task(
+            self._tx_pacer_loop(), name="sunsdr-tx-pacer")
+
+        def _pacer_done(t):
+            if t.cancelled():
+                return
+            exc = t.exception()
+            if exc is not None:
+                logger.error("SunSDR engine: TX pacer died: %r", exc,
+                             exc_info=exc)
+
+        self._tx_pacer_task.add_done_callback(_pacer_done)
 
     def feed_tx_audio(self, pcm) -> int:
         """48 kHz int16 mic audio → modulated payloads into the bounded
@@ -1479,7 +1501,10 @@ class SunSDREngine:
                 return struct.pack("<HHHHH", MAGIC, sub, len(body) & 0xFFFF,
                                    self._tx_seq, 0x0000) + body
             self._send_stream(_f(0x0040, payload))
-            self._send_stream(_f(0x0041, _to_int16_iq(payload)))
+            # 0x0041 只在**发射期间**发（厂商抓包：发射时两条都在跑，
+            # 松键后只剩 0x0040 —— 它是常驻流）。
+            if self.ptt_requested:
+                self._send_stream(_f(0x0041, _to_int16_iq(payload)))
             return
         hdr = struct.pack("<HHIH", MAGIC, TX_SUBTYPE,
                           self._next_stream_counter(), TX_FLAGS)

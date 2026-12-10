@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -43,6 +44,32 @@ if TYPE_CHECKING:
 logger = logging.getLogger("mrrc.backend.ft710.scope")
 
 OnFrameCallback = Callable[["ScopeHandler"], Awaitable[None]]
+
+#: Largest plausible frame on the pipe.  Anything else is not a length header.
+MAX_PIPE_FRAME = 8192
+
+#: A child that dies at import prints its reason on **stderr**, and until
+#: 2026-12-10 those lines were drained at DEBUG — a bundle showed the pipe
+#: exiting with no cause at all.  Failure-looking lines are surfaced at
+#: WARNING, capped so a crashing child cannot flood the log.
+STDERR_FAILURE_LINES = 6
+_STDERR_FAILURE_RE = re.compile(
+    r"(?i)traceback|error|exception|fatal|warning|cannot|not found|no module|denied")
+
+
+def _describe_header(header: bytes) -> str:
+    """Render a non-frame header so its *source* is readable in the log.
+
+    The 2026-12-10 bundle (``20261210-081114-7799``) carried 1472 lines of
+    ``bad frame length 1466004078``; those four bytes were the word ``Warn``
+    and the whole run was one ``print()`` from ``config.py`` at import time.
+    Text first, hex second — a number nobody can decode is not a diagnosis.
+    """
+    text = header.decode("latin-1").replace("\r", "\\r").replace("\n", "\\n")
+    if sum(1 for ch in text if 32 <= ord(ch) < 127) >= 3:
+        return (f"{header.hex()} = {text!r} (text, not a frame length — a "
+                f"print() in a module imported by scope_pipe lands on its stdout)")
+    return f"{header.hex()} = 0x{int.from_bytes(header, 'big'):08x}"
 
 
 def pipe_command(repo_root: Path) -> Optional[list[str]]:
@@ -244,7 +271,8 @@ class FT710ScopeProducer:
         _stderr_task = None
 
         async def _drain_stderr():
-            """Continuously read stderr and log STATUS lines at INFO level."""
+            """Continuously read stderr: STATUS lines plus the child's failures."""
+            surfaced = 0
             try:
                 while True:
                     line = await proc.stderr.readline()
@@ -264,6 +292,9 @@ class FT710ScopeProducer:
                             logger.debug("scope_pipe: %s", payload)
                         else:
                             logger.info("scope_pipe: %s", payload)
+                    elif surfaced < STDERR_FAILURE_LINES and _STDERR_FAILURE_RE.search(text):
+                        surfaced += 1
+                        logger.warning("scope_pipe(stderr): %s", text)
                     else:
                         logger.debug("scope_pipe(stderr): %s", text)
             except asyncio.CancelledError:
@@ -287,9 +318,15 @@ class FT710ScopeProducer:
                 if frame_len == 0:
                     continue
 
-                if frame_len < 1 or frame_len > 8192:
-                    logger.warning("scope_pipe: bad frame length %d", frame_len)
-                    continue
+                if frame_len < 1 or frame_len > MAX_PIPE_FRAME:
+                    # A 4-byte header that is not a plausible length means the
+                    # channel carried something else.  It cannot be
+                    # resynchronised by skipping bytes (there is no marker to
+                    # sync to, and the next "payload" would be arbitrary), so
+                    # name the bytes and let the restart path run.
+                    logger.warning("scope_pipe: frame channel desync — %s",
+                                   _describe_header(header))
+                    break
 
                 # Read payload
                 payload = await proc.stdout.read(frame_len)

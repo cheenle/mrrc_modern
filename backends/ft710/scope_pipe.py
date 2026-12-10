@@ -15,6 +15,10 @@ Protocol:
   - Every frame: <4-byte BE length><payload>
   - Heartbeat every 1s when idle (len=0): <0x00 0x00 0x00 0x00>
   - Status lines on stderr prefixed with "STATUS:" for machine parsing
+  - **The frame channel is a dup of fd 1, taken before any application
+    module is imported, and fd 1 itself is pointed at stderr.**  A `print()`
+    from an imported module (config.py prints its env warnings at import
+    time) must land in the parent's log, never inside the frame stream.
   - Control channel on stdin: "TX:1\n" / "TX:0\n" from the server marks
     radio transmit (PTT/TUNE) state.  The FT-710 garbles its scope
     stream during TX, so while TX is active SPI reads pause and all
@@ -22,6 +26,7 @@ Protocol:
     RX resumes.  stdin EOF (parent died) also stops the pipe — a guard
     against orphaned workers on Windows (see the heartbeat comment).
 """
+import os
 import signal
 import struct
 import sys
@@ -31,6 +36,34 @@ from ctypes import (
     c_void_p, c_uint32, c_uint16, c_uint8, c_bool,
     POINTER, byref, CDLL, create_string_buffer,
 )
+
+# ── The frame channel is not fd 1 ────────────────────────────────
+# fd 1 is duplicated here and fd 1 itself is pointed at stderr, so
+# everything that `print()`s — including `config.py`'s env-var warnings,
+# which are printed at *import* time — lands in the server's log instead of
+# inside the length-prefixed frame stream.  On 2026-12-10 one such line
+# (`Warning: MRRC_SUNSDR_SAMPLE_RATE must be one of …`) made the parent read
+# `Warn` as a frame length, tear this process down and restart it 66 times
+# in 86 s: the box lost its whole waterfall, and the bundle
+# (20261210-081114-7799) showed only `bad frame length 1466004078`.
+_FRAME_FD = 1
+try:
+    _frame_fd = os.dup(1)
+    os.dup2(2, 1)
+    _FRAME_FD = _frame_fd
+except OSError:                       # stderr detached (stderr=DEVNULL): keep fd 1
+    pass
+
+
+def _write_frames(data: bytes) -> None:
+    """Write to the duplicated frame channel — never to whatever fd 1 became."""
+    view = memoryview(data)
+    while view:
+        written = os.write(_FRAME_FD, view)
+        if written <= 0:              # cannot happen on a blocking fd; never spin
+            return
+        view = view[written:]
+
 
 try:
     # Preferred: run as a package module (`python -m backends.ft710.scope_pipe`
@@ -284,8 +317,7 @@ def main():
             # FT4222 device (Windows: TerminateProcess on the onefile
             # bootloader never reaches the real child process).
             if now - last_stdout_write >= STDOUT_HEARTBEAT_S:
-                sys.stdout.buffer.write(struct.pack('>I', 0))
-                sys.stdout.buffer.flush()
+                _write_frames(struct.pack('>I', 0))
                 last_stdout_write = now
 
             # ── TX pause: radio is transmitting ─────────────────────
@@ -420,13 +452,12 @@ def main():
                 consecutive_bad_frames = 0
                 continue
 
-            # Encode and write to stdout
+            # Encode and write to the frame channel
             payload = encode_pipe_payload(parsed)
 
-            # Write length-prefixed frame to stdout
-            sys.stdout.buffer.write(struct.pack('>I', len(payload)))
-            sys.stdout.buffer.write(payload)
-            sys.stdout.buffer.flush()
+            # One write for header + payload (what the parent's reader expects
+            # to find adjacent; two writes made a half-frame possible)
+            _write_frames(struct.pack('>I', len(payload)) + payload)
             last_stdout_write = time.time()
 
             frame_count += 1

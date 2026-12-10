@@ -1,3 +1,36 @@
+## [Unreleased] — 2026-12-10 — 一条配置警告打死了整条瀑布（盒子线）
+
+- **现象**：用户报「没有瀑布图了？」。诊断包 `20261210-081114-7799`（FT-710 / W103D / 1.29.14）
+  里 1472 条 `scope_pipe: bad frame length 1466004078`，`scope_pipe` 每 1.1 秒被拉起又死掉，
+  86 秒重启 66 次，频谱退回 S 表合成。CAT / 音频 / TX / ATR-1000 全部正常。
+- **根因**：那串「垃圾长度」是**文字**。把 23 个 u32 按小端逐 4 字节翻回来，正好是
+  `Warning: MRRC_SUNSDR_SAMPLE_RATE must be one of (39062, 78125, 156250, 312500) — using 78125`
+  —— 92 字节，一个字都不差。箱子 env 里留着 SunSDR 的 `96000`（12-07 之前的树认它，
+  08:08:44 用源码包「升级」装回的 1.29.14 不认），`config.py` 的白名单警告走 `print()` → **stdout**，
+  而 `scope_pipe` 的 stdout 就是 `4 字节 BE 长度 + 载荷` 的帧通道。父进程读到 `Warn` 当帧长、
+  `ing:` 当载荷，同步一丢就 `break` 出循环，`finally` 里 `terminate_process_tree_sync()` 把子进程杀掉，
+  1 秒后再拉起 —— 同样的警告再来一次。
+- **修复**（三处，都可热修）：
+  ① `scope_pipe.py` 启动时 `os.dup(1)` 留作帧通道、`os.dup2(2, 1)` 把 fd 1 指向 stderr ——
+  此后**任何** import 链里的 `print()` 只进日志，帧通道只走帧（`_write_frames()`，头+载荷一次写完）；
+  ② `backends/ft710/__init__.py` 改 PEP 562 惰性，`python -m backends.ft710.scope_pipe` 不再拖进
+  pyserial/numpy/config（盒子上省 0.4 s，也少一条会往帧通道打印的 import 链）；
+  ③ `config.py` 的环境变量警告一律 `sys.stderr`。
+- **可诊断性**：`scope_producer` 遇到不合法头部不再只打一个数字，`_describe_header()` 把那 4 个字节
+  按文本渲染（`5761726e = 'Warn' (text, not a frame length …)`）后**立刻 break**（二进制流无法靠
+  跳字节重新同步，旧的 `continue` 只是在 4 字节一步地读垃圾）；子进程 stderr 里像故障的行从 DEBUG
+  提到 WARNING（此前管道死因在包里一个字都没有）。
+- **支持链顺带两处**：`support_bundle` 的密钥白名单加入 `MRRC_SUNSDR_*` / `MRRC_FLEX_*` /
+  `MRRC_WDSP`（地址与采样率不是秘密，缺了它们读者无法区分「没配」与「被白名单丢掉」——
+  这份包里正是如此）；`summary.txt` 的崩溃判据改为「traceback 前一行是不是一条日志记录」，
+  `logger.exception()` 的 7227 条重试不再被读成崩溃（旧文案「按崩溃排查」而进程从未退出，
+  真正的缺陷就在三行之外）。
+- **守卫**：`tests/test_scope_pipe_channel.py`（毒化 env 拉起子进程：config 与整条 import 链的
+  stdout 必须为空、`_FRAME_FD != 1` 且帧仍然写得到父进程、惰性 import、文本头部只报一条 desync）；
+  `tests/test_support_bundle.py` 新增白名单与崩溃判据用例。
+- **现场恢复**：删掉 / 改掉 env 里的 `MRRC_SUNSDR_SAMPLE_RATE`（FT-710 用不到）即恢复；
+  热修投递上述三处后，同类污染只会变成日志里的一行警告。
+
 ## [Unreleased] — 2026-12-09 — SunSDR：调频/换波段终于真的落到硬件
 
 - **根因**：厂商把调频命令当**明文 18 字节内层帧**直接写 UDP（`writeRetry<Cmd<u64>>` 里

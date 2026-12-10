@@ -47,6 +47,23 @@ class RedactEnvTextTests(unittest.TestCase):
         self.assertIn("MRRC_G7250_LAN_IP=192.168.110.199", text)
         self.assertIn("MRRC_G7250_LAN_AUDIO=1", text)
 
+    def test_network_radio_keys_survive(self):
+        """网口机型的地址/采样率不是秘密，「配没配」才是判据。
+
+        2026-12-10（bundle `20261210-081114-7799`）：一台已经切回 FT-710 的盒子上
+        还留着 `MRRC_SUNSDR_SAMPLE_RATE=96000`，而旧 tree 的白名单不认它 ——
+        config 在 import 时打了警告，警告落进 scope_pipe 的帧通道，整条瀑布死掉。
+        诊断包的 `config-redacted.env` 里看不到那个键，因为 `MRRC_SUNSDR_*`
+        根本不在白名单里：读者只能从日志猜。
+        """
+        text, dropped, _ = sb.redact_env_text(
+            "MRRC_SUNSDR_HOST=auto\nMRRC_SUNSDR_MAC=00:ee:00:00:4e:6e\n"
+            "MRRC_SUNSDR_SAMPLE_RATE=96000\nMRRC_SUNSDR_SEC=1\n"
+            "MRRC_FLEX_HOST=192.168.124.16\nMRRC_WDSP=off\n")
+        self.assertEqual(dropped, 0)
+        self.assertIn("MRRC_SUNSDR_SAMPLE_RATE=96000", text)
+        self.assertIn("MRRC_FLEX_HOST=192.168.124.16", text)
+
     def test_comments_and_blank_lines_are_kept(self):
         text, dropped, _ = sb.redact_env_text("# radio\n\nMRRC_WEB_PORT=8888\n")
         self.assertIn("# radio", text)
@@ -179,11 +196,36 @@ class SummarizeLogTests(unittest.TestCase):
         self.assertIn("数据新鲜度：日志写于 12 分钟前", out)
 
     def test_traceback_changes_the_verdict(self):
+        """An unhandled traceback (no log record before it) is a crash."""
         log = ("2026-09-17 07:00:00 [INFO] mrrc: Server ready!\n"
-               "Traceback (most recent call last):\n")
+               "\n"
+               "Traceback (most recent call last):\n"
+               "  File \"x.py\", line 1, in <module>\n"
+               "RuntimeError: boom\n")
         out = sb.summarize_log(log)
         self.assertIn("Traceback", out)
         self.assertIn("按崩溃排查", out)
+
+    def test_a_logged_exception_is_not_a_crash(self):
+        """`logger.exception()` retries are not a crash verdict.
+
+        Bundle 20261210-081114-7799 carried 7227 tracebacks from a SunSDR SEC
+        handshake retry; `summary.txt` said 「按崩溃排查」 while nothing had
+        crashed, and the real defect (a scope pipe killed by a config warning)
+        got no attention.
+        """
+        log = ("2026-12-10 07:38:43,701 [ERROR] backends.sunsdr.engine: "
+               "SEC boot failed; falling back to plaintext\n"
+               "Traceback (most recent call last):\n"
+               "  File \"/opt/mrrc_modern/backends/sunsdr/engine.py\", line 552, in _send_boot\n"
+               "    await self._send_boot_secured()\n"
+               "TimeoutError: SEC handshake: no reply for arg=0\n"
+               "2026-12-10 08:09:24,990 [INFO] mrrc: FT8 REST/WS routes mounted\n"
+               "2026-12-10 08:09:24,991 [INFO] mrrc: Server ready!\n")
+        out = sb.summarize_log(log)
+        self.assertNotIn("按崩溃排查", out)
+        self.assertIn("无未捕获异常", out)
+        self.assertIn("TimeoutError", out)
 
     def test_stale_bundle_is_flagged_as_not_the_scene(self):
         out = sb.summarize_log("2026-09-14 07:00:00 [INFO] mrrc: Server ready!\n",

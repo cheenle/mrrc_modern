@@ -180,12 +180,28 @@ def _env(name: str, default: str | None = None) -> str | None:
     return default if val is None else val
 
 
+def _warn(message: str) -> None:
+    """An env-var warning goes to **stderr**, never stdout.
+
+    ``config`` is imported by subprocesses whose stdout is a *protocol
+    channel*: ``backends/ft710/scope_pipe.py`` writes its length-prefixed
+    spectrum frames there.  A ``print()`` at import time therefore lands
+    inside that stream — the parent reads ``Warn`` as a frame length, tears
+    the pipe down and restarts it, forever.  2026-12-10 field: a stale
+    ``MRRC_SUNSDR_SAMPLE_RATE=96000`` (valid on the previous tree, not on
+    the one the update installed) printed one such line and the box lost
+    its entire waterfall (bundle ``20261210-081114-7799``, 1472
+    ``bad frame length`` lines, 66 restarts in 86 s).
+    """
+    print(message, file=sys.stderr, flush=True)
+
+
 def _env_int(name: str, default: int) -> int:
     """Integer env var; a typo falls back to the default instead of killing boot."""
     try:
         return int(_env(name) or default)
     except (TypeError, ValueError):
-        print(f"Warning: {name} is not an integer — using {default}", flush=True)
+        _warn(f"Warning: {name} is not an integer — using {default}")
         return default
 
 
@@ -194,7 +210,7 @@ def _env_port(name: str, default: int) -> int:
     value = _env_int(name, default)
     if 1 <= value <= 65535:
         return value
-    print(f"Warning: {name} is outside 1..65535 — using {default}", flush=True)
+    _warn(f"Warning: {name} is outside 1..65535 — using {default}")
     return default
 
 
@@ -203,7 +219,7 @@ def _env_choice(name: str, default: int, choices: tuple[int, ...]) -> int:
     value = _env_int(name, default)
     if value in choices:
         return value
-    print(f"Warning: {name} must be one of {choices} — using {default}", flush=True)
+    _warn(f"Warning: {name} must be one of {choices} — using {default}")
     return default
 
 
@@ -212,7 +228,7 @@ def _env_float(name: str, default: float) -> float:
     try:
         return float(_env(name) or default)
     except (TypeError, ValueError):
-        print(f"Warning: {name} is not a number — using {default}", flush=True)
+        _warn(f"Warning: {name} is not a number — using {default}")
         return default
 
 

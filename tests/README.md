@@ -6,8 +6,9 @@ Automated test suite covering the core backend modules for MRRC Web Control
 (FT-710, the Icom CI-V family, the Yaesu SDR profile family, Xiegu, the
 SunSDR2 DX native network backend and the FlexRadio SmartSDR backend). All tests run
 **without hardware** — no radio, no serial port, no USB audio device needed.
-4527 tests across 204 test modules (totals re-read from the full `unittest discover` run on
-2026-11-28, macOS, including the AD-044 Watch flash schema, catalog and publisher tests;
+4580 tests across 207 test modules (totals re-read from the full `unittest discover` run on
+2026-12-10, macOS, including the scope-pipe frame-channel guard and the support
+bundle's crash-vs-logged-exception triage;
 re-measure with the snippet below after any lane lands). **That total is the `unittest` suite only** — the FT8 work-mode suite is pytest-only,
 so `unittest discover` collects none of it (see [FT8 Suite](#ft8-suite-pytest) below). The
 per-module sections below itemise 70 modules by number (1–70, plus one retired-section
@@ -75,11 +76,15 @@ that lacks those methods (real uvloop when installed, an instance patched to
 raise otherwise, so Windows CI is covered), and an AST scan fails the build on a
 new production `sock_sendto` / `sock_recvfrom` call site.
 
+### 1c. test_sunsdr2dx_sec.py — MCU 97 SEC（23 tests, pytest）
+
+真机向量覆盖产品密钥、KDF、AEAD 和四步握手；启动模板覆盖 30 条 `0x0029` 初始化轮询；运行时覆盖密封数据外层 `arg=2`、逐命令等待 ACK，以及稳态不发送周期轮询/旧式明文心跳。该文件使用 pytest 函数式用例，不计入上方 `unittest discover` 总数。2026-12-07 与其余 SunSDR 模块合计 **297 passed + 3 subtests**；生产 `set_frequency()` 连续五次窗口内调谐已验收，7.074→14.270→21.074→7.074 MHz 跨波段命令路径按官方 LO=VFO+24.1 kHz 对齐；切换后的真实瀑布/外部信号接收仍待现场复核。
+
 ## Test Results Summary
 
 | Metric | Value |
 | -------- | ------- |
-| Total tests | 4497 (full `unittest discover`, 2026-11-25, macOS — same figure as the Overview; loader re-count agrees) |
+| Total tests | 4580 (full `unittest discover`, 2026-12-10, macOS — same figure as the Overview) |
 | Passed | full-suite result recorded by the 2026-11-17 terminal-audio count-sync run; platform-only skips as listed below |
 | Skipped | 8 on macOS in the 2026-11-17 run (optional Hamlib fake-radio peer, `packaging/payload`-absent cert-doctor case, `dist/`-absent box-image rule and other environment-gated cases); 19 on Windows (platform-only paths) |
 | Failed | 2 pre-existing `test_make_assistant_kb.FreshnessTests` cases (committed KB lags the newest box line — 1.28.91 at merge time, 1.28.92 after the FP79 release commit; reproduced on pre-merge main `df311603`, unrelated to the audio/terminal work) — otherwise 0 |

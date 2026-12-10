@@ -57,6 +57,17 @@ CONFIG_KEY_ALLOWLIST = frozenset({
     # mailed around, and "is it configured" is answered by `MRRC_SCU_LAN` plus
     # `password_set` in the env.json snapshot below.
     "MRRC_SCU_LAN", "MRRC_SCU_LAN_HOST", "MRRC_SCU_LAN_PORT",
+    # Network radios (SunSDR2 DX / FlexRadio).  Addresses, a serial number and
+    # a sample rate are not secrets — the startup log prints them in plain
+    # text — and leaving the keys out only hid *whether* the operator had
+    # configured them.  2026-12-10: a stale `MRRC_SUNSDR_SAMPLE_RATE=96000` on
+    # an FT-710 box printed a config warning into the scope pipe's frame
+    # channel and killed the waterfall, and the bundle that reported it
+    # (20261210-081114-7799) could not show the culprit key at all.
+    "MRRC_SUNSDR_HOST", "MRRC_SUNSDR_LOCAL_HOST", "MRRC_SUNSDR_MAC",
+    "MRRC_SUNSDR_SERIAL", "MRRC_SUNSDR_CONTROL_PORT", "MRRC_SUNSDR_IQ_PORT",
+    "MRRC_SUNSDR_SAMPLE_RATE", "MRRC_SUNSDR_SEC", "MRRC_SUNSDR_IF_OFFSET",
+    "MRRC_SUNSDR_IQ_GAIN", "MRRC_FLEX_HOST", "MRRC_FLEX_RX_ANT", "MRRC_WDSP",
 })
 
 # Path fragments that never enter a bundle (spec §6).
@@ -179,6 +190,10 @@ def resolve_log_files(log_dir: str | os.PathLike[str],
 # The sibling project's markers (🎧 音频健康, IOLoop stall) do NOT exist here.
 STALE_LOG_HOURS = 24.0
 
+#: A log record this project writes: `2026-12-10 08:09:24,990 [WARNING] mrrc: …`.
+SUMMARY_LOG_RECORD_RE = re.compile(
+    r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[,.]\d+ \[[A-Z]+\] ")
+
 SUMMARY_PATTERNS = (
     ("Traceback", re.compile(r"Traceback \(most recent call last\)")),
     ("ERROR", re.compile(r"\bERROR\b")),
@@ -193,6 +208,46 @@ SUMMARY_PATTERNS = (
 )
 
 PORT_AUDIO_CODE_RE = re.compile(r"-[0-9]{4}\b")
+
+
+def _traceback_evidence(lines: list[str]) -> tuple[int, int, str]:
+    """(unhandled, handled, first exception line) for the tracebacks in `lines`.
+
+    Counting raw ``Traceback`` lines is not a crash signal in this project: a
+    retried backend failure is logged with ``logger.exception()`` and prints
+    one per attempt.  Bundle ``20261210-081114-7799`` (2026-12-10) carried
+    7227 of them from a SunSDR SEC handshake retry, and ``summary.txt`` said
+    「按崩溃排查」 while nothing had crashed — the real defect (a scope pipe
+    killed by a config warning) sat three lines away and got no attention.
+
+    ``logger.exception()`` prints the record *then* the traceback, so a
+    traceback whose preceding non-empty line is a log record is a caught
+    exception; one without came from the default excepthook — that is a crash.
+    """
+    unhandled = handled = 0
+    first = ""
+    for index, line in enumerate(lines):
+        if "Traceback (most recent call last)" not in line:
+            continue
+        previous = ""
+        for back in range(index - 1, -1, -1):
+            if lines[back].strip():
+                previous = lines[back]
+                break
+        if SUMMARY_LOG_RECORD_RE.match(previous):
+            handled += 1
+        else:
+            unhandled += 1
+        if not first:
+            # The exception line is the first *unindented* one after the
+            # traceback: `File …` and the source echo are indented.
+            for forward in range(index + 1, min(index + 12, len(lines))):
+                candidate = lines[forward]
+                if not candidate.strip() or candidate.startswith((" ", "\t")):
+                    continue
+                first = candidate.strip()
+                break
+    return unhandled, handled, first
 
 
 def summarize_log(text: str, freshness_hours: float | None = None) -> str:
@@ -238,14 +293,20 @@ def summarize_log(text: str, freshness_hours: float | None = None) -> str:
                            " —— 属预期行为")
 
     startups = sum(1 for ln in lines if "Server ready!" in ln)
-    crashes = sum(1 for ln in lines if "Traceback (most recent call last)" in ln)
+    unhandled, handled, first_exc = _traceback_evidence(lines)
     if startups:
         span = ""
         stamps = [ln[:19] for ln in lines if re.match(r"\d{4}-\d{2}-\d{2}", ln)]
         if len(stamps) >= 2:
             span = f"，时间跨度 {stamps[0]} → {stamps[-1]}"
-        verdict = ("⚠️ 同时有 Traceback，按崩溃排查" if crashes
-                   else "无崩溃痕迹（升级/重启属正常行为）")
+        if unhandled:
+            verdict = f"⚠️ {unhandled} 处未捕获异常（默认 excepthook，按崩溃排查）"
+        elif handled:
+            detail = f"：{first_exc[:90]}" if first_exc else ""
+            verdict = (f"无未捕获异常（另有 {handled} 处异常是 logger.exception 记下来的，"
+                       f"进程没有因此退出{detail}）")
+        else:
+            verdict = "无崩溃痕迹（升级/重启属正常行为）"
         conclusions.append(f"启动次数：{startups} 次{span} —— {verdict}")
     else:
         conclusions.append("启动次数：日志中未见 —— 日志可能被截断，或服务从未成功启动")

@@ -128,6 +128,48 @@
       <p class="muted">相关代码：<code>macos/launcher.py:load_env（相对 FTDI 目录经 runtime_path 解析）</code></p>
     </article>
   <h2>按编号的答复</h2>
+    <article class="card" id="20261210-081114-7799">
+      <header>
+        <span class="id">20261210-081114-7799</span>
+        <span class="badge ok">已答复</span>
+        <span class="muted">使用问题 · 2026-12-10 08:20</span>
+      </header>
+      <h3>没有瀑布图了？</h3>
+      <p class="verdict">瀑布图的真频谱从未启动：子树里一条过期环境变量告警被打印到 scope_pipe 的协议通道（stdout），父进程把 &quot;Warn&quot; 当成帧长、每秒重启一次子进程，任何一帧都没有送到界面</p>
+      <h4>诊断</h4>
+      <ul>
+        <li>子进程根本没跑起来：`scope_pipe exited (frames=0, connected=False)` 每次都紧跟在 `Starting scope_pipe subprocess` 之后约 300 ms，全程 `frames=0`，所以 FT4222 与 FTDI 库压根没被访问过 —— 不是硬件/库缺失。</li>
+        <li>协议通道被文本污染：`bad frame length 1466004078` = 0x57 0x61 0x72 0x6E = ASCII &quot;Warn&quot;，后面几条分别是 &quot;ing:&quot; &quot; MRR&quot; &quot;C_SU&quot; … 拼起来就是 `Warning: MRRC_SUNSDR_SAMPLE_RATE must be one of (39062, …)`；这一条是 `config.py:_env_choice` 的输出（`config.py:222`），而 `backends/ft710/scope_pipe.py` 的 stdout **就是**长度前缀帧流。</li>
+        <li>每轮重启打印的 21–24 条长度值完全相同（1466004078/1768843086/541938258…），说明是子进程 import 期一次性打印的同一段文本，而不是随机损坏。</li>
+        <li>触发源是配置残留：`env.json` 里 `radio.model=ft710`、`scope_type=ft4222`、`serial_connected=true`，而同一份日志里 `backends.sunsdr.engine: SEC boot failed; falling back to plaintext` 刷了 7227 次 + `TimeoutError: SEC handshake: no reply for arg=0` —— 这台盒子上一轮是按 SunSDR2 DX 跑的，env 文件里留着上一棵树合法、这棵树不合法的 `MRRC_SUNSDR_SAMPLE_RATE=96000`。</li>
+        <li>后果与现象一一对应：`summary.txt` 的「频谱：出现 S 表合成回退」+ `scope_pipe: first frame received — spectrum active` 从未出现 → 界面只有合成的 S 表曲线，看起来就是「没有瀑布图了」。</li>
+        <li>历史对照：本仓 `config.py:_warn` 的 docstring、`backends/ft710/scope_pipe.py:38-44`、`scope_producer.py:_describe_header` 与 `tests/test_scope_pipe_channel.py` 头部都逐字记录了这个包号 `20261210-081114-7799`（1472 条 `bad frame length`、66 次重启/86 s），修复（`_warn` 改 stderr + 子进程 `os.dup2` 把 stdout 让给协议、误读帧头只报一次 desync 并渲染成可读文本）目前只在工作树里，`CHANGELOG.md` 无对应条目 ⇒ 1.29.14 不含该修复。</li>
+        <li>与瀑布无关的噪音（不必处理成主因）：7257 条 SunSDR traceback 是上一轮配置的后遗症；`RX gain +19 dB is clipping the signal (393/3840 samples clipped …)` 是另一个需要调低的问题。</li>
+      </ul>
+      <h4>你要做的</h4>
+      <ul>
+        <li>1) 在盒子上把过期机型配置清掉：`sudo nano /opt/mrrc_modern/env/mrrc.env`，删掉（或注释）所有 `MRRC_SUNSDR_*` 行（至少 `MRRC_SUNSDR_SAMPLE_RATE=96000`；若这台仍要用 SunSDR2 DX，则改成告警里列出的合法值并保留 `MRRC_SUNSDR_SEC=1`），确认 `MRRC_RADIO_MODEL=ft710`、`MRRC_SERIAL_PORT` 指向 FT-710 的 CAT 口。</li>
+        <li>2) 重启服务让新 env 生效：在 ☰ 菜单里打开「连接设置」保存一次（会触发重启），或 `sudo reboot`。</li>
+        <li>3) 验证：刷新页面后日志里应出现 `scope_pipe: first frame received — spectrum active` 与 `Spectrum client connected`，且不再有 `bad frame length 1466004078`；瀑布应恢复。若仍全是 `bad frame length`，把日志里那 4 个字节贴出来（修复后的版本会直接显示成文本 `… &#x27;Warn…&#x27; (text, not a frame length)`）。</li>
+        <li>4) 顺手把 ☰ 菜单里的 RX 电平从 +19 dB 调低（日志 `RX gain +19 dB is clipping the signal`），否则接收音频一直在削顶。</li>
+        <li>5) （推荐）升级到包含该修复的版本：修复只存在于工作树、尚无发布版本号，因此升级前请先按 1)–3) 处理 —— 这一条 env 清理本身就是现场的根治办法。</li>
+      </ul>
+      <details><summary>原始证据</summary>
+      <ul>
+        <li class="ev">2026-12-10 08:11:06,482 [INFO] mrrc.backend.ft710.scope: scope_pipe subprocess started (pid=2010)</li>
+        <li class="ev">2026-12-10 08:11:06,951 [WARNING] mrrc.backend.ft710.scope: scope_pipe exited (frames=0, connected=False)</li>
+        <li class="ev">2026-12-10 08:11:06,941 [WARNING] mrrc.backend.ft710.scope: scope_pipe: bad frame length 1466004078</li>
+        <li class="ev">2026-12-10 08:11:06,942 … bad frame length 1768843066 / 541938258 / 541938258 …（每轮完全相同）</li>
+        <li class="ev">2026-12-09 23:59:57,147 [ERROR] backends.sunsdr.engine: SunSDR engine: SEC boot failed; falling back to plaintext</li>
+        <li class="ev">TimeoutError: SEC handshake: no reply for arg=0</li>
+        <li class="ev">diagnostics/summary.txt: 频谱：出现 S 表合成回退 —— 真实频谱（FT4222 / CI-V 0x27）未工作；Traceback：7227 条</li>
+        <li class="ev">diagnostics/env.json: &quot;version&quot;: &quot;1.29.14&quot;, &quot;radio&quot;: {&quot;model&quot;: &quot;ft710&quot;, &quot;scope_type&quot;: &quot;ft4222&quot;, &quot;serial_connected&quot;: true}</li>
+        <li class="ev">2026-12-10 08:11:04,832 [WARNING] mrrc.audiolevels: audio levels: RX gain +19 dB is clipping the signal (393/3840 samples clipped in the last block; totals 468927/1443840)</li>
+        <li class="ev">仓库：config.py:_warn docstring — “a stale MRRC_SUNSDR_SAMPLE_RATE=96000 … printed one such line and the box lost its entire waterfall (bundle 20261210-081114-7799)”</li>
+      </ul>
+      </details>
+      <p class="muted">相关代码：<code>config.py:_warn（print → sys.stderr）与 config.py:_env_choice:222（告警来源）；backends/ft710/scope_pipe.py:45-50（os.dup2 把 stdout 让给帧协议）；backends/ft710/scope_producer.py:_describe_header / _read_pipe（误读帧头只报一次 desync 并渲染文本）—— 修复已在工作树，1.29.14 不含</code></p>
+    </article>
     <article class="card" id="20261130-115602-afe8">
       <header>
         <span class="id">20261130-115602-afe8</span>
@@ -361,7 +403,7 @@
       <h4>诊断</h4>
       <ul>
         <li>这是『什么时候加』的问题，答案是不用等：CHANGELOG v1.28.62 写明『设置页新增「SCU-LAN10 网络接入」卡片：开关 + 地址/账号/口令 + 只握手不落盘的「测试连接」』，并写明『不再需要串口与声卡，MRRC_SCU_LAN=1 一个开关同时点亮四台』。该诊断包 env.json 的 version=1.28.95，server.log 有『update: applying 1.28.95』，说明这条能力已在用户手上的版本里。</li>
-        <li>这条卡片不是盒子专属：server.py 里 GET/POST /api/box/scu-lan、/api/box/scu-lan/test、/api/box/scu-lan/rx-source 只做 _verify_auth，没有任何『必须是盒子』的判定；static/settings.html 的卡片加载时直接调 /api/box/scu-lan。所以桌面版打开 https://127.0.0.1:8888/settings 就是同一页。</li>
+        <li>这条卡片不是盒子专属：server.py 里 GET/POST /api/box/scu-lan、/api/box/scu-lan/test、/api/box/scu-lan/rx-source 只做 _verify_auth，没有任何『必须是盒子』的判定；static/settings.html 的卡片加载时直接调 /api/box/scu-lan。所以桌面版打开 http://127.0.0.1:8888/settings 就是同一页。</li>
         <li>但官方文档把桌面版记成 env 入口：docs/scu_lan.md §4.2 标题是『env 文件（无设置页的环境，例如桌面版）』，CHANGELOG v1.28.63（FP50）也写着『主界面仍不显示这条链路状态（只在盒子设置页的卡片上），桌面版仍只有 env 入口』——文档与页面代码对桌面版的说法不一致，属于文档滞后，不是功能缺失（这一点不作为用户要等的理由）。</li>
         <li>支持范围只有四台：server.py 的 SCU_LAN_MODELS = (&quot;ft710&quot;, &quot;ftdx10&quot;, &quot;ftdx101d&quot;, &quot;ftdx101mp&quot;)；其它机型卡片会提示『这台盒子选的机型不支持 SCU-LAN10 接入』。</li>
         <li>顺带一个更该先解决的问题（同一份日志里 35573 条 ERROR 的来源）：server-prev.log 有『yaesu.scu_lan: SCU-LAN10 auth failed on [已隐去]:50000 — no auth answer within 5.0s (user &#x27;king7565&#x27;; the unit answers nothing on bad credentials)』，紧接着全是『Serial write error for &#x27;FA&#x27;/&#x27;MD0&#x27;/&#x27;SM0&#x27;: SCU-LAN10 session is down』。docs/scu_lan.md §7 第一条：单位对错口令不回应任何包，静默就是全部证据，出厂是 defaultuser/defaultuser。</li>
@@ -371,7 +413,7 @@
       <h4>你要做的</h4>
       <ul>
         <li>确认版本 ≥ 1.28.62（这台已是 1.28.95，够了）；桌面版直接装同一版本号的新包即可，不需要等新功能。</li>
-        <li>桌面版入口：浏览器打开 https://127.0.0.1:8888/settings（就是盒子的同一个设置页），找「SCU-LAN10 网络接入」卡片：勾上开关 → 填单位地址(IPv4) / 用户名 / 口令（出厂 defaultuser/defaultuser，留空表示不改动已存口令）→ 先点「测试连接」（只握手、不落盘，会回报会话号、CAT 回话、频谱/音频包数）→ 再点「保存」→ 按提示重启服务。</li>
+        <li>桌面版入口：浏览器打开 http://127.0.0.1:8888/settings（就是盒子的同一个设置页），找「SCU-LAN10 网络接入」卡片：勾上开关 → 填单位地址(IPv4) / 用户名 / 口令（出厂 defaultuser/defaultuser，留空表示不改动已存口令）→ 先点「测试连接」（只握手、不落盘，会回报会话号、CAT 回话、频谱/音频包数）→ 再点「保存」→ 按提示重启服务。</li>
         <li>如果页面上没有这张卡（旧版本，或提示机型不支持）：改桌面版用户数据目录里的 mrrc_modern.env，写入四行后重启服务：MRRC_SCU_LAN=1、MRRC_SCU_LAN_HOST=&lt;单位IPv4&gt;、MRRC_SCU_LAN_USER=defaultuser、MRRC_SCU_LAN_PASS=&lt;口令&gt;（如需改基址再加 MRRC_SCU_LAN_PORT=50000）。启动日志出现『CAT/scope/audio over the SCU-LAN10 at x.x.x.x:50000 (no serial port, no sound card)』即为生效；三个键缺任何一个会回落串口并在日志点名缺哪个。</li>
         <li>先修掉手上那台的登录失败：把你填的账号 king7565 换回单位真实账号（出厂 defaultuser/defaultuser，或雅司 FT-Control 里登录成功的那组）；单位端口 50000 起（+0..+3 由程序自己加），必须是 IPv4、同一网段、UDP 不被防火墙拦。</li>
         <li>电台侧菜单三件套（缺一条单位就不通）：CAT RATE=38400、CAT TIMEOUT=10 ms、CAT RTS=ON；并把电台的 scope display 打开，否则有 CAT 没瀑布。</li>
@@ -460,7 +502,7 @@
       </ul>
       <h4>你要做的</h4>
       <ul>
-        <li>先别在「连接设置」里找：用浏览器打开本机 `https://127.0.0.1:8888/settings`（局域网另一台机器用 `http://&lt;这台电脑IP&gt;:8888/settings`），滚到接近底部找「SCU-LAN10 网络接入」卡（顺序约为 音频电平 → CQ 录音 → 电台 → 实验机型的发射 → SCU-LAN10 网络接入 → 安全门禁）。</li>
+        <li>先别在「连接设置」里找：用浏览器打开本机 `http://127.0.0.1:8888/settings`（局域网另一台机器用 `http://&lt;这台电脑IP&gt;:8888/settings`），滚到接近底部找「SCU-LAN10 网络接入」卡（顺序约为 音频电平 → CQ 录音 → 电台 → 实验机型的发射 → SCU-LAN10 网络接入 → 安全门禁）。</li>
         <li>在卡片里勾上「用 SCU-LAN10 代替串口与声卡」，填单位的 IPv4 地址、用户名、口令、端口 50000（只填这一个，程序按 +1..+3 自己加），先点「测试连接」看是否回报会话号 / CAT 回话 / 频谱与音频包数，成功后再「保存」并等它自动重启。</li>
         <li>若卡片显示「这台盒子选的机型不支持 SCU-LAN10 接入」：去「连接设置」把机型选成 Yaesu FTDX101MP（实验性、仅接收）后再回来；若整页打不开或没有该卡，桌面版可退到 env：在 `%LOCALAPPDATA%\MRRC-Modern\mrrc_modern.env` 里加 `MRRC_SCU_LAN=1`、`MRRC_SCU_LAN_HOST`、`MRRC_SCU_LAN_USER`、`MRRC_SCU_LAN_PASS`、`MRRC_SCU_LAN_PORT=50000`，保存后重启程序（每个键在文件里只能出现一次）。</li>
         <li>同一时刻只能有一个客户端连单位：用我们的软件时先退出雅司官方 SCU-LAN10 软件（反之亦然），否则会互相顶掉会话；串口可以留空/留旧值（走 SCU-LAN 时被忽略）。</li>
@@ -2684,7 +2726,7 @@
     </article>
   <p class="muted">工作流看板：<a href="../board/">FDE 看板</a>（bug/需求分类 · 排期 · 后台实施结果）</p>
 
-  <p class="muted">最后更新：2026-11-30 12:11（自动生成，勿手改）</p>
+  <p class="muted">最后更新：2026-12-10 08:20（自动生成，勿手改）</p>
 
 <script>
   var cards = Array.prototype.slice.call(document.querySelectorAll('.card'));

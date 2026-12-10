@@ -4248,6 +4248,24 @@ async def _execute_set_command(field: str, value, ws: WebSocket):
                         scheduler and scheduler.skip_next_poll("tx_status", 1.0)
                         return
             else:
+                if _cq_player is not None and _cq_player.is_calling:
+                    # CQ owns the carrier (spec §6).  A browser tab that let go
+                    # of PTT <1.5 s ago still has its PTT watchdog running; it
+                    # sees CQ's tx_status=1 and re-sends ptt:false.  CQ keys via
+                    # TxSession (which leaves _ptt_key_ws unset), so without
+                    # this guard that watchdog unkeys the server's own call
+                    # (2026-12-10: `CQ aborted after 3/307 frames (0.1s)`).
+                    try:
+                        await ws.send_text(json.dumps({
+                            "type": "stateUpdate",
+                            "fields": {"tx_status": 1,
+                                       "ptt_keyed_by_other": True},
+                            "dirty": ["tx_status"],
+                            "ptt_keyed_by_other": True,
+                        }))
+                    except Exception:
+                        pass
+                    return
                 # Bounce guard: the socket that just keyed releasing within
                 # 400 ms is its own watchdog talking.  Honouring it produced
                 # 0.1 s transmissions (`frames=5`) whenever a browser tab was

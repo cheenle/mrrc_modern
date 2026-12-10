@@ -101,8 +101,11 @@ class SunSDRTxSessionContractTests(unittest.TestCase):
         source = _source(SunSDREngine, "start_tx")
         self.assertIn("return False", source)
         self.assertLess(source.index("return False"),
-                        source.index("_tx_pacer_task = asyncio.create_task"),
+                        source.index("self._ensure_tx_pacer()"),
                         "SunSDR start_tx now creates the pacer before deciding")
+        helper = _source(SunSDREngine, "_ensure_tx_pacer")
+        self.assertIn("_tx_pacer_task = asyncio.create_task", helper,
+                      "SunSDR _ensure_tx_pacer no longer owns pacer creation")
 
     def test_stop_tx_reaps_the_pacer_task(self):
         source = _source(SunSDREngine, "stop_tx")

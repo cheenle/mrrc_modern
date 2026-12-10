@@ -291,6 +291,69 @@ class CqUplinkExclusivityTests(_CqServerTestCase):
         player.abort.assert_not_awaited()
 
 
+class CqReleaseArbitrationTests(_CqServerTestCase):
+    """A browser PTT watchdog releasing after its own key-up must not unkey CQ."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self._saved_ptt = (server._ptt_key_ws, server._ptt_keyed_at,
+                           server.scheduler)
+        server._ptt_key_ws = None
+        server._ptt_keyed_at = 0.0
+        server.scheduler = None
+        import config
+        server._cq_player = server.CQPlayer(
+            asset_path=config.CQ_ASSET_PATH,
+            audio=self.audio,
+            key=server._cq_key,
+            unkey=server._cq_unkey,
+            is_transmitting=lambda: bool(server.radio.is_transmitting),
+            on_change=lambda snap: self.broadcast(),
+        )
+        self.assertTrue(server._cq_player.load())
+        server._cq_player._frames = server._cq_player._frames[:5]
+        bcast = mock.patch.object(server, "_broadcast_state", mock.AsyncMock())
+        bcast.start()
+        self.addCleanup(bcast.stop)
+
+    async def asyncTearDown(self):
+        server._ptt_key_ws, server._ptt_keyed_at, server.scheduler = self._saved_ptt
+        await super().asyncTearDown()
+
+    async def test_foreign_ptt_false_during_cq_is_refused_and_cancels_watchdog(self):
+        watcher = _FakeWS()
+        await server._execute_set_command("cq", True, self.ws)
+        self.assertTrue(server._cq_player.is_calling)
+        try:
+            await server._execute_set_command("ptt", False, watcher)
+            self.assertNotIn(("ptt", False), self.cat.calls)
+            self.assertEqual(self.radio.tx_status, 1)
+            self.assertTrue(server._cq_player.is_calling)
+            self.assertTrue(any(
+                m.get("ptt_keyed_by_other") is True for m in watcher.messages),
+                watcher.messages)
+        finally:
+            await server._execute_set_command("cq", False, self.ws)
+        self.assertEqual(self.radio.tx_status, 0)
+
+    async def test_previous_keyer_ptt_false_during_cq_is_refused(self):
+        previous = _FakeWS()
+        server._ptt_key_ws = previous
+        server._ptt_keyed_at = 0.0
+        await server._execute_set_command("cq", True, self.ws)
+        try:
+            await server._execute_set_command("ptt", False, previous)
+            self.assertNotIn(("ptt", False), self.cat.calls)
+            self.assertEqual(self.radio.tx_status, 1)
+            self.assertTrue(server._cq_player.is_calling)
+            self.assertTrue(any(
+                m.get("ptt_keyed_by_other") is True for m in previous.messages),
+                previous.messages)
+        finally:
+            await server._execute_set_command("cq", False, self.ws)
+        self.assertEqual(self.radio.tx_status, 0)
+
+
 class CqStateTests(_CqServerTestCase):
     def test_asset_path_defaults_to_the_packaged_file(self):
         # Separator-independent: str(Path) uses backslashes on Windows, so

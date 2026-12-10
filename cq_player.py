@@ -252,6 +252,7 @@ class CQPlayer:
                 await self._finish("aborted", "unkeyed", graceful=False)
                 return
             fed = False
+            depth = 0
             if self._audio is None:
                 self._sent += 1
                 fed = True
@@ -277,6 +278,12 @@ class CQPlayer:
                         await self._broadcast()
                     depth = self._audio.tx_queue_frames()
             delay = t0 + self._sent * _TICK_S - loop.time()
+            if depth > 1:
+                # Never sleep past what the device actually holds: a DSP
+                # front-end (filter margin + packet rounding) lets `_sent`
+                # run ahead of the real queue, and sleeping to `t0 + sent*20ms`
+                # would drain the last packet before the next refill.
+                delay = min(delay, (depth - 1) * _TICK_S)
             if delay <= 0.0 and not fed:
                 delay = _BACKPRESSURE_POLL_S              # device behind: poll
             await asyncio.sleep(delay if delay > 0.0 else 0.0)

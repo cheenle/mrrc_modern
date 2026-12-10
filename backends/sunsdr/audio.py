@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import threading
 import time
 from typing import Optional
@@ -37,6 +38,7 @@ import numpy as np
 from audio_resample import StreamingPcmResampler
 from backends.sunsdr.dsp import AUDIO_RATE
 from backends.sunsdr.engine import SunSDREngine
+from backends.sunsdr.protocol import IQ_SAMPLES_PER_PACKET
 from opus_rx import (
     AUDIO_TAG_PCM,
     AUDIO_TAG_OPUS,
@@ -347,10 +349,25 @@ class SunSDRAudioHandler:
         }
 
     def tx_queue_frames(self) -> int:
-        """Backpressure signal for server-side producers (CQ player)."""
+        """Backpressure signal in 20 ms frames (CQ player, FT8 TX sink).
+
+        ``engine._tx_queue`` holds 200-sample IQ packets at ``sample_rate / 2``
+        (4.167 ms each at 96 kHz RX), not 20 ms audio frames.  Returning the
+        raw packet count overstated depth ~4.8x: three CQ frames (9 packets)
+        looked like 9 frames (> CQ_LOW_WATER_FRAMES), so the pump stopped
+        before the engine's 60-packet prime target and the call died at
+        ``written=3`` (2026-12-10 field).
+        """
         if not self._engine.tx_active:
             return 0
-        return len(self._engine._tx_queue)
+        # Only *packed* IQ is drainable by the radio's 0x0041 pull: samples
+        # still inside TXModulator's 1248-sample Hilbert window cannot be
+        # sent yet, and counting them overstates the cushion by ~26 ms.
+        iq_samples = len(self._engine._tx_queue) * IQ_SAMPLES_PER_PACKET
+        if iq_samples <= 0:
+            return 0
+        audio_samples = iq_samples * (AUDIO_RATE * 2) / int(self._engine.sample_rate)
+        return max(1, math.ceil(audio_samples / TX_FRAME_SAMPLES))
 
     def has_pending_tx_audio(self) -> bool:
         return bool(self._engine.tx_active)

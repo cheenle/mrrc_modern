@@ -25,6 +25,7 @@ field bugs):
 """
 from __future__ import annotations
 
+import math
 import struct
 from typing import Optional, Union
 
@@ -365,6 +366,42 @@ def parse_telemetry(raw: bytes) -> Optional[dict]:
         # Expected parse failures only (truncated buffer, bad value/type).
         # A programming error must propagate, not be swallowed as "no data".
         return None
+
+
+def parse_sec_sensors(payload: bytes) -> Optional[dict]:
+    """Parse MCU 97 / ExpertSDR3 2.0 ``sdr_sens_t`` (28-byte payload of 0x0018).
+
+    Layout confirmed against ``HardwareSunSDR2dx::onSensors`` (0x62584 in
+    ``libSunSDR2dx.dylib``) and a live 7.074 MHz TX capture (2026-12-10):
+
+    - ``+0x06`` u16 LE: supply voltage x10 (13.4 V RX, 12.9 V under PA load)
+    - ``+0x08`` u16 LE: PA drain current x10 (0.8 A RX, 9.7 A TX)
+    - ``+0x0C`` f32 LE: PA temperature degC (37 -> 38 C)
+    - ``+0x10`` f32 LE: forward power W
+    - ``+0x14`` f32 LE: SWR (vendor adds swrCorrection and clamps to 1.0..11.0)
+    - ``+0x18`` f32 LE: peak power W (vendor meter shows ``max(+0x10, +0x18)``)
+
+    Returns None on a short frame or non-finite float — never fabricate a
+    meter reading from garbage.
+    """
+    if len(payload) < 28:
+        return None
+    try:
+        volts_raw, amps_raw = struct.unpack_from("<HH", payload, 6)
+        temp_c, fwd_w, swr, peak_w = struct.unpack_from("<ffff", payload, 12)
+    except struct.error:
+        return None
+    if not all(math.isfinite(v) for v in (temp_c, fwd_w, swr, peak_w)):
+        return None
+    return {
+        "forward_w": max(0.0, float(fwd_w)),
+        "peak_w": max(0.0, float(peak_w)),
+        "avg_w": max(0.0, float(fwd_w)),
+        "swr": max(1.0, min(11.0, float(swr))),
+        "volts": volts_raw / 10.0,
+        "amps": amps_raw / 10.0,
+        "pa_temp_c": float(temp_c),
+    }
 
 
 def parse_rx_packet(raw: bytes) -> Optional[dict]:

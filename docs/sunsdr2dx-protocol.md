@@ -635,3 +635,14 @@ TX 的完整条件（独立 `tx_port`、`0x001D=1` 会话、`0x001E(01)` 1 Hz �
 `0x002E` 不阻塞、语音 PTT 时 `0x0031` byte[0]=0、410 B `0x0041` 请求-应答回显 `seq`）
 详见 `docs/sunsdr2dx-command-table.md`。20% 驱动 1 kHz 单音 ATR-1000 实测 0 → 17 W → 0 W，
 100% 驱动实测 75–76 W。
+
+### 11.7 `0x0018` 传感器流与上行背压（2026-12-10 补）
+
+SEC 会话进入稳态后，电台以 50 Hz 推送密封 `0x0018`（28 B `sdr_sens_t`），提供真实的
+供电电压、PA 电流、PA 温度、前向/峰值功率与 SWR（字段表见 `docs/sunsdr2dx-command-table.md`，
+由 `HardwareSunSDR2dx::onSensors` @ `0x62584` 确认）。引擎逐帧更新 `latest_telemetry`，
+对 UI 的 `telemetry` 事件按 5 Hz 节流；SEC 模式下 `has_vd_id_meters=True`。
+
+SEC 的上行 IQ 完全由电台 240 Hz `0x0041` 拉取驱动：初始预充 4 包（~17 ms）、再预充 2 包，
+`tx_queue_frames()` 以 20 ms 帧等效值上报已打包 IQ 深度，使一键 CQ 与 FT8 的低水位泵
+（≤4 帧）既能即时起振又不会因睡眠越过实际存量而欠载。

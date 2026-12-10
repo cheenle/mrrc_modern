@@ -86,6 +86,7 @@ from .protocol import (
     build_tx_frequency,
     drive_byte,
     parse_rx_packet,
+    parse_sec_sensors,
 )
 from . import sec, sec_boot
 from . import discovery
@@ -95,6 +96,15 @@ logger = logging.getLogger(__name__)
 #: SEC（MCU 97 受保护通道）用的产品码，同时也是握手帧头里的 magic（u16 LE）。
 SEC_PRODUCT = 0xFF32
 SEC_PREFERRED_IF_HZ = 24_100.0
+# MCU 97 pulls one 200-sample IQ frame every 1/240 s via 0x0041.  The 1.x
+# 60-packet prime (250 ms) exceeds what a low-water-mark producer (CQ / FT8,
+# <= 4 frames = 80 ms) will ever queue, deadlocking the call at 0 W; 4 packets
+# (~17 ms) covers LAN jitter without adding audible voice delay.
+SEC_TX_PRIME_PACKETS = 4
+SEC_TX_REPRIME_PACKETS = 2
+# 0x0018 sensors stream at 50 Hz; latest_telemetry is updated every frame,
+# but the UI broadcast callback is rate-limited so meters don't flood WS.
+TELEMETRY_EVENT_INTERVAL_S = 0.2
 
 DEFAULT_FREQ_HZ = 7_074_000.0
 DEFAULT_DRIVE_PCT = 100
@@ -381,7 +391,7 @@ class SunSDREngine:
         self._tx_drain = False
         self._tx_pacer_task: Optional[asyncio.Task] = None
         self._tx_primed = False
-        self._tx_prime_target = self.tx_prime_packets
+        self._tx_prime_target = self._initial_prime_target()
         self.tx_priming_packets = 0
         self.tx_reprime_count = 0
 
@@ -753,13 +763,21 @@ class SunSDREngine:
             st.setdefault("by_cmd", {})[cmd] = inner[18:]
             if cmd == 0x0010:
                 self._confirm_ptt_ack(struct.unpack_from("<i", inner, 10)[0])
+            elif cmd == 0x0018:
+                sensors = parse_sec_sensors(inner[18:])
+                if sensors is not None:
+                    self._handle_telemetry(sensors)
             elif cmd == 0x001E:
                 # ee::sdr::PingPong (0xa6104/0xa6318): the radio pings 0x001E(01)
                 # at 1 Hz; missing ~2 s of replies drops the session to -2 NACKs
                 # and stops the 410 B 0x0041 TX request loop.
                 self._send_runtime_cmd(0x001E, inner[18:19] or b"\x01")
-            logger.info("SEC ← 设备 cmd=0x%04X 载荷=%s",
-                        cmd, inner[18:50].hex().upper())
+            if cmd in (0x0018, 0x001E):
+                logger.debug("SEC ← 设备 cmd=0x%04X 载荷=%s",
+                             cmd, inner[18:50].hex().upper())
+            else:
+                logger.info("SEC ← 设备 cmd=0x%04X 载荷=%s",
+                            cmd, inner[18:50].hex().upper())
 
     async def _await_sec_payload(self, arg: int, timeout: float = 6.0) -> bytes:
         """等握手阶段 ``arg`` 的回包；超时抛 asyncio.TimeoutError。"""
@@ -992,6 +1010,16 @@ class SunSDREngine:
                 return bytes(b)
         return bytes(20)
 
+    def _initial_prime_target(self) -> int:
+        if self._sec_mode():
+            return min(self.tx_prime_packets, SEC_TX_PRIME_PACKETS)
+        return self.tx_prime_packets
+
+    def _reprime_target(self) -> int:
+        if self._sec_mode():
+            return min(self.tx_reprime_packets, SEC_TX_REPRIME_PACKETS)
+        return self.tx_reprime_packets
+
     def _confirm_ptt_ack(self, status: int = 0) -> None:
         if status == 0 and self.ptt_requested and not self.ptt_confirmed:
             self.ptt_confirmed = True
@@ -1039,10 +1067,10 @@ class SunSDREngine:
                     self._tx_primed = True
                 if self._tx_primed and self._tx_queue:
                     payload = self._tx_queue.popleft()
-                elif self._tx_primed:
+                elif self._tx_primed and not self._tx_drain:
                     self.underruns += 1
                     self._tx_primed = False
-                    self._tx_prime_target = self.tx_reprime_packets
+                    self._tx_prime_target = self._reprime_target()
                     self.tx_reprime_count += 1
                 if payload is not None:
                     body = _to_int16_iq(payload)
@@ -1236,7 +1264,11 @@ class SunSDREngine:
                 self._emit("ptt_confirmed", {"ptt": confirmed})
         else:
             self.latest_telemetry = parsed
-            self._emit("telemetry", parsed)
+            now = time.monotonic()
+            if (now - getattr(self, "_last_telemetry_emit_ts", 0.0)
+                    >= TELEMETRY_EVENT_INTERVAL_S):
+                self._last_telemetry_emit_ts = now
+                self._emit("telemetry", parsed)
 
     # ── control surface ──────────────────────────────────────────
 
@@ -1631,7 +1663,7 @@ class SunSDREngine:
         self._tx_queue.clear()
         self._tx_drain = False
         self._tx_primed = False
-        self._tx_prime_target = self.tx_prime_packets
+        self._tx_prime_target = self._initial_prime_target()
         if self._tx_stop.is_set():
             # stop() 之后重启会话才会走到这里
             self._tx_stop.clear()

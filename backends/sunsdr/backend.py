@@ -156,6 +156,23 @@ def _volts_to_raw(volts: float) -> int:
     return int(round(max(0.0, min(255.0, volts / METER_FULL_SCALE_V * 255.0))))
 
 
+def _swr_to_raw(swr: float) -> int:
+    return int(round(max(0.0, min(9.0, swr - 1.0)) / 9.0 * 255.0))
+
+
+def _amps_to_raw(amps: float) -> int:
+    return int(round(max(0.0, min(25.0, amps)) / 25.0 * 255.0))
+
+
+def _telemetry_power_w(t: dict) -> Optional[float]:
+    fwd = t.get("forward_w")
+    peak = t.get("peak_w")
+    if fwd is None and peak is None:
+        return None
+    # HardwareSunSDR2dx::onSensors drives setPowerSwr with max(+0x10, +0x18).
+    return max(float(fwd or 0.0), float(peak or 0.0))
+
+
 def _raw_to_s_unit(raw: int) -> int:
     # Same convention as the other backends: S9 = -73 dBm, 6 dB per S.
     return max(0, int((_raw_to_s_db(raw) + 127.0) // 6))
@@ -682,13 +699,38 @@ class SunSDR2DXController:
     def tx_meter_items(self) -> list:
         async def _power(timeout=None):
             t = self._engine.latest_telemetry
-            if not t or "forward_w" not in t:
+            w = _telemetry_power_w(t) if t else None
+            return None if w is None else _watts_to_raw(w)
+
+        async def _swr(timeout=None):
+            t = self._engine.latest_telemetry
+            if not t or "swr" not in t:
                 return None
-            return _watts_to_raw(t["forward_w"])
-        return [("Power", "power_meter", _power)]
+            return _swr_to_raw(t["swr"])
+
+        async def _amps(timeout=None):
+            t = self._engine.latest_telemetry
+            if not t or "amps" not in t:
+                return None
+            return _amps_to_raw(t["amps"])
+
+        items = [("Power", "power_meter", _power)]
+        if self._engine._sec_mode():
+            items.append(("SWR", "swr_meter", _swr))
+            items.append(("Id", "id_meter", _amps))
+        return items
 
     def always_meter_items(self) -> list:
-        return [("S", "s_meter", self.get_s_meter)]
+        async def _volts(timeout=None):
+            t = self._engine.latest_telemetry
+            if not t or "volts" not in t:
+                return None
+            return _volts_to_raw(t["volts"])
+
+        items = [("S", "s_meter", self.get_s_meter)]
+        if self._engine._sec_mode():
+            items.append(("Vd", "vd_meter", _volts))
+        return items
 
     # ── Bulk state query ─────────────────────────────────────────
 
@@ -714,10 +756,15 @@ class SunSDR2DXController:
         }
         t = self._engine.latest_telemetry
         if t:
-            if "forward_w" in t:
-                sync["power_meter"] = _watts_to_raw(t["forward_w"])
+            w = _telemetry_power_w(t)
+            if w is not None:
+                sync["power_meter"] = _watts_to_raw(w)
+            if "swr" in t:
+                sync["swr_meter"] = _swr_to_raw(t["swr"])
             if "volts" in t:
                 sync["vd_meter"] = _volts_to_raw(t["volts"])
+            if "amps" in t:
+                sync["id_meter"] = _amps_to_raw(t["amps"])
         # from_sync_result drops None values; so does this dict — a field
         # with no real reading (e.g. s_meter before the first IQ block) is
         # omitted rather than reported as None.
@@ -770,10 +817,15 @@ class SunSDR2DXBackend(RadioBackend):
         try:
             if name == "telemetry":
                 t = payload or {}
-                if "forward_w" in t:
-                    cb("power_meter", _watts_to_raw(t["forward_w"]))
+                w = _telemetry_power_w(t)
+                if w is not None:
+                    cb("power_meter", _watts_to_raw(w))
+                if "swr" in t:
+                    cb("swr_meter", _swr_to_raw(t["swr"]))
                 if "volts" in t:
                     cb("vd_meter", _volts_to_raw(t["volts"]))
+                if "amps" in t:
+                    cb("id_meter", _amps_to_raw(t["amps"]))
             elif name == "ptt_confirmed":
                 # While TUNE holds the key the WS tune flow owns
                 # tx_status=2; a device confirm would downgrade it to 1.
@@ -816,7 +868,9 @@ class SunSDR2DXBackend(RadioBackend):
             has_radio_power=False,
             has_nr_level=bool(self._engine.wdsp_available()),
             has_nb_level=True,
-            has_vd_id_meters=False,
+            # MCU 97 (0x0018 sdr_sens_t) reports real supply V and PA drain A;
+            # 1.x 0x1F00 has no current sensor, so keep the row hidden there.
+            has_vd_id_meters=self._engine._sec_mode(),
             vfo_b_direct=False,
             filter_model="width_table",
             att_steps=(),
@@ -830,7 +884,9 @@ class SunSDR2DXBackend(RadioBackend):
             verified=VERIFIED,
             tx_gated=not (config.ALLOW_UNVERIFIED_TX or VERIFIED),
             dual_rx=False,
-            unverified_meters=("s_meter", "power", "vd"),
+            unverified_meters=(("s_meter", "power", "vd", "id", "swr")
+                               if self._engine._sec_mode()
+                               else ("s_meter", "power", "vd")),
             audio_gain_boost=1.0,
         )
 

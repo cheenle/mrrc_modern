@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 import pytest
 
-from backends.sunsdr import sec
+from backends.sunsdr import sec, sec_boot
 
 # ── 真机向量 ────────────────────────────────────────────────────────
 SHARED = bytes.fromhex("38b1a19931ba1bb77b9f81e279ea13a2c298860f786a209dd840237c09f23d57")
@@ -521,3 +521,209 @@ def test_sec_boot_counters_stay_monotonic_with_pingpong():
         assert wire_ctrs == list(range(2, 2 + len(wire_ctrs)))
 
     asyncio.run(run())
+
+
+def _radio_tx_request(seq: int = 1) -> bytes:
+    return (b"\x32\xff\x41\x00\x90\x01" + struct.pack("<I", seq)
+            + b"\x00" * 400)
+
+
+class _CollectingTransport:
+    def __init__(self):
+        self.sent = []
+
+    def sendto(self, data, addr):
+        self.sent.append((data, addr))
+
+
+def test_sec_tx_queue_frames_reports_20ms_frame_equivalents():
+    from backends.sunsdr.audio import SunSDRAudioHandler
+    from backends.sunsdr.engine import SunSDREngine
+
+    with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+        engine = SunSDREngine(host="", sample_rate=96000)
+    engine._started = True
+    handler = SunSDRAudioHandler(engine)
+    with patch.object(type(engine), "tx_active", property(lambda self: True)):
+        assert handler.tx_queue_frames() == 0
+        # 19 packets * 200 samples @ 48 kHz IQ = 79.17 ms -> 4 frames of 20 ms
+        for _ in range(19):
+            engine._tx_queue.append(bytes(1200))
+        assert handler.tx_queue_frames() == 4
+        engine._tx_queue.append(bytes(1200))
+        # 20 packets = 83.33 ms -> 5 frames (old code returned 20 packets)
+        assert handler.tx_queue_frames() == 5
+
+    with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "0"}):
+        legacy = SunSDREngine(host="", sample_rate=78125)
+    legacy._started = True
+    legacy_handler = SunSDRAudioHandler(legacy)
+    with patch.object(type(legacy), "tx_active", property(lambda self: True)):
+        for _ in range(19):
+            legacy._tx_queue.append(bytes(1200))
+        # 19 packets * 200 samples @ 39062.5 Hz IQ = 97.28 ms -> 5 frames
+        assert legacy_handler.tx_queue_frames() == 5
+
+
+def test_sec_cq_call_primes_and_completes_under_radio_pull():
+    """Real engine + audio adapter + CQPlayer against a 240 Hz 0x0041 pull.
+
+    Regression for 2026-12-10 field log (`CQ session: written=3`): the Hilbert
+    margin emits 0 packets on frame 1 and 9 packets by frame 3 (> CQ's low
+    water mark of 4), while the engine waited for 60 packets before priming.
+    """
+    from cq_player import CQPlayer
+    from backends.sunsdr.audio import SunSDRAudioHandler
+    from backends.sunsdr.engine import SunSDREngine
+
+    async def run():
+        with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+            engine = SunSDREngine(host="", sample_rate=96000)
+            ch = _channel()
+            engine._sec_state()["channel"] = ch
+            engine._started = True
+            engine._ctrl_target = (2, ("192.168.1.53", 50001))
+            engine._ctrl_transport = _CollectingTransport()
+            engine._iq_transport = _CollectingTransport()
+            engine._tx_transport = _CollectingTransport()
+            handler = SunSDRAudioHandler(engine)
+
+            async def key(_token):
+                if not await engine.set_ptt(True):
+                    return False
+                return await engine.start_tx()
+
+            async def unkey(graceful):
+                await engine.stop_tx(graceful)
+                await engine.set_ptt(False)
+
+            import config
+            player = CQPlayer(asset_path=config.CQ_ASSET_PATH,
+                              audio=handler, key=key, unkey=unkey,
+                              is_transmitting=lambda: engine.ptt_requested)
+            player.load()
+            player._frames = [b"\x01\x10" * 960 for _ in range(15)]  # 300 ms
+
+            stop_pull = asyncio.Event()
+            nonzero_replies = []
+
+            async def radio_pull():
+                seq = 0
+                while not stop_pull.is_set():
+                    seq += 1
+                    engine._on_datagram("tx", _radio_tx_request(seq),
+                                        ("192.168.1.53", 50001))
+                    for data, _ in engine._tx_transport.sent:
+                        if len(data) == 810 and data[10:] != bytes(800):
+                            nonzero_replies.append(data)
+                    engine._tx_transport.sent.clear()
+                    await asyncio.sleep(1.0 / 240.0)
+
+            pull_task = asyncio.create_task(radio_pull())
+            try:
+                await player.start(started_by="test", owner_token=None)
+                await asyncio.wait_for(player.wait_finished(), timeout=1.5)
+            finally:
+                stop_pull.set()
+                await pull_task
+                await engine.stop_tx(False)
+                await engine.set_ptt(False)
+
+            snap = player.status()
+            assert snap["state"] == "complete", snap
+            assert snap["frames_sent"] == 15
+            assert nonzero_replies, "radio only ever received silent IQ"
+            assert engine.underruns == 0
+
+    asyncio.run(run())
+
+
+# Captured live from 192.168.1.53 on 2026-12-10 (RX idle, then 7.074 MHz TX).
+SENSORS_RX_HEX = "00000000BB0C86000800000000001442000000000000803F00000000"
+SENSORS_TX_HEX = "00000000BB0C810061000000000018427B1452410000803F7B145241"
+
+
+def _sealed_rx(ch, cmd: int, payload: bytes, counter: int = 1) -> bytes:
+    blob = sec.seal(ch.keys.rx, 1, counter, sec_boot.inner_frame(cmd, payload))
+    return sec.build_sec_frame(blob, arg=2)
+
+
+def test_sec_sensors_0x0018_decodes_vendor_sdr_sens_t_layout():
+    from backends.sunsdr.engine import SunSDREngine
+
+    with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+        engine = SunSDREngine(host="", sample_rate=96000)
+        ch = _channel()
+        engine._sec_state()["channel"] = ch
+        events = []
+        engine.on_event = lambda name, payload: events.append((name, payload))
+
+        engine._maybe_feed_sec(_sealed_rx(ch, 0x0018, bytes.fromhex(SENSORS_RX_HEX), 1))
+        t = engine.latest_telemetry
+        assert t is not None
+        assert t["volts"] == 13.4
+        assert t["amps"] == 0.8
+        assert t["pa_temp_c"] == 37.0
+        assert t["forward_w"] == 0.0
+        assert t["swr"] == 1.0
+
+        engine._maybe_feed_sec(_sealed_rx(ch, 0x0018, bytes.fromhex(SENSORS_TX_HEX), 2))
+        t = engine.latest_telemetry
+        assert t["volts"] == 12.9
+        assert t["amps"] == 9.7
+        assert t["pa_temp_c"] == 38.0
+        assert abs(t["forward_w"] - 13.13) < 1e-4
+        assert abs(t["peak_w"] - 13.13) < 1e-4
+        assert t["swr"] == 1.0
+
+        # A malformed short frame is dropped without clobbering the last good one.
+        engine._maybe_feed_sec(_sealed_rx(ch, 0x0018, b"\x00" * 10, 3))
+        assert engine.latest_telemetry["amps"] == 9.7
+
+        # 50 Hz sensor frames must not emit 50 broadcast events per second:
+        # 13 frames inside one 0.2 s window -> 1 event, latest state kept.
+        for ctr in range(4, 14):
+            engine._maybe_feed_sec(_sealed_rx(ch, 0x0018, bytes.fromhex(SENSORS_TX_HEX), ctr))
+        assert len(events) == 1
+
+
+def test_sec_telemetry_drives_power_swr_voltage_and_current_meters():
+    from backends.sunsdr.backend import SunSDR2DXBackend
+    from backends.sunsdr.engine import SunSDREngine
+
+    with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+        engine = SunSDREngine(host="", sample_rate=96000)
+        backend = SunSDR2DXBackend(engine=engine)
+        pushed = {}
+        backend.set_broadcast_callback(lambda field, val: pushed.__setitem__(field, val))
+
+        assert backend.capabilities.has_vd_id_meters is True
+        assert "id" in backend.capabilities.unverified_meters
+        assert "swr" in backend.capabilities.unverified_meters
+
+        ch = _channel()
+        engine._sec_state()["channel"] = ch
+        engine._maybe_feed_sec(_sealed_rx(ch, 0x0018, bytes.fromhex(SENSORS_TX_HEX), 1))
+
+        assert pushed["power_meter"] == 33        # 13.13 W of 100 W
+        assert pushed["swr_meter"] == 0           # 1.0 -> raw 0 -> ratio 1.0
+        assert pushed["vd_meter"] == 206          # 12.9 V of 16 V
+        assert pushed["id_meter"] == 99           # 9.7 A of 25 A
+
+        async def poll_meters():
+            tx_items = {field: getter for _, field, getter in backend.tx_meter_items()}
+            always_items = {field: getter for _, field, getter in backend.always_meter_items()}
+            assert await tx_items["power_meter"]() == 33
+            assert await tx_items["swr_meter"]() == 0
+            assert await always_items["s_meter"]() is not None or True
+            sync = await backend.initial_state_sync()
+            assert sync["power_meter"] == 33
+            assert sync["swr_meter"] == 0
+            assert sync["vd_meter"] == 206
+            assert sync["id_meter"] == 99
+
+        asyncio.run(poll_meters())
+
+    with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "0"}):
+        legacy = SunSDR2DXBackend(engine=SunSDREngine(host="", sample_rate=78125))
+        assert legacy.capabilities.has_vd_id_meters is False

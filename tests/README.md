@@ -6,9 +6,9 @@ Automated test suite covering the core backend modules for MRRC Web Control
 (FT-710, the Icom CI-V family, the Yaesu SDR profile family, Xiegu, the
 SunSDR2 DX native network backend and the FlexRadio SmartSDR backend). All tests run
 **without hardware** — no radio, no serial port, no USB audio device needed.
-4580 tests across 207 test modules (totals re-read from the full `unittest discover` run on
-2026-12-10, macOS, including the scope-pipe frame-channel guard and the support
-bundle's crash-vs-logged-exception triage;
+4592 tests across 208 test modules (totals re-read from the full `unittest discover` run on
+2026-12-10, macOS, including the scope-pipe frame-channel guard, the support
+bundle's crash-vs-logged-exception triage, and CQ PTT-watchdog release arbitration;
 re-measure with the snippet below after any lane lands). **That total is the `unittest` suite only** — the FT8 work-mode suite is pytest-only,
 so `unittest discover` collects none of it (see [FT8 Suite](#ft8-suite-pytest) below). The
 per-module sections below itemise 70 modules by number (1–70, plus one retired-section
@@ -76,15 +76,15 @@ that lacks those methods (real uvloop when installed, an instance patched to
 raise otherwise, so Windows CI is covered), and an AST scan fails the build on a
 new production `sock_sendto` / `sock_recvfrom` call site.
 
-### 1c. test_sunsdr2dx_sec.py — MCU 97 SEC（29 tests, pytest）
+### 1c. test_sunsdr2dx_sec.py — MCU 97 SEC（33 tests, pytest）
 
-真机向量覆盖产品密钥、KDF、AEAD 和四步握手；启动模板覆盖 30 条 `0x0029` 初始化轮询、`0x002E` 不阻塞、`start_data_t` 独立 `tx_port` 以及 `0x001E` 保活插入时计数器严格递增；运行时覆盖明文调谐、SEC 封装的 SSB 语音按键序列（`0x0031` byte[0]=0）、解封 `0x0010` ACK 确认、`0x001E(01)` PingPong 应答，以及 410 B `0x0041` 请求触发同 `seq` 的 810 B 应答并发往电台 `50001`。该文件使用 pytest 函数式用例，不计入上方 `unittest discover` 总数。2026-12-10 与其余 SunSDR 模块合计 **328 passed + 3 subtests**；RX（调谐/波段/瀑布/天线）与 TX（SSB 语音发射）均已在真机验收（20% 驱动 1 kHz 单音 ATR-1000 实测 0 → 17 W → 0 W）。
+真机向量覆盖产品密钥、KDF、AEAD 和四步握手；启动模板覆盖 30 条 `0x0029` 初始化轮询、`0x002E` 不阻塞、`start_data_t` 独立 `tx_port` 以及 `0x001E` 保活插入时计数器严格递增；运行时覆盖明文调谐、SEC 封装的 SSB 语音按键序列（`0x0031` byte[0]=0）、解封 `0x0010` ACK 确认、`0x001E(01)` PingPong 应答、410 B `0x0041` 请求触发同 `seq` 的 810 B 应答并发往电台 `50001`、20 ms 帧等效背压与真实引擎 + CQPlayer + 240 Hz 拉流零欠载回归，以及 `0x0018`（28 B `sdr_sens_t`）电压/电流/温度/功率/SWR 解析、5 Hz 事件节流和四路电表映射。该文件使用 pytest 函数式用例，不计入上方 `unittest discover` 总数。2026-12-10 与其余 SunSDR 模块合计 **332 passed + 3 subtests**；RX（调谐/波段/瀑布/天线）、TX（SSB 语音发射与一键 CQ 307 帧完整播完、ATR-1000 实测语音峰值 26 W、松键归零）与四路电表均已在真机验收。
 
 ## Test Results Summary
 
 | Metric | Value |
 | -------- | ------- |
-| Total tests | 4580 (full `unittest discover`, 2026-12-10, macOS — same figure as the Overview) |
+| Total tests | 4592 (full `unittest discover`, 2026-12-10, macOS — same figure as the Overview) |
 | Passed | full-suite result recorded by the 2026-11-17 terminal-audio count-sync run; platform-only skips as listed below |
 | Skipped | 8 on macOS in the 2026-11-17 run (optional Hamlib fake-radio peer, `packaging/payload`-absent cert-doctor case, `dist/`-absent box-image rule and other environment-gated cases); 19 on Windows (platform-only paths) |
 | Failed | 2 pre-existing `test_make_assistant_kb.FreshnessTests` cases (committed KB lags the newest box line — 1.28.91 at merge time, 1.28.92 after the FP79 release commit; reproduced on pre-merge main `df311603`, unrelated to the audio/terminal work) — otherwise 0 |
@@ -707,7 +707,7 @@ SDD coverage: AD-020, §9.2, §15
 | `CQAssetTests` | 9 | WAV parsing (mono/stereo, 8 kHz→48 kHz, bad rates), the 30 s length guard, corrupt/empty files, `status()` idle snapshot |
 | `CQPlaybackTests` | 6 | Key→feed→drain→unkey lifecycle, refusal while already calling, refusal without an asset, immediate abort (no graceful drain), external unkey (watchdog/TUNE) → `aborted`/`unkeyed`, backpressure (nothing fed while the device queue is deep) |
 
-### 55. test_cq_server.py — CQ Wiring and Frontend Contract (30 tests)
+### 55. test_cq_server.py — CQ Wiring and Frontend Contract (32 tests)
 
 SDD coverage: AD-020, §9.2, §15, I6
 
@@ -716,6 +716,7 @@ SDD coverage: AD-020, §9.2, §15, I6
 | `CqCommandTests` | 8 | TX gate first (message, no CAT write), start/abort routing, second start while calling, PTT/TUNE mutual exclusion, unavailable-asset error surface |
 | `CqKeyingTests` | 3 | `_cq_key` claims ownership + starts TX audio, releases on device failure; `_cq_unkey` drains gracefully and zeroes meters |
 | `CqUplinkExclusivityTests` | 4 | Mic frames dropped and counted while calling, passthrough otherwise, initiator-disconnect abort, bystander disconnect does not abort |
+| `CqReleaseArbitrationTests` | 2 | Foreign / previous-keyer `ptt:false` (browser PTT watchdog) during a CQ call is refused with `ptt_keyed_by_other`, never unkeys the call |
 | `CqStateTests` | 5 | `CQ_ASSET_PATH` default, `fullState.cq`, `_bind_cq_player()` wiring, broadcast no-op without clients, readiness logging in both states |
 | `CqFrontendContractTests` | 6 | Button in the PTT footer before TUNE, `sendCommand('cq'`, `cqState` + `fullState` ingestion, four rendered states, gated-model disabling, CSS |
 | `CqEndToEndTests` | 4 | Real player + real key/unkey callbacks + real bundled asset: full call (graceful stop, meters zeroed, `complete`), abort path without draining, bundled-asset usability |
@@ -948,7 +949,7 @@ SDD coverage: AD-030, spec §4.10
 | AD-016 Pluggable Backends (FT-710 + IC-7300) | test_backend_factory, test_config_ic7300, test_civ_codec, test_civ_controller, test_civ_scope, test_ic7300_runtime_reliability | 143 tests |
 | V2.10 HTTPS Bootstrap | test_ssl_bootstrap, test_windows_launcher (SSL) | 13 tests |
 | AD-017 Server-Side QSO Recording | test_recorder, test_recorder_api | 66 tests |
-| AD-020 One-Touch CQ Key | test_cq_player, test_cq_server | 45 tests |
+| AD-020 One-Touch CQ Key | test_cq_player, test_cq_server | 47 tests |
 | AD-018 Yaesu SDR Family (FTDX10 / FTDX101D / FTDX101MP / FTX-1F) | test_yaesu_profiles, test_yaesu_cat_core, test_yaesu_backend, test_yaesu_wiring, test_yaesu_fake_radio, test_diag_yaesu | 134 tests |
 | Preview Icom models + TX gate | test_civ_profiles, test_unverified_tx_gate, test_model_mismatch | 40 tests |
 | Listen-only role (/listen, §9.2) | test_listen_only | 31 tests |

@@ -341,6 +341,13 @@ class SunSDREngine:
         # Transport / task handles (None until start()).
         self._ctrl_transport: Optional[asyncio.DatagramTransport] = None
         self._iq_transport: Optional[asyncio.DatagramTransport] = None
+        # MCU 97 (2.0) requires start_data_t.tx_port != rx_port: it runs a
+        # dedicated TX request loop (410 B 0x0041 polls) on that socket only.
+        self._tx_transport: Optional[asyncio.DatagramTransport] = None
+        try:
+            self.bind_tx_port = int(os.getenv("MRRC_SUNSDR_TX_PORT", "50003"))
+        except ValueError:
+            self.bind_tx_port = 50003
         self._tasks: list = []
         self._started = False
         self._stream_counter = STREAM_COUNTER_START
@@ -524,6 +531,16 @@ class SunSDREngine:
                         self.local_host or "*", self.bind_iq_port, e)
                     self._close_transports()
                     return False
+            if self._sec_mode() and self._tx_transport is None:
+                try:
+                    self._tx_transport = await self._bind_udp(
+                        "tx", self.bind_tx_port, self._ctrl_target[0])
+                except OSError as e:
+                    logger.error(
+                        "SunSDR engine: cannot bind TX UDP %s:%s — %s",
+                        self.local_host or "*", self.bind_tx_port, e)
+                    self._close_transports()
+                    return False
             try:
                 # Serialize the boot against control writes (QSY/drive/PTT
                 # take the same lock) so a paced boot can never interleave
@@ -584,19 +601,24 @@ class SunSDREngine:
             if (self.ptt_requested or self.ptt_confirmed
                     or release_retry_pending):
                 try:
-                    self._send_control(self._ptt_frame(False))
+                    if self._sec_mode():
+                        self._send_runtime_cmd(0x0010, b"\x00")
+                    else:
+                        self._send_control(self._ptt_frame(False))
                 except Exception as e:
                     logger.warning("SunSDR engine: PTT release failed: %s", e)
             self.ptt_requested = False
             self.ptt_confirmed = False
-            # 让电台停流：**明文 `0x0001`（HW_INIT）+ 10 个零字节**。
-            # 协议表 §3 早就写过「0x01 startIQ，rate=0 即停」，2.0 的 HW_INIT 是
-            # 10 字节，全零就是停。真机逐一试过：0x0002/0x0020+52B 都不停，
-            # 只有这一条能让 IQ 立刻断（停服 5 秒后抓包 0 包）。
-            # 不做这件事的代价：电台继续往死端口推 3–4 分钟，EESDR3 在这段时间
-            # 抢不到会话（2026-12-09 现场，11:07→11:10 实测 595 KB/s）。
+            # stopIQ = 0x0001 (Cmd<start_data_t>) + 10 zero bytes; in SEC mode
+            # Link::execute wraps it in the 0x0002 envelope like every cmd <= 0x3F.
             try:
-                self._send_control(sec_boot.inner_frame(0x0001, b"\x00" * 10))
+                if self._sec_mode():
+                    self._send_runtime_cmd(0x0001, b"\x00" * 10)
+                    # HardwareSunSDR2dx::close() (0x5d488): 0x001D Cmd<u8>=0
+                    # closes the operator session so the next client can handshake.
+                    self._send_runtime_cmd(0x001D, b"\x00")
+                else:
+                    self._send_control(sec_boot.inner_frame(0x0001, b"\x00" * 10))
             except Exception as e:
                 logger.debug("SunSDR engine: stopIQ send failed: %s", e)
             self._tx_stop.set()
@@ -642,7 +664,7 @@ class SunSDREngine:
         return transport
 
     def _close_transports(self):
-        for t in (self._ctrl_transport, self._iq_transport):
+        for t in (self._ctrl_transport, self._iq_transport, self._tx_transport):
             if t is not None:
                 try:
                     t.close()
@@ -650,6 +672,7 @@ class SunSDREngine:
                     pass
         self._ctrl_transport = None
         self._iq_transport = None
+        self._tx_transport = None
 
     async def _send_boot(self):
         """The captured boot sequence, paced.  Caller holds _boot_lock for
@@ -728,6 +751,13 @@ class SunSDREngine:
         if len(inner) >= 18 and inner[:2] == b"\x32\xff":
             cmd = struct.unpack_from("<H", inner, 2)[0]
             st.setdefault("by_cmd", {})[cmd] = inner[18:]
+            if cmd == 0x0010:
+                self._confirm_ptt_ack(struct.unpack_from("<i", inner, 10)[0])
+            elif cmd == 0x001E:
+                # ee::sdr::PingPong (0xa6104/0xa6318): the radio pings 0x001E(01)
+                # at 1 Hz; missing ~2 s of replies drops the session to -2 NACKs
+                # and stops the 410 B 0x0041 TX request loop.
+                self._send_runtime_cmd(0x001E, inner[18:19] or b"\x01")
             logger.info("SEC ← 设备 cmd=0x%04X 载荷=%s",
                         cmd, inner[18:50].hex().upper())
 
@@ -766,6 +796,13 @@ class SunSDREngine:
         channel = hs.on_device_confirm(await self._await_sec_payload(1))
         st["channel"] = channel
 
+        # HardwareSunSDR2dx::open() (0x5d520): right after the SEC handshake,
+        # open the operator session with 0x001D Cmd<u8>=1 (device answers
+        # 0x000B).  Without it, read-only probes and setters still ACK, but the
+        # radio never starts the 0x0018 sensor stream or 410 B 0x0041 TX polls.
+        self._send_runtime_cmd(0x001D, b"\x01")
+        await self._await_sec_cmd(0x000B, 0.5)
+
         iq_local = None
         if self._iq_transport is not None:
             iq_local = self._iq_transport.get_extra_info("sockname")[1]
@@ -777,30 +814,64 @@ class SunSDREngine:
         ctrl_local = None
         if self._ctrl_transport is not None:
             ctrl_local = self._ctrl_transport.get_extra_info("sockname")[1]
-        frames = sec_boot.build_secured_boot(
-            channel, iq_port=iq_local, control_port=ctrl_local,
-            freq_hz=self._freq,
-            if_offset=self._if_offset, arg=_arg)
-        logger.info("SunSDR engine: SEC 起流，IQ 端口=%s freq=%.0f IF=%.0f",
-                    iq_local, self._freq, self._if_offset)
-        # 实测时序：0x0028 后等 2.0 秒；30 条初始化轮询按官方的 10 ms 节奏。
-        _wait_after = {0x0028: 2.0, 0x002E: 0.012, 0x0029: 0.01}
-        for (cmd, _payload), frame in zip(sec_boot.BOOT_CONFIG, frames):
+        tx_local = None
+        if self._tx_transport is not None:
+            tx_local = self._tx_transport.get_extra_info("sockname")[1]
+        logger.info("SunSDR engine: SEC 起流，IQ 端口=%s TX 端口=%s freq=%.0f IF=%.0f",
+                    iq_local, tx_local, self._freq, self._if_offset)
+        # Vendor boot timing (decrypted vendor_tx.pcap dt=100.14..102.75):
+        #   0x0020, 0x001F, 0x0027, 0x0028,
+        #   30x 0x0029 @ 10 ms, then a 2.0 s pause, then 3x 0x002E @ 12 ms
+        #   (do NOT block on 0x002E ACK — a DX without internal ATU returns -2).
+        # Each frame is wrapped lazily at send time so an interleaved 0x001E
+        # PingPong reply never causes a TX counter regression (57 before 37).
+        _wait_after = {
+            0x001F: 0.15, 0x0028: self.boot_spacing_s,
+            0x002E: 0.012, 0x0029: 0.01, 0x0012: 0.22,
+        }
+        _poll_done = False
+        _stream_started = False
+        _rx5_seen = 0
+        _ant7_seen = 0
+        _rx5_post = 0
+        sent_count = 0
+        for cmd, hex_payload in sec_boot.BOOT_CONFIG:
+            if cmd == 0x002E and not _poll_done:
+                await asyncio.sleep(2.0)
+                _poll_done = True
+            frame = sec_boot.build_secured_frame(
+                channel, cmd, hex_payload,
+                iq_port=iq_local, tx_port=tx_local,
+                freq_hz=self._freq, if_offset=self._if_offset, arg=_arg,
+                drive_byte=drive_byte(self._drive_pct), pa_byte=0,
+                rx_index=_rx5_seen, ant_index=_ant7_seen)
+            if cmd == 0x0005:
+                _rx5_seen += 1
+            elif cmd == 0x0007:
+                _ant7_seen += 1
+            if frame is None:
+                continue
             self._send_control(frame)
-            delay = _wait_after.get(cmd, self.boot_spacing_s)
+            sent_count += 1
+            if cmd == 0x0001:
+                _stream_started = True
+                delay = 0.0
+            elif _stream_started:
+                if cmd == 0x0005 and _rx5_post < 3:
+                    _rx5_post += 1
+                    delay = 0.10 if _rx5_post == 3 else 0.0
+                else:
+                    delay = 0.0
+            else:
+                delay = _wait_after.get(cmd, self.boot_spacing_s)
             if delay > 0:
                 await asyncio.sleep(delay)
-            # 实测：0x002E 与 0x0028 是严格请求-应答，必须等设备回同一个 cmd
-            if cmd in (0x002E, 0x0028):
-                await self._await_sec_cmd(cmd, 2.0)
 
         self._last_boot_ts = time.monotonic()
-        # 厂商的 0x0040 流在**整个会话期间**都以 240 帧/秒跑（发射前后都不停），
-        # 所以 pacer 在起流后就要常驻，而不是等按键才创建。
         self._ensure_tx_pacer()
         logger.info(
             "SunSDR engine: SEC boot complete (tx=%s…, %d packets)",
-            channel.keys.tx.hex()[:16], len(frames))
+            channel.keys.tx.hex()[:16], sent_count)
 
     # ── housekeeping loops ───────────────────────────────────────
 
@@ -867,7 +938,13 @@ class SunSDREngine:
 
     def _send_stream(self, data: bytes) -> bool:
         transport = self._iq_transport
-        target = self._iq_target
+        # MCU 97 (2.0) listens ONLY on control_port (50001): both Links in
+        # StreamSunSDR2dx::open (0x72238) send to radio:50001, while the UDP
+        # source port is our bound _iq_transport (advertised in start_data_t).
+        # Legacy 1.x firmware listens for streams on iq_port (50002).
+        target = (self._ctrl_target if self._sec_mode() else self._iq_target)
+        if target is None:
+            target = self._iq_target or self._ctrl_target
         if transport is None or target is None:
             return False
         try:
@@ -879,6 +956,109 @@ class SunSDREngine:
         self.sent_bytes += len(data)
         self.sent_log.append(("stream", data))
         return True
+
+    def _send_runtime_cmd(self, cmd: int, payload: bytes = b"", *,
+                          seq: int = 0, arg: int = 0) -> bool:
+        """Send a runtime command the way ``ee::sdr::Link::execute`` (0xa5b74) does.
+
+        Once the SEC channel is up, every command ``<= 0x3F`` (except the
+        envelope itself, ``0x0002``) travels inside the ``0x0002`` AEAD
+        envelope; only ``> 0x3F`` goes plaintext.  Plaintext ``0x0010`` gets
+        ACKed by MCU 97 (TX light on) but never starts the ``0x0041`` TX
+        request stream — SEC-wrapped ``0x0010`` does (2026-12-10 capture).
+        """
+        inner = sec_boot.inner_frame(cmd, payload, seq=seq, arg=arg)
+        ch = self._sec_state().get("channel")
+        if (self._sec_mode() and ch is not None
+                and cmd <= 0x3F and cmd != sec.SEC_CMD):
+            return self._send_control(
+                sec.build_sec_frame(ch.wrap(inner), arg=2))
+        return self._send_control(inner)
+
+    @staticmethod
+    def _cw_param_payload(voice: bool = True) -> bytes:
+        """20-byte ``cw_param_t`` from the boot template.
+
+        Byte[0] is ``isCwCoreEnable`` (``toDeviceCwParam`` @ 0x714c0):
+        boot/Tune uses ``0x01`` (CW core on), while SSB voice PTT must send
+        ``0x00`` (decrypted ExpertSDR3 2.0.2 PTT at hs6.pcap dt=26.272) —
+        leaving it ``0x01`` keeps the radio in CW-keyer mode and ignores 0x0041.
+        """
+        for cmd, hx in sec_boot.BOOT_CONFIG:
+            if cmd == 0x0031:
+                b = bytearray.fromhex(hx)
+                if voice:
+                    b[0] = 0
+                return bytes(b)
+        return bytes(20)
+
+    def _confirm_ptt_ack(self, status: int = 0) -> None:
+        if status == 0 and self.ptt_requested and not self.ptt_confirmed:
+            self.ptt_confirmed = True
+            self._ptt_confirm_deadline = None
+            self._emit("ptt_confirmed", {"ptt": True})
+
+    def _replay_chunk(self) -> Optional[bytes]:
+        rp = os.getenv("MRRC_SUNSDR_TX_REPLAY", "").strip()
+        if not rp:
+            return None
+        buf = getattr(self, "_replay_buf", None)
+        if buf is None:
+            try:
+                with open(rp, "rb") as fh:
+                    buf = fh.read()
+            except OSError:
+                buf = b""
+            self._replay_buf = buf
+            self._replay_pos = 0
+        if not buf:
+            return None
+        pos = getattr(self, "_replay_pos", 0)
+        chunk = buf[pos:pos + 800]
+        if len(chunk) < 800:
+            chunk = (chunk + buf)[:800]
+        self._replay_pos = (pos + 800) % len(buf)
+        return chunk
+
+    def _answer_tx_request(self, seq4: bytes) -> None:
+        """Reply to the radio's 410-byte ``0x0041`` request with an 810-byte frame.
+
+        ExpertSDR3's ``TxStream::process`` (0xa6c2c) is driven entirely by the
+        radio sending ``32 ff 41 00 90 01 <seq:u32>`` + 400 B at 240 Hz; the
+        reply must echo ``seq`` within ~360 µs.  Unsolicited ``0x0041`` frames
+        are ignored by the radio.
+        """
+        body = b"\x00" * 800
+        if self.ptt_requested:
+            replay = self._replay_chunk()
+            if replay is not None:
+                body = replay
+            else:
+                payload = None
+                if not self._tx_primed and len(self._tx_queue) >= self._tx_prime_target:
+                    self._tx_primed = True
+                if self._tx_primed and self._tx_queue:
+                    payload = self._tx_queue.popleft()
+                elif self._tx_primed:
+                    self.underruns += 1
+                    self._tx_primed = False
+                    self._tx_prime_target = self.tx_reprime_packets
+                    self.tx_reprime_count += 1
+                if payload is not None:
+                    body = _to_int16_iq(payload)
+        self._tx_seq = (getattr(self, "_tx_seq", 0) + 1) & 0xFFFF
+        hdr = struct.pack("<HHH", MAGIC, 0x0041, 800) + seq4
+        transport = self._tx_transport or self._iq_transport
+        target = self._ctrl_target or self._iq_target
+        if transport is not None and target is not None:
+            try:
+                transport.sendto(hdr + body, target[1])
+                self.sent_packets += 1
+                self.sent_bytes += len(hdr) + len(body)
+            except Exception as e:
+                logger.debug("SunSDR engine: TX reply send failed: %s", e)
+        if self._tx_drain and not self._tx_queue:
+            self._tx_stop.set()
 
     def _emit(self, name: str, payload: dict):
         cb = self.on_event
@@ -894,7 +1074,7 @@ class SunSDREngine:
     def _on_datagram(self, which: str, data: bytes, addr):
         self.recv_packets += 1
         self.recv_bytes += len(data)
-        if which != "iq":
+        if which == "control":
             # Control-port replies：SEC 握手回包交给状态机；MCU 97 下设备还可能
             # 把 IQ/遥测推回控制端口，所以剩下的也试一次解析。
             self._maybe_feed_sec(data)
@@ -906,12 +1086,8 @@ class SunSDREngine:
             # 0 = 接受；-4（0xFFFFFFFC）= 拒绝（0x0006 就是被这样拒的，
             # 2026-12-09 22:02 抓包里 `…fcffffff…`）。
             if (len(data) >= 18 and data[:2] == b"\x32\xff"
-                    and data[2] == 0x10 and data[3] == 0x00
-                    and struct.unpack_from("<i", data, 10)[0] == 0
-                    and self.ptt_requested and not self.ptt_confirmed):
-                self.ptt_confirmed = True
-                self._ptt_confirm_deadline = None
-                self._emit("ptt_confirmed", {"ptt": True})
+                    and data[2] == 0x10 and data[3] == 0x00):
+                self._confirm_ptt_ack(struct.unpack_from("<i", data, 10)[0])
             try:
                 parsed = parse_rx_packet(data)
             except Exception:
@@ -924,6 +1100,17 @@ class SunSDREngine:
                         self._handle_telemetry(parsed)
                 except Exception:
                     logger.exception("SunSDR engine: control-port RX error")
+            return
+        if (self._sec_mode() and len(data) == 410
+                and data[:6] == b"\x32\xff\x41\x00\x90\x01"):
+            self._tx_polls = getattr(self, "_tx_polls", 0) + 1
+            if self._tx_polls == 1:
+                logger.info("SunSDR engine: first 410 B 0x0041 TX request on %s",
+                            which)
+            try:
+                self._answer_tx_request(data[6:10])
+            except Exception:
+                logger.exception("SunSDR engine: TX request reply error")
             return
         try:
             parsed = parse_rx_packet(data)
@@ -1054,21 +1241,18 @@ class SunSDREngine:
     # ── control surface ──────────────────────────────────────────
 
     async def set_frequency(self, freq_hz: Union[int, float]) -> bool:
-        """QSY: RX DDS, TX VFO, then re-send the current drive (the device
-        resets drive to a per-band calibration value on frequency change,
-        so ExpertSDR3 re-sends 0x0017 on every QSY — mirror that).  The
-        three packets are serialized against boot/recovery via _boot_lock
-        so a paced boot can never interleave into the sequence."""
+        """QSY: in SEC mode (after boot), send plaintext inner frames
+        ``0x0005`` (RX freq) + ``0x000F`` (TX freq) with ``freq * 10`` and
+        reset IF to 0 (the IQ stream is dial-centred).  Serialized against
+        boot/recovery via ``_boot_lock``."""
         freq = float(freq_hz)
         async with self._boot_lock:
-            # 0x0005 = RX 频率（厂商 HardwareSunSDR2dx::setRxFrequency 用它），
-            # 0x000F = VFO。注意：**不要**把它们套进 SEC 的 0x0002 信封。
-            # 2026-12-07/12-09 真机定论：厂商调频走 **明文 18 字节内层帧**
-            # （`writeRetry` 里 +0x44 magic+cmd / +0x48 len / +0x4a arg / +0x4e 0 /
-            # +0x52 CRC32 / +0x56 payload），**不套 SEC 的 0x0002 AEAD 信封**。
-            # 套了信封的帧设备照样 ACK，但硬件不动 —— 这就是"频率/波段不跟"的根因：
-            # 明文 0x0005+0x000F 实测能让电台真正换频（继电器响、1 MHz 与 7.05 MHz
-            # 的频谱统计完全不同），因此这里不再加密、也不等 SEC ACK。
+            # 0x0005 = RX 频率（setRxFrequency），0x000F = TX 频率（setTxFrequency）。
+            # 厂商 `writeRetry` 直接发 18 字节明文内层帧（+0x44 magic+cmd /
+            # +0x48 len / +0x4a arg / +0x4e 0 / +0x52 CRC32 / +0x56 payload），
+            # **不套 SEC 的 0x0002 AEAD 信封** —— 套了信封设备照样 ACK，但硬件不动。
+            # 明文 0x0005+0x000F 实测能让电台真正换频（继电器响、频谱随波段变化），
+            # 因此这里不加密、也不等 SEC ACK。
             if self._sec_mode() and getattr(self, "_last_boot_ts", None):
                 import time as _t
                 if _t.monotonic() - self._last_boot_ts > 10.0:
@@ -1108,9 +1292,10 @@ class SunSDREngine:
     #
     # 2026-12-09 反编译定论：2.0 的收发切换是 `HardwareSunSDR2dx::setTrx(trx, tx)`
     # → `writeRetry<Cmd<u8>>(this+0xa68, tx, 100)`，成员 id 存 `0xaa0` = **0x0010**，
-    # 载荷 1 字节（1=TX）。发射功率 `Cmd<u8>` @ `0x8e0` = **0x0017**（0…255）。
-    # 发射频率 `Cmd<u64>` @ **0x0009**。旧的 `build_ptt`/`build_drive` 是 1.x 的
-    # 14 字节头 + trailing 布局，MCU 97 不认（症状：按键没功率）。
+    # 载荷 1 字节（1=TX）。驱动 = **0x0011**（成员 `0x850`，id @ `0x888`），
+    # PA 使能 = **0x0017**（成员 `0x8a8`，id @ `0x8e0`），发射频率 = **0x000F**
+    # （成员 `0x428`，id @ `0x460`）。旧的 `build_ptt`/`build_drive` 是 1.x 布局，
+    # MCU 97 不认（`0x0006` 被设备以状态 -4 拒绝）。
     def _ptt_frame(self, tx: bool) -> bytes:
         # 2.0（MCU 97）真机抓包 2026-12-09 22:02:59：按键 = `32ff 0600 0400 … 01000000`
         # （cmd 0x0006「收发通道使能」，u32 0/1），设备回 18 字节 ACK。
@@ -1154,8 +1339,7 @@ class SunSDREngine:
         rx_id = 2 if int(rx) == 2 else 1
         tx_id = 2 if int(tx) == 2 else 1
         value = (1 if rx_id == 2 else 0) | (0x100 if tx_id == 2 else 0)
-        ok = self._send_control(
-            sec_boot.inner_frame(0x0007, struct.pack("<I", value)))
+        ok = self._send_runtime_cmd(0x0007, struct.pack("<H", value))
         if ok:
             self._rx_ant, self._tx_ant = rx_id, tx_id
             self._emit("antenna", {"rx": rx_id, "tx": tx_id})
@@ -1166,18 +1350,19 @@ class SunSDREngine:
         return {"rx": self._rx_ant, "tx": self._tx_ant}
 
     async def set_monitor(self, on: bool) -> bool:
-        return self._send_control(
-            sec_boot.inner_frame(0x0012, b"\x01" if on else b"\x00"))
+        return self._send_runtime_cmd(0x0012, b"\x01" if on else b"\x00")
 
     async def set_monitor_gain(self, value: int) -> bool:
         level = max(0, min(255, int(value)))
-        return self._send_control(
-            sec_boot.inner_frame(0x0013, struct.pack("<B", level)))
+        return self._send_runtime_cmd(0x0013, struct.pack("<B", level))
 
     async def set_drive(self, percent: Union[int, float]) -> bool:
         self._drive_pct = max(0.0, min(100.0, float(percent)))
         self._boot_drive_byte = drive_byte(self._drive_pct)
         async with self._boot_lock:
+            if self._sec_mode():
+                return self._send_runtime_cmd(
+                    0x0011, bytes([drive_byte(self._drive_pct)]))
             return self._send_control(self._drive_frame(self._drive_pct))
 
     async def set_ptt(self, tx: bool) -> bool:
@@ -1195,16 +1380,22 @@ class SunSDREngine:
             # boot/recovery via _boot_lock.
             async with self._boot_lock:
                 if self._sec_mode():
-                    self._send_control(self._pa_frame(True))
-                    # TX 频率必须显式下发（0x000F），否则发射用的是陈旧的 TX DDS。
-                    self._send_control(self._tx_freq_frame(self._freq))
-                    # 这里曾挂过一个试验旋钮（MRRC_SUNSDR_TX_EXTRA / _BOOT_EXTRA），
-                    # 按键前补发语义未知的命令号。它确实“打开了发射”，但代价是往电台
-                    # 写了我们不认识的设置 —— 2026-12-10 现场它之后 ExpertSDR3 报
-                    # 「无法识别固件」。路线 B（解厂商那条加密帧）出结果之前，
-                    # **不再发任何未知命令**。
-                self._send_control(self._drive_frame(self._drive_pct))
-                ok = self._send_control(self._ptt_frame(True))
+                    # Decrypted ExpertSDR3 2.0.2 SSB PTT (hs6.pcap dt=26.272):
+                    #   0x0031 (20 B, byte[0]=0 -> CW core OFF)
+                    #   0x0012 (MON=0)
+                    #   0x0011 (drive)
+                    #   0x0010 (Trx=1)
+                    # (0x0014=1 selects the PC/network mic; 0x0017=1 enables PA.)
+                    self._send_runtime_cmd(0x0014, b"\x01")
+                    self._send_runtime_cmd(0x0031, self._cw_param_payload(voice=True))
+                    self._send_runtime_cmd(0x0012, b"\x00")
+                    self._send_runtime_cmd(0x0017, b"\x01")
+                    self._send_runtime_cmd(
+                        0x0011, bytes([drive_byte(self._drive_pct)]))
+                    ok = self._send_runtime_cmd(0x0010, b"\x01")
+                else:
+                    self._send_control(self._drive_frame(self._drive_pct))
+                    ok = self._send_control(self._ptt_frame(True))
             if not ok:
                 logger.warning(
                     "SunSDR engine: PTT ON was not sent — device may not "
@@ -1228,7 +1419,11 @@ class SunSDREngine:
         self.ptt_confirmed = False
         self._ptt_confirm_deadline = None
         self._ptt_confirm_attempts = 0
-        if not self._send_control(self._ptt_frame(False)):
+        if self._sec_mode():
+            sent = self._send_runtime_cmd(0x0010, b"\x00")
+        else:
+            sent = self._send_control(self._ptt_frame(False))
+        if not sent:
             self._schedule_release_retry(self._ptt_epoch)
             return False
         return True
@@ -1262,7 +1457,8 @@ class SunSDREngine:
                 return                          # superseded by a newer PTT op
             if not self._started or self._ctrl_transport is None:
                 return                          # engine stopped/closed
-            if self._send_control(self._ptt_frame(False)):
+            if (self._send_runtime_cmd(0x0010, b"\x00") if self._sec_mode()
+                    else self._send_control(self._ptt_frame(False))):
                 logger.info(
                     "SunSDR engine: PTT release delivered on retry %d",
                     tries + 1)
@@ -1306,6 +1502,10 @@ class SunSDREngine:
         async with self._boot_lock:
             if epoch != self._ptt_epoch or not self.ptt_requested:
                 return False
+            if self._sec_mode():
+                self._send_runtime_cmd(
+                    0x0011, bytes([drive_byte(self._drive_pct)]))
+                return self._send_runtime_cmd(0x0010, b"\x01")
             self._send_control(self._drive_frame(self._drive_pct))
             return self._send_control(self._ptt_frame(True))
 
@@ -1518,68 +1718,36 @@ class SunSDREngine:
         self._tx_queue.clear()
 
     def _send_tx_packet(self, payload: Optional[bytes]):
+        if self._sec_mode():
+            # 2.0 wire capture (2026-12-10): 0x0040 (1210 B zeros) is a 240 Hz
+            # heartbeat; 0x0041 (810 B int16 I/Q) is strictly request-response
+            # and is emitted by _answer_tx_request() when the radio polls us.
+            self._tx_seq = (getattr(self, "_tx_seq", 0) + 1) & 0xFFFF
+            hdr = struct.pack("<HHHHH", MAGIC, 0x0040, IQ_PAYLOAD_BYTES,
+                              self._tx_seq, 0x0000)
+            self._send_stream(hdr + b"\x00" * IQ_PAYLOAD_BYTES)
+            return
         if payload is None:
             payload = b"\x00" * IQ_PAYLOAD_BYTES       # underrun silence
-        if self._sec_mode():
-            # 厂商发射抓包（22:31:13–20）显示 **两条流同时在跑、都是 240 帧/秒**：
-            #   0x0040 + 1200 B（24-bit I/Q，48k）—— 一直在跑，TX 结束后也不停
-            #   0x0041 +  800 B（16-bit I/Q，48k）—— 只在发射期间
-            # 我们之前只发了其中一条。两条都发，帧头一律 5×u16（len 在 +4）。
-            def _f(sub: int, body: bytes) -> bytes:
-                self._tx_seq = (getattr(self, "_tx_seq", 0) + 1) & 0xFFFF
-                return struct.pack("<HHHHH", MAGIC, sub, len(body) & 0xFFFF,
-                                   self._tx_seq, 0x0000) + body
-            # 帧长换算（厂商实测速率 240 帧/秒）：
-            #   0x0040 1210 B → 288 kB/s = **96 kHz × 24-bit**（= 当前 RX 速率）
-            #   0x0041  810 B → 192 kB/s = 48 kHz × 32-bit
-            # 我们的调制器输出是 48 kHz 的 24-bit IQ（1200 B），所以 0x0040 这条
-            # 需要 **升采样到 96 kHz** 才是它要的东西（否则半速播放 → 一片噪音）。
-            self._send_stream(_f(0x0040, b"\x00" * len(payload)))
-            # 回放实验：MRRC_SUNSDR_TX_REPLAY 指向厂商 0x0041 载荷的原始字节流，
-            # 按键后按帧循环发送 —— 用来区分「我们的调制器不对」与「电台状态不对」。
-            _rp = os.getenv("MRRC_SUNSDR_TX_REPLAY", "").strip()
-            if _rp and self.ptt_requested:
-                _buf = getattr(self, "_replay_buf", None)
-                if _buf is None:
-                    try:
-                        with open(_rp, "rb") as _fh:
-                            _buf = _fh.read()
-                    except OSError:
-                        _buf = b""
-                    self._replay_buf = _buf
-                    self._replay_pos = 0
-                if _buf:
-                    _pos = getattr(self, "_replay_pos", 0)
-                    _chunk = _buf[_pos:_pos + 800]
-                    if len(_chunk) < 800:
-                        _chunk = (_chunk + _buf)[:800]
-                        self._replay_pos = 800 - (800 - len(_chunk))
-                    self._replay_pos = (_pos + 800) % len(_buf)
-                    self._send_stream(_f(0x0041, _chunk))
-                    return
-            self._send_stream(_f(0x0041, _to_int16_iq(payload) if self.ptt_requested
-                                else b"\x00" * 800))
-            # 实抓证据（2026-12-10 14:21–14:23，EESDR3 发 1 kHz Tune）：
-            #   0x0040 —— 1200 字节 **全零**，常驻、每秒 ~240 包（心跳，不是调制）
-            #   0x0041 —— 800 字节 int16 I/Q @48k，**常驻**（不发射时也是零），带 1 kHz 单音时
-            #              FFT 主峰正好 1000.0 Hz —— 所以 0x0041 才是发射调制流，
-            #              而且它像心跳一样一直发，并不只在按键期间才发。
-            return
         hdr = struct.pack("<HHIH", MAGIC, TX_SUBTYPE,
                           self._next_stream_counter(), TX_FLAGS)
         self._send_stream(hdr + payload)
 
     async def _tx_pacer_loop(self):
         """Fixed-rate pacer: one 200-sample packet per ``tx_interval``
-        (200/(RX rate/2) — the device DAC rate, PROTOCOL.md §17.3)."""
+        (200/(RX rate/2) — the device DAC rate, PROTOCOL.md §17.3).
+        In SEC mode it emits only the 0x0040 heartbeat; ``_tx_queue`` is
+        drained by the radio's 410-byte ``0x0041`` requests."""
         loop = asyncio.get_running_loop()
         next_t = loop.time()
         while True:
             if self._tx_stop.is_set():
                 break
-            if not self._tx_primed and len(self._tx_queue) >= self._tx_prime_target:
+            if self._sec_mode():
+                self._send_tx_packet(None)
+            elif not self._tx_primed and len(self._tx_queue) >= self._tx_prime_target:
                 self._tx_primed = True
-            if self._tx_primed and self._tx_queue:
+            elif self._tx_primed and self._tx_queue:
                 self._send_tx_packet(self._tx_queue.popleft())
             elif self._tx_drain:
                 break                       # graceful: queue exhausted

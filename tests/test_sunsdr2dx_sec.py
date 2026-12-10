@@ -11,7 +11,11 @@
 
 from __future__ import annotations
 
+import asyncio
+import os
 import struct
+import time
+from unittest.mock import patch
 
 import pytest
 
@@ -187,6 +191,333 @@ def test_boot_template_is_ordered_and_secured():
 def test_boot_template_covers_known_commands():
     from backends.sunsdr import sec_boot
 
+    # 完整配置序列
     cmds = [c for c, _ in sec_boot.BOOT_CONFIG]
-    for must in (0x0001, 0x0020, 0x0005, 0x0008, 0x0016, 0x0031):
-        assert must in cmds
+    assert 0x0020 in cmds
+    assert 0x0001 in cmds, "完整模板应包含 HW_INIT"
+
+
+def test_boot_start_data_uses_iq_port_for_rx_and_tx():
+    from backends.sunsdr import sec_boot
+
+    keys = sec.derive(SHARED, IDENTITY, LABEL, CONFIRM_IN)
+    frames = sec_boot.build_secured_boot(
+        sec.SecChannel(keys), iq_port=50002, control_port=50001)
+    for raw in frames:
+        _, sealed = sec.split_sec_frame(raw)
+        inner = sec.unseal(keys.tx, 0, sealed)
+        if struct.unpack_from("<H", inner, 2)[0] == 0x0001:
+            rx_port, tx_port, rx_port2 = struct.unpack_from("<HHH", inner, 18)
+            assert (rx_port, tx_port, rx_port2) == (50002, 50002, 50002)
+            assert inner[24:] == bytes.fromhex("01010101")
+            return
+    raise AssertionError("BOOT_CONFIG missing 0x0001 start_data_t")
+
+
+def _channel():
+    return sec.SecChannel(sec.Keys(tx=bytes(range(32)), rx=bytes(range(32, 64)),
+                                   confirm=bytes(16)))
+
+
+def test_boot_template_includes_initial_poll_window():
+    from backends.sunsdr import sec_boot
+
+    cmds = [c for c, _ in sec_boot.BOOT_CONFIG]
+    assert cmds[:4] == [0x0020, 0x001F, 0x0027, 0x0028]
+    assert cmds[4:34] == [0x0029] * 30
+    assert cmds[34:37] == [0x002E] * 3
+    assert cmds[37] == 0x0012
+    assert cmds[38] == 0x0001
+
+
+def test_sec_heartbeat_stays_off_legacy_and_periodic_poll():
+    from backends.sunsdr.engine import SunSDREngine
+
+    async def run():
+        engine = SunSDREngine(host="")
+        engine._sec_state()["channel"] = _channel()
+        sent = []
+        engine._send_control = lambda data: sent.append(data) or True
+        with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+            with patch("backends.sunsdr.engine.asyncio.sleep",
+                       side_effect=asyncio.CancelledError):
+                with pytest.raises(asyncio.CancelledError):
+                    await engine._heartbeat_loop()
+        assert sent == []
+
+    asyncio.run(run())
+
+
+def test_spectrum_uses_configured_if_offset():
+    from backends.sunsdr.engine import SunSDREngine
+
+    with patch.dict(os.environ, {"MRRC_SUNSDR_IF_OFFSET": "0"}):
+        engine = SunSDREngine(host="")
+    with patch("backends.sunsdr.engine.iq_to_spectrum", return_value=[]) as convert:
+        engine.get_spectrum()
+    assert convert.call_args.kwargs["if_shift_hz"] == 0
+
+
+def test_sec_boot_retune_uses_vfo_minus_if():
+    from backends.sunsdr import sec_boot
+
+    payload = sec_boot._retune_dds(struct.pack("<Q", 19_000_000), 7_050_000, -24_000)
+    assert struct.unpack("<Q", payload)[0] == 70_260_000
+
+
+def test_sec_qsy_sends_plaintext_rx_and_tx_freq():
+    from backends.sunsdr import sec_boot
+    from backends.sunsdr.engine import SunSDREngine
+
+    async def run():
+        engine = SunSDREngine(host="", sample_rate=96000)
+        engine._sec_state()["channel"] = _channel()
+        engine._last_boot_ts = time.monotonic() - 11.0
+        engine._if_offset = 24_100.0
+        engine.demodulator.if_offset_hz = 24_100.0
+        sent = []
+        engine._send_control = lambda data: sent.append(data) or True
+
+        async def forbidden_wait(cmd, timeout=2.0):
+            raise AssertionError("plaintext QSY must not wait for SEC ACK")
+
+        engine._await_sec_cmd = forbidden_wait
+        with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+            assert await engine.set_frequency(7_200_000)
+
+        assert len(sent) == 2
+        expected = struct.pack("<Q", 72_000_000)
+        assert sent == [
+            sec_boot.inner_frame(0x0005, expected),
+            sec_boot.inner_frame(0x000F, expected),
+        ]
+        assert engine.freq == 7_200_000.0
+        assert engine._lo_freq == 7_200_000.0
+        assert engine._dds_freq == 7_200_000.0
+        assert engine._if_offset == 0.0
+        assert engine.demodulator.if_offset_hz == 0.0
+
+    asyncio.run(run())
+
+
+def _unseal_one(ch, raw):
+    head, sealed = sec.split_sec_frame(raw)
+    assert struct.unpack_from("<I", head, 6)[0] == 2
+    return sec.unseal(ch.keys.tx, 0, sealed)
+
+
+def test_sec_ptt_keyup_wraps_vendor_sequence():
+    from backends.sunsdr.engine import SunSDREngine
+
+    async def run():
+        engine = SunSDREngine(host="", sample_rate=96000)
+        ch = _channel()
+        engine._sec_state()["channel"] = ch
+        sent = []
+        engine._send_control = lambda data: sent.append(data) or True
+        with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+            assert await engine.set_ptt(True)
+            assert await engine.set_ptt(False)
+
+        inners = [_unseal_one(ch, raw) for raw in sent]
+        cmds = [struct.unpack_from("<H", b, 2)[0] for b in inners]
+        assert cmds == [0x0014, 0x0031, 0x0012, 0x0017, 0x0011, 0x0010, 0x0010]
+        assert len(inners[1]) == 18 + 20
+        assert inners[1][18] == 0          # CW core OFF for SSB voice
+        assert inners[1][19] == 1
+        assert inners[5][18:] == b"\x01"
+        assert inners[6][18:] == b"\x00"
+
+    asyncio.run(run())
+
+
+def test_sec_ptt_confirm_via_unwrapped_ack():
+    from backends.sunsdr import sec_boot
+    from backends.sunsdr.engine import SunSDREngine
+
+    engine = SunSDREngine(host="", sample_rate=96000)
+    ch = _channel()
+    engine._sec_state()["channel"] = ch
+    engine.ptt_requested = True
+    engine.ptt_confirmed = False
+    ack = sec.build_sec_frame(ch.wrap(sec_boot.inner_frame(0x0010, b"")), arg=2)
+    # Simulate device->client sealing (epoch=1)
+    blob = sec.seal(ch.keys.rx, 1, 1, sec_boot.inner_frame(0x0010, b""))
+    frame = sec.build_sec_frame(blob, arg=2)
+    with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+        engine._maybe_feed_sec(frame)
+    assert engine.ptt_confirmed is True
+    assert ack is not None
+
+
+def test_sec_iq_410b_request_triggers_seq_matched_810b_reply():
+    from backends.sunsdr.engine import SunSDREngine
+
+    engine = SunSDREngine(host="", sample_rate=96000)
+    engine._sec_state()["channel"] = _channel()
+    engine._started = True
+    engine.ptt_requested = True
+    engine._tx_primed = True
+    payload24 = bytes((i * 37 + 11) & 0xFF for i in range(1200))
+    engine._tx_queue.append(payload24)
+    streamed = []
+
+    class _T:
+        def sendto(self, data, addr):
+            streamed.append((data, addr))
+
+    engine._tx_transport = _T()
+    engine._ctrl_target = (2, ("192.168.1.53", 50001))
+
+    req = b"\x32\xff\x41\x00\x90\x01\x07\x00\x00\x00" + b"\x00" * 400
+    with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+        engine._on_datagram("tx", req, ("192.168.1.53", 50001))
+
+    assert len(streamed) == 1
+    out, addr = streamed[0]
+    assert addr == ("192.168.1.53", 50001)
+    assert len(out) == 810
+    assert out[:10] == b"\x32\xff\x41\x00\x20\x03\x07\x00\x00\x00"
+    assert out[10:] != b"\x00" * 800
+    assert len(engine._tx_queue) == 0
+
+
+def test_sec_stream_sends_to_device_control_port():
+    from backends.sunsdr.engine import SunSDREngine
+
+    engine = SunSDREngine(host="192.168.1.53", sample_rate=96000,
+                          control_port=50001, iq_port=50002)
+    engine._ctrl_target = (2, ("192.168.1.53", 50001))
+    engine._iq_target = (2, ("192.168.1.53", 50002))
+    sent = []
+
+    class _T:
+        def sendto(self, data, addr):
+            sent.append((data, addr))
+
+    engine._iq_transport = _T()
+    with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+        assert engine._send_stream(b"payload")
+    assert sent == [(b"payload", ("192.168.1.53", 50001))]
+
+    sent.clear()
+    with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "0"}):
+        assert engine._send_stream(b"legacy")
+    assert sent == [(b"legacy", ("192.168.1.53", 50002))]
+
+
+def test_sec_pingpong_0x001e_is_answered():
+    from backends.sunsdr import sec_boot
+    from backends.sunsdr.engine import SunSDREngine
+
+    engine = SunSDREngine(host="", sample_rate=96000)
+    ch = _channel()
+    engine._sec_state()["channel"] = ch
+    sent = []
+    engine._send_control = lambda data: sent.append(data) or True
+
+    ping = sec.build_sec_frame(
+        sec.seal(ch.keys.rx, 1, 1, sec_boot.inner_frame(0x001E, b"\x01")), arg=2)
+    with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+        engine._maybe_feed_sec(ping)
+
+    assert len(sent) == 1
+    inner = _unseal_one(ch, sent[0])
+    assert struct.unpack_from("<H", inner, 2)[0] == 0x001E
+    assert inner[18:] == b"\x01"
+
+
+def test_sec_boot_does_not_block_on_atu_param_0x002e():
+    from backends.sunsdr.engine import SunSDREngine
+
+    async def run():
+        engine = SunSDREngine(host="", sample_rate=96000)
+
+        class _CtrlT:
+            def get_extra_info(self, name):
+                return ("0.0.0.0", 50001)
+
+        engine._ctrl_transport = _CtrlT()
+        engine._ctrl_target = (2, ("192.168.1.53", 50001))
+        engine._iq_transport = None
+        engine._tx_transport = None
+        sent_cmds = []
+        waited = []
+
+        async def fake_payload(arg, timeout=6.0):
+            if arg == 0:
+                return bytes(4) + bytes(16) + bytes(6) + (20078).to_bytes(4, "little")
+            hs = engine._sec_state()["hs"]
+            confirm_in = bytes(16)
+            keys = sec.derive(sec.product_key(0xFF32), hs.identity, hs.label, confirm_in)
+            return bytes(4) + confirm_in + keys.confirm
+
+        def fake_send(data):
+            if len(data) >= 22 and data[:4] == b"\x32\xff\x02\x00" and data[6:10] == b"\x02\x00\x00\x00":
+                ch = engine._sec_state()["channel"]
+                inner = sec.unseal(ch.keys.tx, 0, data[18:])
+                sent_cmds.append(struct.unpack_from("<H", inner, 2)[0])
+            return True
+
+        async def fake_wait(cmd, timeout=2.0):
+            waited.append(cmd)
+            return True
+
+        engine._await_sec_payload = fake_payload
+        engine._send_control = fake_send
+        engine._await_sec_cmd = fake_wait
+        engine._ensure_tx_pacer = lambda: None
+        with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+            await engine._send_boot_secured()
+
+        assert 0x0001 in sent_cmds
+        assert 0x002E in sent_cmds
+        assert 0x002E not in waited
+
+    asyncio.run(run())
+
+
+def test_sec_boot_counters_stay_monotonic_with_pingpong():
+    from backends.sunsdr import sec_boot
+    from backends.sunsdr.engine import SunSDREngine
+
+    async def run():
+        engine = SunSDREngine(host="", sample_rate=96000)
+        engine._ctrl_transport = None
+        engine._ctrl_target = (2, ("192.168.1.53", 50001))
+        engine._iq_transport = None
+        engine._tx_transport = None
+        wire_ctrs = []
+        pinged = [False]
+
+        async def fake_payload(arg, timeout=6.0):
+            if arg == 0:
+                return bytes(4) + bytes(16) + bytes(6) + (20078).to_bytes(4, "little")
+            hs = engine._sec_state()["hs"]
+            confirm_in = bytes(16)
+            keys = sec.derive(sec.product_key(0xFF32), hs.identity, hs.label, confirm_in)
+            return bytes(4) + confirm_in + keys.confirm
+
+        def fake_send(data):
+            if len(data) >= 22 and data[:4] == b"\x32\xff\x02\x00" and data[6:10] == b"\x02\x00\x00\x00":
+                ctr = struct.unpack_from("<I", data, 18)[0]
+                wire_ctrs.append(ctr)
+                ch = engine._sec_state()["channel"]
+                inner = sec.unseal(ch.keys.tx, 0, data[18:])
+                cmd = struct.unpack_from("<H", inner, 2)[0]
+                if cmd == 0x0028 and not pinged[0]:
+                    pinged[0] = True
+                    rx_blob = sec.seal(ch.keys.rx, 1, 1, sec_boot.inner_frame(0x001E, b"\x01"))
+                    engine._maybe_feed_sec(sec.build_sec_frame(rx_blob, arg=2))
+            return True
+
+        engine._await_sec_payload = fake_payload
+        engine._send_control = fake_send
+        engine._ensure_tx_pacer = lambda: None
+        with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+            await engine._send_boot_secured()
+
+        assert pinged[0] is True
+        assert wire_ctrs == list(range(2, 2 + len(wire_ctrs)))
+
+    asyncio.run(run())

@@ -10,9 +10,10 @@
 
 已知限制
 --------
-``0x0005`` / ``0x000F`` 的 8 字节是**与频率联动的 u64**（同一会话内出现 4 组不同值），
-语义尚未确定，因此这里按实测值原样保留；要改频率，需要先确定它的换算关系。
-``0x0001``（HW_INIT）的 10 字节含采样率选择，同样待定。
+``0x0005`` / ``0x000F`` 均为频率 ×10 的 u64（RX / TX 频率，明文内层帧下发）。
+``0x0001`` 的 10 字节是 ``start_data_t``（见 ``SunSDR2dx::toStartData`` @ 0x71708）：
+``rx_port, tx_port, rx_port, channels, rate_idx, duplex, 0x01``；byte[7] 即采样率索引
+（0=48k, 1=96k, 2=192k, 3=384k, 4=768k），切采样率需同步改该字节。
 """
 
 from __future__ import annotations
@@ -23,15 +24,18 @@ from .sec import SecChannel
 
 #: (cmd, 载荷 hex) —— App→电台，按实测顺序。
 BOOT_CONFIG: tuple[tuple[int, str], ...] = (
-    # MCU 97 起流配置序列（实测重放）。**已剔除 0x0018 心跳 / 0x001A PING /
-    # 0x0029 轮询** —— 它们是交互噪声，混进来会让配置序列插队错位，设备就不认。
+    # MCU 97 起流配置序列（实测重放）。0x0018 心跳 / 0x001A PING 不进入模板；
+    # HW_INIT 前的 30 条 0x0029 是必需的初始化轮询，缺了它们时 IQ 能起流，
+    # 但后续运行时命令全部没有 ACK。
     (0x0020, ""),
     (0x001F, ""),
     (0x0027, ""),
     (0x0028, ""),
+    *([(0x0029, "")] * 30),
     (0x002E, "000000000000"),
     (0x002E, "000000000000"),
     (0x002E, "000000000000"),
+    (0x0012, "00"),
     (0x0001, "40E06CF840E001010101"),
     (0x000F, "C0EA210100000000"),
     (0x0005, "C0EA210100000000"),
@@ -40,6 +44,8 @@ BOOT_CONFIG: tuple[tuple[int, str], ...] = (
     (0x0007, "0000"),
     (0x0007, "0000"),
     (0x0008, "00000000"),
+    (0x0011, "FF"),
+    (0x0017, "00"),
     (0x0031, "010100006407BC021E0064002C01640032000000"),
     (0x0016, "B6D20000DC460300"),
     (0x0005, "E85E410400000000"),
@@ -73,11 +79,11 @@ def inner_frame(cmd: int, payload: bytes = b"", *, seq: int = 0,
 
 
 HW_INIT_IQ_PORT_OFFSET = 0
-"""``HW_INIT (0x0001)`` 载荷的 [0:2] 是**小端 u16 的 IQ 目标端口**。
+"""``0x0001``（``start_data_t``）载荷的 [0:2] 是小端 u16 的 ``rx_port``，
+[2:4] 是 ``tx_port``（``0x0041`` 的源端口），[4:6] 重复 ``rx_port``。
 
-实测：模板里是 ``40 E0`` = 57408 —— 原会话的 IQ 端口。原样重放会让设备把 IQ
-推到一个没人监听的端口（盒子 eth1 上能看到 596 KB/s 全发往 57408）。
-起流前必须替换成本机真实绑定的端口。
+实测：模板里是 ``40 E0`` = 57408 —— 原会话的端口。原样重放会让设备把 IQ
+推到没人监听的端口，并按错误的 ``tx_port`` 丢弃我们发出的 ``0x0041``。
 """
 
 
@@ -110,14 +116,19 @@ def build_secured_boot(
     *,
     iq_port: int | None = None,
     control_port: int | None = None,
+    tx_port: int | None = None,
     freq_hz: float | None = None,
     if_offset: float | None = None,
     arg: int = 0,
+    drive_byte: int | None = None,
+    pa_byte: int | None = None,
     config: Optional[Iterable[tuple[int, str]]] = None,
 ) -> list[bytes]:
     """把 ``BOOT_CONFIG`` 逐条内层帧过 SEC 封装，返回可直接发送的报文列表。
 
-    ``iq_port`` 给出时，会把 ``HW_INIT`` 里的 IQ 目标端口改成本机端口。
+    ``iq_port`` / ``tx_port`` 给出时，会把 ``0x0001``（``start_data_t``）里的
+    流端口改成本机端口。MRRC 用同一个 ``_iq_transport`` 收发 RX/TX 流，所以
+    ``tx_port`` 默认等于 ``iq_port``，绝不能填 ``control_port``。
     """
     import struct as _struct
 
@@ -126,23 +137,74 @@ def build_secured_boot(
     import os as _os
 
     seq = BOOT_CONFIG if config is None else config
-    _skip = {int(x, 16) for x in _os.getenv("MRRC_SUNSDR_SKIP_CMDS", "").replace(",", " ").split() if x}
+    _rx5_seen = 0
+    _ant7_seen = 0
     out: list[bytes] = []
     for cmd, hex_payload in seq:
-        if cmd in _skip:
-            continue
-        payload = bytes.fromhex(hex_payload) if hex_payload else b""
-        if cmd in _DDS_CMDS and freq_hz is not None:
-            payload = _retune_dds(payload, freq_hz, if_offset or 0.0)
-        # HW_INIT 的三个端口都要换，只换第一个的话设备会把控制回包发到旧端口：
-        #   [0:2] IQ 端口  [2:4] 控制端口  [4:6] IQ 端口（重复）
-        # 实测 App: B8D5(54712) 9DDF(57245) B8D5 —— 三个都是它本次会话的端口。
-        if cmd == 0x0001 and iq_port is not None and len(payload) >= 6:
-            payload = (
-                _struct.pack("<H", iq_port & 0xFFFF)
-                + _struct.pack("<H", (control_port or 0) & 0xFFFF)
-                + _struct.pack("<H", iq_port & 0xFFFF)
-                + payload[6:]
-            )
-        out.append(build_sec_frame(channel.wrap(inner_frame(cmd, payload, arg=arg))))
+        frame = build_secured_frame(
+            channel, cmd, hex_payload,
+            iq_port=iq_port, tx_port=tx_port,
+            freq_hz=freq_hz, if_offset=if_offset, arg=arg,
+            drive_byte=drive_byte, pa_byte=pa_byte,
+            rx_index=_rx5_seen, ant_index=_ant7_seen)
+        if frame is not None:
+            out.append(frame)
+        if cmd == 0x0005:
+            _rx5_seen += 1
+        elif cmd == 0x0007:
+            _ant7_seen += 1
     return out
+
+
+def build_secured_frame(
+    channel: SecChannel,
+    cmd: int,
+    hex_payload: str = "",
+    *,
+    iq_port: int | None = None,
+    tx_port: int | None = None,
+    freq_hz: float | None = None,
+    if_offset: float | None = None,
+    arg: int = 0,
+    drive_byte: int | None = None,
+    pa_byte: int | None = None,
+    rx_index: int = 0,
+    ant_index: int = 0,
+) -> bytes | None:
+    """Build and SEC-wrap ONE boot frame, consuming one TX counter at call time.
+
+    Wrapping lazily per send keeps the on-wire SEC counter strictly monotonic
+    even when a 1 Hz 0x001E PingPong reply is emitted during a paced boot.
+    """
+    import os as _os
+    import struct as _struct
+
+    from .sec import build_sec_frame
+
+    _skip = {int(x, 16) for x in _os.getenv("MRRC_SUNSDR_SKIP_CMDS", "").replace(",", " ").split() if x}
+    if cmd in _skip:
+        return None
+    payload = bytes.fromhex(hex_payload) if hex_payload else b""
+    if cmd in _DDS_CMDS and freq_hz is not None:
+        payload = _retune_dds(payload, freq_hz, if_offset or 0.0)
+    # SunSDR2dx::toStartData(rx_port, tx_port, channels, rate, duplex) @ 0x71708:
+    #   [0:2] rx_port  [2:4] tx_port (dedicated 0x0041 request socket)
+    #   [4:6] rx_port  [6] channels  [7] rate_idx  [8] duplex  [9] 0x01
+    if cmd == 0x0001 and iq_port is not None and len(payload) >= 6:
+        _tx = iq_port if tx_port is None else tx_port
+        payload = (
+            _struct.pack("<H", iq_port & 0xFFFF)
+            + _struct.pack("<H", _tx & 0xFFFF)
+            + _struct.pack("<H", iq_port & 0xFFFF)
+            + payload[6:]
+        )
+    if cmd == 0x0011 and len(payload) == 1 and drive_byte is not None:
+        payload = bytes([drive_byte])
+    if cmd == 0x0017 and len(payload) == 1 and pa_byte is not None:
+        payload = bytes([pa_byte])
+    _arg = arg
+    if cmd == 0x0005:
+        _arg = rx_index % 3
+    elif cmd == 0x0007:
+        _arg = ant_index % 2
+    return build_sec_frame(channel.wrap(inner_frame(cmd, payload, arg=_arg)))

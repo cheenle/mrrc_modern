@@ -76,9 +76,9 @@ that lacks those methods (real uvloop when installed, an instance patched to
 raise otherwise, so Windows CI is covered), and an AST scan fails the build on a
 new production `sock_sendto` / `sock_recvfrom` call site.
 
-### 1c. test_sunsdr2dx_sec.py — MCU 97 SEC（23 tests, pytest）
+### 1c. test_sunsdr2dx_sec.py — MCU 97 SEC（29 tests, pytest）
 
-真机向量覆盖产品密钥、KDF、AEAD 和四步握手；启动模板覆盖 30 条 `0x0029` 初始化轮询；运行时覆盖密封数据外层 `arg=2`、逐命令等待 ACK，以及稳态不发送周期轮询/旧式明文心跳。该文件使用 pytest 函数式用例，不计入上方 `unittest discover` 总数。2026-12-07 与其余 SunSDR 模块合计 **297 passed + 3 subtests**；生产 `set_frequency()` 连续五次窗口内调谐已验收，7.074→14.270→21.074→7.074 MHz 跨波段命令路径按官方 LO=VFO+24.1 kHz 对齐；切换后的真实瀑布/外部信号接收仍待现场复核。
+真机向量覆盖产品密钥、KDF、AEAD 和四步握手；启动模板覆盖 30 条 `0x0029` 初始化轮询、`0x002E` 不阻塞、`start_data_t` 独立 `tx_port` 以及 `0x001E` 保活插入时计数器严格递增；运行时覆盖明文调谐、SEC 封装的 SSB 语音按键序列（`0x0031` byte[0]=0）、解封 `0x0010` ACK 确认、`0x001E(01)` PingPong 应答，以及 410 B `0x0041` 请求触发同 `seq` 的 810 B 应答并发往电台 `50001`。该文件使用 pytest 函数式用例，不计入上方 `unittest discover` 总数。2026-12-10 与其余 SunSDR 模块合计 **328 passed + 3 subtests**；RX（调谐/波段/瀑布/天线）与 TX（SSB 语音发射）均已在真机验收（20% 驱动 1 kHz 单音 ATR-1000 实测 0 → 17 W → 0 W）。
 
 ## Test Results Summary
 

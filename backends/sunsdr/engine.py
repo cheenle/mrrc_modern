@@ -164,6 +164,30 @@ class _EngineDatagramProtocol(asyncio.DatagramProtocol):
                            self._which, exc)
 
 
+def _upsample2_24bit(payload: bytes) -> bytes:
+    """48 kHz 24-bit I/Q -> 96 kHz 24-bit I/Q（线性插值，样本数 ×2）。
+
+    0x0040 那条流的帧长与速率换算出来正好是 96 kHz × 24-bit（288 kB/s），
+    而我们的调制器跑在 48 kHz；不升采样的话电台会按半速播放，听感是一片噪音。
+    """
+    n = len(payload) // 6
+    if n == 0:
+        return payload
+    src = memoryview(payload)
+    out = bytearray((n * 2) * 6)
+    for k in range(n * 2):
+        a = min(n - 1, k // 2)
+        b = min(n - 1, a + 1)
+        # 偶数点取原值，奇数点取相邻平均 —— 频响足够做 A/B 验证
+        if k % 2 == 0:
+            src_off = a * 6
+            out[k * 6:k * 6 + 6] = payload[src_off:src_off + 6]
+        else:
+            for c in range(6):
+                out[k * 6 + c] = (src[a * 6 + c] + src[b * 6 + c]) // 2
+    return bytes(out)
+
+
 def _to_int16_iq(payload: bytes) -> bytes:
     """24-bit interleaved I/Q (6 B/sample) -> int16 I/Q (4 B/sample).
 
@@ -1174,6 +1198,11 @@ class SunSDREngine:
                     self._send_control(self._pa_frame(True))
                     # TX 频率必须显式下发（0x000F），否则发射用的是陈旧的 TX DDS。
                     self._send_control(self._tx_freq_frame(self._freq))
+                    # 这里曾挂过一个试验旋钮（MRRC_SUNSDR_TX_EXTRA / _BOOT_EXTRA），
+                    # 按键前补发语义未知的命令号。它确实“打开了发射”，但代价是往电台
+                    # 写了我们不认识的设置 —— 2026-12-10 现场它之后 ExpertSDR3 报
+                    # 「无法识别固件」。路线 B（解厂商那条加密帧）出结果之前，
+                    # **不再发任何未知命令**。
                 self._send_control(self._drive_frame(self._drive_pct))
                 ok = self._send_control(self._ptt_frame(True))
             if not ok:
@@ -1500,7 +1529,35 @@ class SunSDREngine:
                 self._tx_seq = (getattr(self, "_tx_seq", 0) + 1) & 0xFFFF
                 return struct.pack("<HHHHH", MAGIC, sub, len(body) & 0xFFFF,
                                    self._tx_seq, 0x0000) + body
-            self._send_stream(_f(0x0040, payload))
+            # 帧长换算（厂商实测速率 240 帧/秒）：
+            #   0x0040 1210 B → 288 kB/s = **96 kHz × 24-bit**（= 当前 RX 速率）
+            #   0x0041  810 B → 192 kB/s = 48 kHz × 32-bit
+            # 我们的调制器输出是 48 kHz 的 24-bit IQ（1200 B），所以 0x0040 这条
+            # 需要 **升采样到 96 kHz** 才是它要的东西（否则半速播放 → 一片噪音）。
+            self._send_stream(_f(0x0040, b"\x00" * len(payload)))
+            # 回放实验：MRRC_SUNSDR_TX_REPLAY 指向厂商 0x0041 载荷的原始字节流，
+            # 按键后按帧循环发送 —— 用来区分「我们的调制器不对」与「电台状态不对」。
+            _rp = os.getenv("MRRC_SUNSDR_TX_REPLAY", "").strip()
+            if _rp and self.ptt_requested:
+                _buf = getattr(self, "_replay_buf", None)
+                if _buf is None:
+                    try:
+                        with open(_rp, "rb") as _fh:
+                            _buf = _fh.read()
+                    except OSError:
+                        _buf = b""
+                    self._replay_buf = _buf
+                    self._replay_pos = 0
+                if _buf:
+                    _pos = getattr(self, "_replay_pos", 0)
+                    _chunk = _buf[_pos:_pos + 800]
+                    if len(_chunk) < 800:
+                        _chunk = (_chunk + _buf)[:800]
+                        self._replay_pos = 800 - (800 - len(_chunk))
+                    self._replay_pos = (_pos + 800) % len(_buf)
+                    self._send_stream(_f(0x0041, _chunk))
+                    return
+            self._send_stream(_f(0x0041, _to_int16_iq(payload)))
             # 0x0041 只在**发射期间**发（厂商抓包：发射时两条都在跑，
             # 松键后只剩 0x0040 —— 它是常驻流）。
             if self.ptt_requested:

@@ -43,7 +43,9 @@ def parse_hello(text: str) -> dict[str, list[list[str]]]:
     不该让整条链路连不上。
     """
     out: dict[str, list[list[str]]] = {}
-    for raw in text.splitlines():
+    # 现场的 WebSocket 流里**没有换行**：命令之间只有 `;`。统一补成 `;\n` 再逐行解析，
+    # 否则 143 条 hello 会被当成一行，`parse_hello` 只返回 1 个键（这是真踩到的 bug）。
+    for raw in text.replace(";", ";\n").splitlines():
         line = _LINE_NO.sub("", raw.strip())
         if not line or line == START_LINE:
             continue
@@ -158,3 +160,81 @@ class FrameParser:
     def feed_text(self, text: str) -> list[str]:
         """把 ``命令:参数;`` 的文本行拆出来（TCI 的文本与二进制共用一条 TCP 流）。"""
         return [line + ";" for line in text.split(";") if line.strip()]
+
+
+class TciClient:
+    """TCI 客户端 —— **传输层是 WebSocket，不是裸 TCP**。
+
+    这是 2026-12-10 现场最贵的一课：50001 端口能 TCP 连上、能握手、然后一个字节都不回，
+    因为它等的是 HTTP Upgrade。裸 TCP 上无论发 `protocol:…;`、`ready;` 还是什么都不发，
+    都是 0 字节；换成 `ws://host:50001` 立刻收到 `protocol:ExpertSDR3,2.3;` 的 143 行 hello。
+
+    用法（``websockets`` 已在 requirements 里）：::
+
+        async with TciClient("127.0.0.1", 50001) as tci:
+            await tci.send(tci.Cmd.modulation("LSB"))
+            async for kind, payload in tci.frames():
+                ...
+    """
+
+    def __init__(self, host: str = "127.0.0.1", port: int = 50001, *,
+                 timeout: float = 5.0) -> None:
+        self.host = host
+        self.port = port
+        self.timeout = timeout
+        self.hello: dict[str, list[list[str]]] = {}
+        self._ws = None
+        self.parser = FrameParser()
+
+    @property
+    def url(self) -> str:
+        return f"ws://{self.host}:{self.port}"
+
+    async def __aenter__(self) -> "TciClient":
+        import websockets
+
+        self._ws = await websockets.connect(self.url, open_timeout=self.timeout,
+                                            max_size=None)
+        # hello 以 ``start;`` 结束；收到之前不要发命令，否则早期的服务器会丢。
+        pending = ""
+        while True:
+            msg = await self._ws.recv()
+            if isinstance(msg, bytes):
+                continue
+            # 各条命令可能分属不同的 WebSocket 文本帧；不加分隔符会把
+            # 「…mon_enable:false;」「audio_stream_codec:none;」粘成一行。
+            pending += msg if msg.endswith(";") else msg + ";"
+            if "start;" in pending:
+                break
+        self.hello = parse_hello(pending)
+        return self
+
+    async def __aexit__(self, *exc) -> None:
+        if self._ws is not None:
+            await self._ws.close()
+            self._ws = None
+
+    async def send(self, command: str) -> None:
+        assert self._ws is not None, "TciClient 必须在 async with 里使用"
+        await self._ws.send(command if command.endswith(";") else command + ";")
+
+    async def recv(self, timeout: float | None = None):
+        """收一条：文本返回 ``("text", 字符串)``，二进制返回 ``("audio", 样本列表)``。"""
+        import asyncio
+
+        assert self._ws is not None
+        msg = await asyncio.wait_for(self._ws.recv(),
+                                     timeout or self.timeout)
+        if isinstance(msg, str):
+            return "text", msg
+        frames = list(self.parser.feed(msg))
+        return "audio", frames
+
+    # —— hello 里的常用值，省得每次自己翻字典 ——
+    @property
+    def device(self) -> str:
+        return (self.hello.get("device") or [[""]])[0][0]
+
+    @property
+    def samplerate(self) -> int:
+        return first_int(self.hello, "iq_samplerate", 0)

@@ -1557,11 +1557,13 @@ class SunSDREngine:
                     self._replay_pos = (_pos + 800) % len(_buf)
                     self._send_stream(_f(0x0041, _chunk))
                     return
-            self._send_stream(_f(0x0041, _to_int16_iq(payload)))
-            # 0x0041 只在**发射期间**发（厂商抓包：发射时两条都在跑，
-            # 松键后只剩 0x0040 —— 它是常驻流）。
-            if self.ptt_requested:
-                self._send_stream(_f(0x0041, _to_int16_iq(payload)))
+            self._send_stream(_f(0x0041, _to_int16_iq(payload) if self.ptt_requested
+                                else b"\x00" * 800))
+            # 实抓证据（2026-12-10 14:21–14:23，EESDR3 发 1 kHz Tune）：
+            #   0x0040 —— 1200 字节 **全零**，常驻、每秒 ~240 包（心跳，不是调制）
+            #   0x0041 —— 800 字节 int16 I/Q @48k，**常驻**（不发射时也是零），带 1 kHz 单音时
+            #              FFT 主峰正好 1000.0 Hz —— 所以 0x0041 才是发射调制流，
+            #              而且它像心跳一样一直发，并不只在按键期间才发。
             return
         hdr = struct.pack("<HHIH", MAGIC, TX_SUBTYPE,
                           self._next_stream_counter(), TX_FLAGS)

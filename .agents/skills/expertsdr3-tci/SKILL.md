@@ -122,9 +122,52 @@ nc -w 5 127.0.0.1 50001 | head -40      # 看 hello
 | AppleScript / System Events 点 UI | `count of windows = 0` —— Qt 应用不暴露 AX 窗口，`window 1` 报 -1719 |
 | 找"自动连接"配置项 | `~/Library/Preferences/Expert Electronics/ExpertSDR3/<序列号>.json` 里只有 `auto_preamp`/`agc_auto`/`spectrumAutoPos`，**没有 auto-connect** |
 | 命令行参数 | 二进制里只有 `--check`/`--dd`/`--update` 之类，没有连接开关 |
-| 盲发键盘（Tab/Down/Return）| 无反应（前台其实是 Chrome，而且 `screencapture` 报 `could not create image from display` = 没有屏幕录制权限）|
+| 盲发键盘（Tab/Down/Return） | 无反应（前台其实是 Chrome，而且 `screencapture` 报 `could not create image from display` = 没有屏幕录制权限） |
 
 结论：**必须有一个能看见屏幕的人点一次连接**，或者在 系统设置 → 隐私与安全性 →
 「辅助功能」+「屏幕录制」里给运行 agent 的终端授权（授权后上面第 2、5 条才有意义）。
 
 这也是为什么 TCI 路线要求"先让 EESDR3 连上"—— TCI 服务端只在它连上电台后才有内容。
+
+## 六、「无法识别固件」的真实原因（2026-12-10 现场，已复现两次）
+
+症状：EESDR3 能启动、能看到设备，但连接时报**无法识别固件**；电台本身完全正常
+（我们的只读探针能拿到 `serial=20078 @ 192.168.1.53`，SEC 握手也成功）。
+
+原因：应用级设置文件被写坏成 **0 字节**。
+
+```
+~/Library/Preferences/Expert Electronics/ExpertSDR3/
+    sdr_app_settings.json.json        0 B
+    sdr_app_settings.json.json.back   0 B
+    sdr_app_settings.json.json.md5    0 B     ← md5 至少应 16 B
+```
+
+EESDR3 读不出上一次的设备/固件状态，`; firmware=` 字段为空 → `firmwareRequired`
+→ 弹「无法识别固件」。**电台没坏，是它自己的缓存坏了。**
+
+处理（可回滚）：
+
+```bash
+cd "$HOME/Library/Preferences/Expert Electronics/ExpertSDR3"
+mkdir -p /tmp/eesdr_cfg_bak && cp -p sdr_app_settings.json.json* /tmp/eesdr_cfg_bak/
+rm -f sdr_app_settings.json.json sdr_app_settings.json.json.back sdr_app_settings.json.json.md5
+# 设备档案 EED<序列号>.json（几 MB，含所有界面/记忆频道设置）不要动
+open -a ExpertSDR3      # 用默认值重建，随即恢复正常
+```
+
+2026-12-06 那次「刷完固件识别不到」是同一类问题的另一面：**旧实例带着刷机前的缓存**，
+必须把 EESDR3 及其 `Firmware` 助手进程全部退掉再重开。
+
+## 七、TCI 服务端的实际监听（2026-12-10 实测）
+
+| 进程 | 端口 | 说明 |
+| --- | --- | --- |
+| `SdrApplication` | **TCP *:50001** | TCI 服务端 |
+| `ExpertSDR3` | TCP *:50040 | 图形界面 |
+
+注意：**50001 能连上，但服务端不主动发 hello**（裸连、发 `protocol:…`、发 `ready;`
+三种都试过，都是 0 字节）。所以要么 EESDR3 的 Settings 里 TCI 服务端开关没打开，
+要么它要特定的首个报文才应答。接 TCI 前先用
+`python3 -c "import socket;s=socket.create_connection(('127.0.0.1',50001));print(s.recv(8192))"`
+确认能收到 `protocol:ExpertSDR3,…;`，收不到就别往下写。

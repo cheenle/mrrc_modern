@@ -111,3 +111,20 @@ nc -w 5 127.0.0.1 50001 | head -40      # 看 hello
 - 规划中的开关：`MRRC_SUNSDR_TCI=host:port` —— 设了就**不碰 UDP 协议**，
   频率/模式/PTT/音频全部走 TCI，EESDR3 负责电台侧的一切。
 - 这条路径同样满足 AD-019：`trx:0,false` 是唯一释放路径，断线必须发。
+
+## 五、无人值守为什么做不成（2026-12-10 实测记录）
+
+想让"agent 自己把 EESDR3 连上"，四条路全试过：
+
+| 尝试 | 结果 |
+| --- | --- |
+| `open -a ExpertSDR3` 等 22 s | 抓包里**只有电台的 24 字节广播**，客户端一个包都没有 → 停在界面等人点 |
+| AppleScript / System Events 点 UI | `count of windows = 0` —— Qt 应用不暴露 AX 窗口，`window 1` 报 -1719 |
+| 找"自动连接"配置项 | `~/Library/Preferences/Expert Electronics/ExpertSDR3/<序列号>.json` 里只有 `auto_preamp`/`agc_auto`/`spectrumAutoPos`，**没有 auto-connect** |
+| 命令行参数 | 二进制里只有 `--check`/`--dd`/`--update` 之类，没有连接开关 |
+| 盲发键盘（Tab/Down/Return）| 无反应（前台其实是 Chrome，而且 `screencapture` 报 `could not create image from display` = 没有屏幕录制权限）|
+
+结论：**必须有一个能看见屏幕的人点一次连接**，或者在 系统设置 → 隐私与安全性 →
+「辅助功能」+「屏幕录制」里给运行 agent 的终端授权（授权后上面第 2、5 条才有意义）。
+
+这也是为什么 TCI 路线要求"先让 EESDR3 连上"—— TCI 服务端只在它连上电台后才有内容。

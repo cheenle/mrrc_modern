@@ -17,11 +17,11 @@
     "size": 171415253
   },
   "boxLine": {
-    "version": "1.29.14",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.14.tar.gz",
-    "sha256": "c9f796843d9eb7a69eb12e758b2d31c36c1f883fdf720c91e3793cd2fd2714fa",
-    "size": 8758840,
-    "fixpack": "FP101",
-    "notes": "网页刷 Watch 从来刷不动：/watch 页面从不发 tls_cert，而 watch_flash 把它列成必需，于是每一条刷写都 400。改为服务端补上（证书取盒子自己正在用的那张）。"
+    "version": "1.29.16",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.16.tar.gz",
+    "sha256": "10e459412ad3c4fd7b3b19e7299e1731365db1a518ba7c4ef618a4472eae9018",
+    "size": 8595262,
+    "fixpack": "FP102",
+    "notes": "瀑布：一条配置警告曾被写进频谱帧通道，把 scope_pipe 打成每秒重启一次（86 秒 66 次）。现在帧通道不再借用 fd 1，任何 import 时的 print() 只进日志；支持包也能看见 MRRC_SUNSDR_SAMPLE_RATE 这类键了。"
   }
 }

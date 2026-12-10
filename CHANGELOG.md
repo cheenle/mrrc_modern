@@ -96,6 +96,30 @@
 - **桌面安装包的边界**（与上一版相同）：macOS 仍是 ad-hoc 签名，首次打开请右键 → 打开；
   SDRplay 与盒子运行期配置不在桌面包里。产物大小与 SHA-256 见下方发布记录。
 
+## [镜像线 v1.29.16 · FP102] — 2026-12-10 — 一条配置警告打死了整条瀑布
+
+交付：`mrrc-modern-src-1.29.16.tar.gz`，**8,595,262 B**，
+SHA-256 `10e459412ad3c4fd7b3b19e7299e1731365db1a518ba7c4ef618a4472eae9018`。
+
+现场（`20261210-081114-7799`，FT-710 / W103D，08:11 上报「没有瀑布图了？」）：
+`scope_pipe` 每 1.1 秒被杀一次（86 秒 66 次），1472 条 `bad frame length`；把那些
+「长度」按小端读出来，是 `Warning: MRRC_SUNSDR_SAMPLE_RATE must be one of (39062,
+78125, 156250, 312500) — using 78125` —— 一条由 `config.py` 在 import 时打到
+**stdout** 的警告，而 stdout 是 `4 字节 BE 长度 + 载荷` 的频谱帧通道。父进程读到
+`Warn` 当帧长、`ing:` 当载荷，同步一丢就 break，`finally` 里杀掉子进程再拉起。
+
+修法（三处，都可热修）：`scope_pipe` 启动先 `os.dup(1)` 留作帧通道、
+`os.dup2(2, 1)` 把 fd 1 指向 stderr —— 此后**任何** import 链里的 `print()`
+只进日志；`backends/ft710/__init__.py` 改 PEP 562 惰性（`-m` 起管道不再拖进
+pyserial/numpy/config）；`config.py` 的环境变量警告一律 `sys.stderr`。
+可诊断性：`scope_producer` 把不合法头部按文本渲染（`5761726e = 'Warn' (text, not
+a frame length…)`）后立即 break，子进程 stderr 的故障行从 DEBUG 提到 WARNING。
+支持链顺带两处：`support_bundle` 白名单补 `MRRC_SUNSDR_*`/`MRRC_FLEX_*`/`MRRC_WDSP`
+（这份包本来就看不到那个惹祸的键），`summary.txt` 改为按「traceback 前一行是不是
+一条日志记录」区分未捕获与 `logger.exception` 重试（此前 7227 条重试被读成崩溃）。
+全量 4580 项；唯一未处理的是升级通道本身的一次降级：源码包更新把比 `version.txt`
+更新的 `config.py` 覆盖回旧版，页面上却叫「立即升级」——本次事故的真正起点。
+
 ## [镜像线 v1.29.14 · FP101] — 2026-12-03 — 网页刷 Watch 从来刷不动：页面不发那个字段
 
 现场（BG2HCO 的盒子，2026-12-02 的日志）：`/watch` 页面上点「开始刷写」，每一条都是

@@ -1418,12 +1418,21 @@ class SunSDREngine:
                     #   0x0011 (drive)
                     #   0x0010 (Trx=1)
                     # (0x0014=1 selects the PC/network mic; 0x0017=1 enables PA.)
-                    self._send_runtime_cmd(0x0014, b"\x01")
-                    self._send_runtime_cmd(0x0031, self._cw_param_payload(voice=True))
+                    # ── 完全照抄厂商 cell 的 PTT 前序列（2026-12-11 解密，
+                    # 时间戳 09:45:57.211 → 09:45:59.965）：
+                    #   0x0011=0xFF    驱动满值（不是百分比）
+                    #   0x0017=0x00    PA —— 厂商发的是 0（与我们此前的 1 相反）
+                    #   0x0012=0x01    监听开
+                    #   0x0013=0x43    监听音量 67
+                    #   0x0031=30 B    发射链参数（10 零前缀 + 20 字节）
+                    #   0x0010=0x01    PTT 按下
+                    # 回到能出功率的实测组合（ATR 30–90 W），只保留
+                    # 解密序列里那条明显正确的改动：0x0031 为 30 字节。
+                    self._send_runtime_cmd(
+                        0x0031, b"\x00" * 10 + self._cw_param_payload(voice=True))
                     self._send_runtime_cmd(0x0012, b"\x00")
                     self._send_runtime_cmd(0x0017, b"\x01")
-                    self._send_runtime_cmd(
-                        0x0011, bytes([drive_byte(self._drive_pct)]))
+                    self._send_runtime_cmd(0x0011, b"\xff")
                     ok = self._send_runtime_cmd(0x0010, b"\x01")
                 else:
                     self._send_control(self._drive_frame(self._drive_pct))

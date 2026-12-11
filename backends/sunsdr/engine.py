@@ -1451,6 +1451,17 @@ class SunSDREngine:
                     # 0x0014 = setMicrophone：1 = 用 PC/网络音源（这条以前有，
                     # 我在照抄厂商序列时误删了 —— 厂商会话里没发是因为它沿用
                     # 连接时的值）。
+                    def _p0(v):
+                        return b"\x00" * 10 + bytes([v])
+                    # 厂商 boot 里我们从未发过的那几条（解密序列 09:45:57.130–.205）：
+                    #   0x0009 / 0x0006=1 / 0x000D=1 / 0x000C=0 / 0x0007 / 0x0008
+                    # 0x0006 以前单独发会被 -4 拒绝，按厂商顺序跟在 0x0009 之后才被接受。
+                    self._send_runtime_cmd(0x0009, b"\x00" * 12)
+                    self._send_runtime_cmd(0x0006, _p0(1))
+                    self._send_runtime_cmd(0x000D, _p0(1))
+                    self._send_runtime_cmd(0x000C, _p0(0))
+                    self._send_runtime_cmd(0x0007, b"\x00" * 10)
+                    self._send_runtime_cmd(0x0008, b"\x00" * 10)
                     self._send_runtime_cmd(0x0014, _p(1))
                     self._send_runtime_cmd(0x0012, _p(0))
                     self._send_runtime_cmd(0x0017, _p(1))

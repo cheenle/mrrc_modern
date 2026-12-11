@@ -1412,59 +1412,24 @@ class SunSDREngine:
             # boot/recovery via _boot_lock.
             async with self._boot_lock:
                 if self._sec_mode():
-                    # Decrypted ExpertSDR3 2.0.2 SSB PTT (hs6.pcap dt=26.272):
-                    #   0x0031 (20 B, byte[0]=0 -> CW core OFF)
-                    #   0x0012 (MON=0)
-                    #   0x0011 (drive)
-                    #   0x0010 (Trx=1)
-                    # (0x0014=1 selects the PC/network mic; 0x0017=1 enables PA.)
-                    # ── 完全照抄厂商 cell 的 PTT 前序列（2026-12-11 解密，
-                    # 时间戳 09:45:57.211 → 09:45:59.965）：
-                    #   0x0011=0xFF    驱动满值（不是百分比）
-                    #   0x0017=0x00    PA —— 厂商发的是 0（与我们此前的 1 相反）
-                    #   0x0012=0x01    监听开
-                    #   0x0013=0x43    监听音量 67
-                    #   0x0031=30 B    发射链参数（10 零前缀 + 20 字节）
-                    #   0x0010=0x01    PTT 按下
-                    # 回到能出功率的实测组合（ATR 30–90 W），只保留
-                    # 解密序列里那条明显正确的改动：0x0031 为 30 字节。
-                    # RF 闸门（实测唯一能让设备出功率的组合）：MRRC_SUNSDR_RF_GATE=0x001F,0x0032
-                    _gate = os.getenv("MRRC_SUNSDR_RF_GATE", "").replace(" ", "")
-                    for _tok in [t for t in _gate.split(",") if t]:
-                        _c, _, _v = _tok.partition("=")
-                        try:
-                            # 注意：闸门这两条当初是用【1 字节】载荷验证出功率的，
-                            # 与厂商那套 11 字节不同 —— 保留实测形状。
-                            self._send_runtime_cmd(
-                                int(_c, 16),
-                                bytes([int(_v, 16) if _v else 1]))
-                        except ValueError:
-                            continue
-                    # 厂商解密序列里**每个标量参数的载荷都是 11 字节**：
-                    #   10 个零字节 + 值（例如 0x0012 -> 00000000000000000000 01）
-                    # 我们此前只发 1 字节。长度不符时设备会整条丢弃 —— 这正是
-                    # "按键有回应但不着功"的形态。
+                    # ── 完全照抄厂商 cell 的 PTT（2026-12-12 解密会话 sess3）：
+                    #   10:52:51.245  0x0011 = 00      驱动归零
+                    #   10:52:51.250  0x0017 = 00      （厂商全程都是 0，且能正常发射）
+                    #   10:52:51.263  0x0012 = 01      监听开
+                    #   10:52:51.263  0x0013 = 43
+                    #   10:52:51.810  0x0011 = FF      驱动满值
+                    #   10:52:51.822  0x0031 = 30 B    发射链参数
+                    #   10:53:12.233  0x0011 = FF      按键前再抬一次驱动
+                    #   10:53:12.262  0x0010 = 01      PTT 按下
+                    # 所有标量载荷都是 11 字节（10 个零 + 值）。
                     def _p(v):
                         return b"\x00" * 10 + bytes([v])
+                    self._send_runtime_cmd(0x0017, _p(0))
+                    self._send_runtime_cmd(0x0012, _p(1))
+                    self._send_runtime_cmd(0x0013, _p(0x43))
+                    self._send_runtime_cmd(0x0011, _p(0xFF))
                     self._send_runtime_cmd(
                         0x0031, b"\x00" * 10 + self._cw_param_payload(voice=True))
-                    # 0x0014 = setMicrophone：1 = 用 PC/网络音源（这条以前有，
-                    # 我在照抄厂商序列时误删了 —— 厂商会话里没发是因为它沿用
-                    # 连接时的值）。
-                    def _p0(v):
-                        return b"\x00" * 10 + bytes([v])
-                    # 厂商 boot 里我们从未发过的那几条（解密序列 09:45:57.130–.205）：
-                    #   0x0009 / 0x0006=1 / 0x000D=1 / 0x000C=0 / 0x0007 / 0x0008
-                    # 0x0006 以前单独发会被 -4 拒绝，按厂商顺序跟在 0x0009 之后才被接受。
-                    self._send_runtime_cmd(0x0009, b"\x00" * 12)
-                    self._send_runtime_cmd(0x0006, _p0(1))
-                    self._send_runtime_cmd(0x000D, _p0(1))
-                    self._send_runtime_cmd(0x000C, _p0(0))
-                    self._send_runtime_cmd(0x0007, b"\x00" * 10)
-                    self._send_runtime_cmd(0x0008, b"\x00" * 10)
-                    self._send_runtime_cmd(0x0014, _p(1))
-                    self._send_runtime_cmd(0x0012, _p(0))
-                    self._send_runtime_cmd(0x0017, _p(1))
                     self._send_runtime_cmd(0x0011, _p(0xFF))
                     ok = self._send_runtime_cmd(0x0010, _p(1))
                 else:

@@ -1425,6 +1425,17 @@ class SunSDREngine:
                     #   10:53:12.233  0x0011 = FF      按键前再抬一次驱动
                     #   10:53:12.262  0x0010 = 01      PTT 按下
                     # 所有标量载荷都是 11 字节（10 个零 + 值）。
+                    # RF 闸门（实测唯一能让设备出功率的组合）：
+                    #   MRRC_SUNSDR_RF_GATE=0x001F,0x0032 —— 必须 **1 字节**载荷
+                    #   （改成 11 字节会完全不出功率，已实测对照）。
+                    for _tok in [t for t in os.getenv("MRRC_SUNSDR_RF_GATE", "").replace(" ", "").split(",") if t]:
+                        _c, _, _v = _tok.partition("=")
+                        try:
+                            self._send_runtime_cmd(
+                                int(_c, 16), bytes([int(_v, 16) if _v else 1]))
+                        except ValueError:
+                            continue
+
                     def _p(v):
                         return b"\x00" * 10 + bytes([v])
                     self._send_runtime_cmd(0x0017, _p(0))

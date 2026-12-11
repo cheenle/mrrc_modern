@@ -853,7 +853,10 @@ class SunSDREngine:
         _ant7_seen = 0
         _rx5_post = 0
         sent_count = 0
-        for cmd, hex_payload in sec_boot.BOOT_CONFIG:
+        _boot_cfg = sec_boot.BOOT_CONFIG
+        if os.getenv("MRRC_SUNSDR_VENDOR_BOOT", "").strip() not in ("", "0"):
+            _boot_cfg = sec_boot.VENDOR_BOOT      # 厂商实测模板（解密会话抄出）
+        for cmd, hex_payload in _boot_cfg:
             if cmd == 0x002E and not _poll_done:
                 await asyncio.sleep(2.0)
                 _poll_done = True

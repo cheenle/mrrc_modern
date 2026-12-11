@@ -88,3 +88,54 @@ TCI-PTT · 起流期额外设置 · 按键新建 socket —— 全部有实测�
 
 **剩下的唯一未解释现象**：设备按键时不读我们送的 `0x0041`，改发自己的内部音源。
 建议下一步换工具（lldb 断点 `TxStream::sendFrame` / 设备回执字段），而不是继续试命令。
+
+---
+
+## 六、2026-12-11：找到厂商自己的客户端 —— **它就跑在我们那台 W103D 盒子上**
+
+### 6.1 拓扑（实测）
+
+```
+浏览器(本机) ──HTTP/WS──► 192.168.1.15:5531  /opt/expert-starter/starter work --http=5531
+                                   │
+                                   ▼
+                          /opt/expert-starter/cell
+                                   │  ESTAB 192.168.1.15:61992 → 155.212.166.83:443 (cloud-eesdr.com)
+                                   ▼
+                        UDP 192.168.1.15:32110 ⇄ 192.168.1.53:50001   （电台，明文局域网）
+```
+
+盒子上的 `tcpdump -i wlan0 host 192.168.1.53` 抓到 269 MB，含 25,840 个控制帧
+（84 B 遥测、57 B 加密命令、24 B 广播 …），**厂商协议在局域网里明文跑**。
+
+### 6.2 `cell` 是什么
+
+```
+ELF 64-bit aarch64, 静态链接, 12 MB, go1.24.5
+module: eesdr.com/Cell
+包结构（从二进制里恢复的函数名）：
+  internal/device/commands/fields   ← 命令字段定义（StartParams / BandscopeLegacy / ExtCtrlData …）
+  internal/device/streams           ← 流
+  internal/device/drivers           ← 各机型驱动（ColibriDDC30 / DDC2023 / DxFw93 / ColibriNano）
+  internal/dsp/{modem,filters,opus,flac,…}
+  pkg/udpCommands                   ← UDP 命令层
+```
+
+驱动里公开的 setter 名（就是我们要的那张表）：
+
+```
+SetTxEnable   ← ！！！这是我们从没找到的那一条的直接候选
+SetPAKey      SetExtRef      SetAntennaSwitchRx/Tx   SetReceivers
+SetSampleRate SetFrequency   SetTxFrequency          SetTxPower   SetPreamp
+SetLowNoiseAmplifier  SetLowPassFilterState  SetBandscope  SetCwParams  SetExtCtrl
+```
+
+### 6.3 下一步：拿到 `SetTxEnable` 的命令号
+
+二进制被 `-s -w` 剥掉了符号表（`go tool objdump` 报 `no symbol section`），但
+**Go 的 pclntab 还在**（函数名就是从那里来的）。两条路：
+
+1. **解析 pclntab** 拿到 `(*ColibriDDC30).SetTxEnable` 的地址 → 反汇编 → 读紧跟在
+   `NewCommand(...)` 里的 u16 立即数 = 命令号；
+2. 或者直接**在盒子上调它**：`cell` 跑在我们完全控制的 Linux 上，没有反调试，
+   `gdb -p` 断在 `NewCommand` 就能看到每条命令的 `(cmd, payload)` —— 比 macOS 那边容易一个数量级。

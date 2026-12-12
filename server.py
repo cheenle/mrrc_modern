@@ -650,7 +650,13 @@ _ptt_foreign_releases = 0   # releases ignored because another client keyed
 
 
 def _ptt_release_allowed(ws) -> bool:
-    """True when `ws` may drop the carrier (it keyed, or nobody did)."""
+    """True when `ws` may drop the carrier (it keyed, or nobody did).
+
+    本机控制面（``_LocalControlClient``）例外：它代表的就是这台盒子，重连是常态，
+    它的释放必须永远有效——否则一次重连就把电台留在发射状态（2026-12-12）。
+    """
+    if getattr(ws, "local", False):
+        return True
     return _ptt_key_ws is None or ws is _ptt_key_ws
 
 
@@ -3261,6 +3267,11 @@ class _LocalControlClient:
     """The little a ``set`` command needs from a client: a place to reply."""
 
     client = ("localctl", 0)
+    #: 盒子自己的控制面（不是网页客户端）。释放发射**永远**放行：这条 socket
+    #: 会因为服务重启/超时重连，重连后是**新的对象**，而「只有持键客户端能释放」
+    #: 会把它的 ptt:false 当成别人的命令丢掉 —— 电台就一直发射（2026-12-12 现场：
+    #: 遥控器松手后 `tx` 仍为 true，只能重启服务收键）。
+    local = True
 
     def __init__(self) -> None:
         self.sent: list[str] = []
@@ -3407,6 +3418,10 @@ async def _local_control_handle(reader: asyncio.StreamReader,
     except (asyncio.TimeoutError, ConnectionResetError, BrokenPipeError):
         pass
     finally:
+        global _ptt_key_ws
+        if _ptt_key_ws is peer:
+            # 这条连接走了（重连/超时/退出）：别再让一个死对象挡住后续释放。
+            _ptt_key_ws = None
         _local_control_writers.discard(writer)
         try:
             writer.close()
@@ -4270,7 +4285,13 @@ async def _execute_set_command(field: str, value, ws: WebSocket):
                 # 400 ms is its own watchdog talking.  Honouring it produced
                 # 0.1 s transmissions (`frames=5`) whenever a browser tab was
                 # open, and the operator saw "PTT terminates by itself".
+                # 本机控制面（遥控器）没有"看门狗"：一次 30 ms 的点按就是一次真的
+                # 发射，它的松手必须放行。那道 400 ms 防抖是给**浏览器**写的
+                # （网页的 PTT 看门狗会在 stale 状态上补发 ptt:false），套到物理
+                # 遥控器上就是「按一下就卡在发射」（2026-12-12 现场：
+                # `PTT release 34 ms after key-up ignored`，电台连着 16 秒没停）。
                 if (ws is _ptt_key_ws and _ptt_keyed_at
+                        and not getattr(ws, "local", False)
                         and not _honours_own_release(ws)
                         and (time.monotonic() - _ptt_keyed_at) < _PTT_BOUNCE_S):
                     logger.warning(

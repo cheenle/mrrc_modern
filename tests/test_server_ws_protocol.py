@@ -1079,6 +1079,16 @@ class PTTControlArbitrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.server._ptt_release_allowed(keyer))
         self.assertFalse(self.server._ptt_release_allowed(bystander))
 
+    def test_the_local_control_surface_may_always_release(self):
+        """盒子自己的控制面重连后是**新对象**——它的释放必须永远有效。
+
+        2026-12-12 现场：遥控器松手后 localctl 的 socket 已经重连，`ptt:false`
+        被当成「别的客户端」丢掉，电台一直发射，只能重启服务收键。
+        """
+        self.server._ptt_key_ws = object()          # 一个已经不在了的持键者
+        self.assertTrue(self.server._ptt_release_allowed(
+            self.server._LocalControlClient()))
+
     # ── handler behaviour ────────────────────────────────────────
 
     async def test_key_up_records_the_keying_socket(self):
@@ -1134,6 +1144,21 @@ class PTTControlArbitrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("ignored (client watchdog)" in line for line in logs.output))
         pushes = [m for m in keyer.messages if m.get("type") == "stateUpdate"]
         self.assertEqual(pushes[-1]["fields"]["tx_status"], 1)
+
+    async def test_a_remote_key_tapped_and_released_is_not_a_watchdog(self):
+        """本机控制面（遥控器）30 ms 的点按是**真的发射**，400 ms 防抖不能挡。
+
+        2026-12-12 现场：小米遥控器按住语音一下再松手，服务端连续打出
+        `PTT release 34 ms after key-up ignored (client watchdog)`，电台连着
+        16 秒不停——那道防抖是给浏览器 watchdog 写的，物理按键没有 watchdog。
+        """
+        keyer = self.server._LocalControlClient()
+        await self.server._execute_set_command("ptt", True, keyer)
+        self.assertIs(self.server._ptt_key_ws, keyer)
+        await self.server._execute_set_command("ptt", False, keyer)
+        self.assertEqual(self.cat.ptt_calls, [True, False])
+        self.assertEqual(self.server.radio.tx_status, 0)
+        self.assertIsNone(self.server._ptt_key_ws)
 
     async def test_key_up_announces_the_keyer_to_the_other_sockets(self):
         """按键时要把「载波不是你的」推给别的控制面 socket。

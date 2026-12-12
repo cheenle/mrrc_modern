@@ -9,6 +9,9 @@ sample rate would otherwise only show up as "sounds like noise" in the field.
 requirements, so the whole module skips cleanly on a test host that lacks them.
 """
 
+import asyncio
+import os
+import tempfile
 import unittest
 
 import numpy as np
@@ -17,6 +20,44 @@ try:  # noqa: SIM105 - an import guard is the clearest way to express the skip
     import remote_mic as rm
 except Exception:  # noqa: BLE001 - absent bleak/dbus_fast on macOS/Windows
     rm = None
+
+
+@unittest.skipIf(rm is None, "bleak/dbus-fast not installed (Linux-only deps)")
+class TestPttUsesOneConnection(unittest.TestCase):
+    """服务器的 PTT 仲裁按**连接**认主：on 和 off 必须走同一条 socket。"""
+
+    def test_key_and_unkey_share_one_connection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "ctl.sock")
+            seen = []
+
+            async def handler(reader, writer):
+                seen.append("conn")
+                while True:
+                    line = await reader.readline()
+                    if not line:
+                        break
+                    seen.append(line.decode().strip())
+                writer.close()
+
+            async def run():
+                server = await asyncio.start_unix_server(handler, path)
+                old = rm.LOCALCTL_SOCKET
+                rm.LOCALCTL_SOCKET = path
+                mic = rm.RemoteMic()
+                try:
+                    await mic._send_ptt(True)
+                    await mic._send_ptt(False)
+                    await asyncio.sleep(0.1)
+                finally:
+                    mic._drop_ptt_connection()
+                    rm.LOCALCTL_SOCKET = old
+                    server.close()
+                    await server.wait_closed()
+
+            asyncio.run(run())
+            self.assertEqual(seen.count("conn"), 1, seen)
+            self.assertEqual(len([x for x in seen if '"ptt"' in x]), 2, seen)
 
 
 @unittest.skipIf(rm is None, "bleak/dbus-fast not installed (Linux-only deps)")
@@ -81,3 +122,151 @@ class TestCapabilities(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(rm is None, "bleak/dbus-fast not installed (Linux-only deps)")
+class TestAudioFraming(unittest.TestCase):
+    """按**通知**解码，不按 caps 里报的帧长切帧（谷歌遥控器实测那一课）。"""
+
+    def _mic(self):
+        mic = rm.RemoteMic()
+        mic.caps_ready = True
+        mic.sample_rate = 16000
+        mic.upsampler = rm.Upsampler(3)
+        mic.frame_size = 247              # 谷歌这支 caps 报的值，与实际 128 不符
+        mic.session_active = True
+        out = []
+        mic._emit = out.append
+        mic._latch_ptt = lambda *_a: None      # 这里只测解码，不测发射
+        mic._open_sink = lambda: asyncio.sleep(0)
+        return mic, out
+
+    def _feed(self, mic, size=128, times=1):
+        async def run():
+            for _ in range(times):
+                mic._handle_audio(None, bytearray(size))
+            await asyncio.sleep(0.02)
+        asyncio.run(run())
+
+    def test_a_128_byte_notification_is_decoded_despite_the_advertised_frame_size(self):
+        mic, out = self._mic()
+        self._feed(mic)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0].size, 256)          # 128 B → 256 个 4-bit 样本
+
+    def test_skip_swallows_the_first_notifications(self):
+        mic, out = self._mic()
+        mic.skip = 2
+        self._feed(mic, times=3)
+        self.assertEqual(len(out), 1)
+
+    def test_the_pcm_sink_is_not_opened_for_an_empty_session(self):
+        """空会话（0 帧）不能去连 PCM socket —— 2026-12-12 的 4096 次/分钟风暴。"""
+        mic = rm.RemoteMic()
+        mic.caps_ready = True
+        opened = []
+        async def _open():
+            opened.append(1)
+        mic._open_sink = _open
+
+        async def run():
+            mic._handle_control(None, bytearray(b"\x04\x03\x02\x01"))
+            await asyncio.sleep(0.05)
+            self.assertEqual(opened, [])          # 只有会话，没有音频
+            mic._handle_audio(None, bytearray(128))
+            await asyncio.sleep(0.05)
+            self.assertEqual(len(opened), 1)      # 第一帧才开
+
+        asyncio.run(run())
+
+    def test_nothing_is_decoded_before_the_session_is_active(self):
+        mic, out = self._mic()
+        mic.session_active = False
+        self._feed(mic)
+        self.assertEqual(out, [])
+
+
+@unittest.skipIf(rm is None, "bleak/dbus-fast not installed (Linux-only deps)")
+class TestSessionDrivesPtt(unittest.TestCase):
+    """遥控器自己发起的语音会话就是 PTT（这支谷歌遥控器的语音键常常没有 HID 事件）。"""
+
+    def _mic(self):
+        mic = rm.RemoteMic()
+        mic.caps_ready = True
+        mic.client = object()
+        mic.tx_char = object()
+        calls = []
+        mic._key_ptt = calls.append
+        async def _noop(*_a, **_k):
+            return None
+        mic._send_mic_open = _noop
+        mic._end_session = _noop
+        mic._open_sink = _noop
+        return mic, calls
+
+    async def _first_frame(self, mic):
+        mic._handle_audio(None, bytearray(128))      # 第一帧音频到了
+        await asyncio.sleep(0.02)
+
+    def _feed(self, mic, payload, settle=0.05):
+        async def run():
+            mic._handle_control(None, bytearray(payload))
+            await asyncio.sleep(settle)
+        asyncio.run(run())
+
+    def test_a_press_keys_only_once_the_audio_arrives(self):
+        mic, calls = self._mic()
+        self._feed(mic, b"\x04\x03\x02\x06")      # 会话建立，但还没有声音
+        self.assertTrue(mic.session_active)
+        self.assertEqual(calls, [])                 # 空转会话不发射
+        asyncio.run(self._first_frame(mic))
+        self.assertEqual(calls, [True])
+        self._feed(mic, b"\x00\x02")                # 松手
+        self.assertEqual(calls, [True, False])
+
+    def test_an_empty_session_does_not_key_at_all(self):
+        """遥控器会反复开空转会话（0 帧）——那不该发射。"""
+        mic, calls = self._mic()
+        self._feed(mic, b"\x04\x00\x02\x00")
+        self._feed(mic, b"\x04\x03\x02\x01")
+        self.assertEqual(calls, [])
+
+    def test_the_first_audio_frame_keys_the_transmitter(self):
+        mic, calls = self._mic()
+        self._feed(mic, b"\x04\x03\x02\x01")
+        asyncio.run(self._first_frame(mic))          # 语音真的出现了
+        self.assertEqual(calls, [True])
+
+    def test_a_stream_that_goes_silent_unkeys(self):
+        """释放包可能丢 —— 没有音频帧就松开，发射不能等一个不会来的 0x00。"""
+        mic, calls = self._mic()
+        old = rm.AUDIO_IDLE_TIMEOUT_S
+        rm.AUDIO_IDLE_TIMEOUT_S = 0.2
+        try:
+            async def run():
+                mic._handle_control(None, bytearray(b"\x04\x03\x02\x01"))
+                await asyncio.sleep(0.05)
+                mic._handle_audio(None, bytearray(128))   # 流起来了
+                await asyncio.sleep(0.05)
+                await asyncio.sleep(0.6)                 # 然后一帧都不来
+            asyncio.run(run())
+        finally:
+            rm.AUDIO_IDLE_TIMEOUT_S = old
+        self.assertEqual(calls, [True, False])
+        self.assertFalse(mic.session_active)
+
+
+
+    def test_on_and_off_are_delivered_in_order(self):
+        """会话结束得比 PTT-on 任务还快时，也不能把电台留在发射状态。"""
+        mic = rm.RemoteMic()          # 不替换 _key_ptt：要测的正是那条队列
+        order = []
+        async def _send(on):
+            order.append(on)
+        mic._send_ptt = _send
+        async def run():
+            mic._latch_ptt(True)
+            mic._latch_ptt(False)       # 立刻结束
+            await asyncio.sleep(0.05)
+        asyncio.run(run())
+        self.assertEqual(order, [True, False])

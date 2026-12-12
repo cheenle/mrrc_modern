@@ -17,11 +17,11 @@
     "size": 171415253
   },
   "boxLine": {
-    "version": "1.29.16",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.16.tar.gz",
-    "sha256": "10e459412ad3c4fd7b3b19e7299e1731365db1a518ba7c4ef618a4472eae9018",
-    "size": 8595262,
-    "fixpack": "FP102",
-    "notes": "瀑布：一条配置警告曾被写进频谱帧通道，把 scope_pipe 打成每秒重启一次（86 秒 66 次）。现在帧通道不再借用 fd 1，任何 import 时的 print() 只进日志；支持包也能看见 MRRC_SUNSDR_SAMPLE_RATE 这类键了。"
+    "version": "1.29.17",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.17.tar.gz",
+    "sha256": "609fdc4d286a5f5eb6025fafb5334e9ff405102a5623a4b8740bd9d601445ed6",
+    "size": 8809929,
+    "fixpack": "FP103",
+    "notes": "遥控器：多支并行读取、每支一张键位表（型号+地址覆盖）、状态互不影响、PTT 引用计数。谷歌 Chromecast 遥控器按键全通；语音走 ATVV 会话（首帧发射、松手 0.5 秒释放）。修掉「松手不释放」两处：本机控制面释放永远有效、物理点按不再被 400 ms 防抖吞掉。配对需清到控制器（bluetoothctl remove 不够）。"
   }
 }

@@ -204,8 +204,13 @@ class TestSessionDrivesPtt(unittest.TestCase):
         mic._open_sink = _noop
         return mic, calls
 
+    async def _one_frame(self, mic):
+        mic._handle_audio(None, bytearray(128))
+        await asyncio.sleep(0.02)
+
     async def _first_frame(self, mic):
-        mic._handle_audio(None, bytearray(128))      # 第一帧音频到了
+        for _ in range(rm.PTT_KEY_FRAMES):
+            mic._handle_audio(None, bytearray(128))  # 连续几帧才算说话
         await asyncio.sleep(0.02)
 
     def _feed(self, mic, payload, settle=0.05):
@@ -237,6 +242,26 @@ class TestSessionDrivesPtt(unittest.TestCase):
         asyncio.run(self._first_frame(mic))          # 语音真的出现了
         self.assertEqual(calls, [True])
 
+    def test_a_session_storm_is_rate_limited(self):
+        """谷歌那支会一分钟开 4096 次会话（全 0 帧）——限流只让它自己没声音。"""
+        mic, calls = self._mic()
+        async def run():
+            for _ in range(20):
+                mic._handle_control(None, bytearray(b"\x04\x03\x02\x01"))
+            await asyncio.sleep(0.02)
+        asyncio.run(run())
+        self.assertLessEqual(len(mic._session_starts),
+                             int(rm.MAX_SESSIONS_PER_S))
+
+    def test_a_single_stray_frame_does_not_key(self):
+        """谷歌那支每秒漏一帧就够着发射了 —— 单帧不能键控。"""
+        mic, calls = self._mic()
+        self._feed(mic, b"\x04\x03\x02\x01")
+        asyncio.run(self._one_frame(mic))
+        self.assertEqual(calls, [])
+        asyncio.run(self._first_frame(mic))          # 累计到阈值才发射
+        self.assertEqual(calls, [True])
+
     def test_a_stream_that_goes_silent_unkeys(self):
         """释放包可能丢 —— 没有音频帧就松开，发射不能等一个不会来的 0x00。"""
         mic, calls = self._mic()
@@ -246,7 +271,8 @@ class TestSessionDrivesPtt(unittest.TestCase):
             async def run():
                 mic._handle_control(None, bytearray(b"\x04\x03\x02\x01"))
                 await asyncio.sleep(0.05)
-                mic._handle_audio(None, bytearray(128))   # 流起来了
+                for _ in range(rm.PTT_KEY_FRAMES):
+                    mic._handle_audio(None, bytearray(128))   # 流起来了
                 await asyncio.sleep(0.05)
                 await asyncio.sleep(0.6)                 # 然后一帧都不来
             asyncio.run(run())

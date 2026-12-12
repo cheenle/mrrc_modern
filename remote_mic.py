@@ -76,6 +76,16 @@ AUDIO_IDLE_TIMEOUT_S = float(os.environ.get("MRRC_MIC_IDLE_TIMEOUT", "0.5"))
 #: 但 capture 模式兜底（1.2 s）必须在宽限之内完成，否则宽限一到就把会话掐掉，
 #: 兜底永远没机会跑——2026-12-11 真机上就是这么转成「开会话→关→再开」死循环的。
 AUDIO_START_GRACE_S = float(os.environ.get("MRRC_MIC_START_GRACE", "2.0"))
+
+#: 每支遥控器每秒最多接受几次「语音会话开始」。正常是「按一次 = 一次会话」；
+#: 谷歌那支在坏状态下会**一分钟开 4096 次**（全是 0 帧），限流让这种风暴只在
+#: 它自己身上表现为「没声音」，而不是把盒子拖到听不见（2026-12-12 现场）。
+MAX_SESSIONS_PER_S = float(os.environ.get("MRRC_MIC_MAX_SESSIONS_PER_S", "5"))
+
+#: 连续几帧才算「真的有人在说话」。一帧 16 ms；**单帧不能键控发射**——谷歌那支
+#: 在坏状态下每秒只漏一两个孤立的帧，旧逻辑一帧就 PTT on，于是电台每两秒被键一下
+#: （2026-12-12 现场：8061 次会话里 8060 次 0 帧，剩下一两次就把发射点着了）。
+PTT_KEY_FRAMES = int(float(os.environ.get("MRRC_MIC_KEY_FRAMES", "3")))
 #: One ATVV client per box.  The image's mrrc-remote-mic.service and the
 #: server's fallback supervisor can both exist; the flock decides who streams
 #: and lets the other take over when the owner exits (no root, no duplicate).
@@ -261,6 +271,7 @@ class RemoteMic:
         self.disconnected = asyncio.Event()
         self.frames = 0
         self.last_audio_at = 0.0
+        self._session_starts: list[float] = []
         self.stream_seen = False
         self.ptt_latched = False
         #: PTT 必须**按序**送达。以前每条 on/off 各起一个 task，on 和 off 会抢跑：
@@ -409,6 +420,14 @@ class RemoteMic:
                 self.mic_open_sent = True
                 asyncio.create_task(self._send_mic_open())
         elif op == OP_AUDIO_START:
+            now = time.monotonic()
+            self._session_starts = [t for t in self._session_starts if now - t < 1.0]
+            if len(self._session_starts) >= MAX_SESSIONS_PER_S:
+                if len(self._session_starts) == int(MAX_SESSIONS_PER_S):
+                    log.warning("session storm: %d starts within 1 s; ignoring the rest",
+                                len(self._session_starts))
+                return
+            self._session_starts.append(now)
             if len(raw) > 3:
                 self.session_id = raw[3]
             # 会话开始**不**键控：这支遥控器会在没人应答时反复开会话（0 帧空转），
@@ -515,7 +534,8 @@ class RemoteMic:
             self.stream_seen = True
             asyncio.create_task(self._open_sink())   # 第一帧才连 PCM
         self.frames += 1
-        self._latch_ptt(True)        # 语音真的出现了 → 立刻发射
+        if self.frames >= PTT_KEY_FRAMES:
+            self._latch_ptt(True)    # 连续几帧 = 真的在说话 → 发射
         if self.skip > 0:
             self.skip -= 1
             return

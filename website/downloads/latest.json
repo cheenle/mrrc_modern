@@ -17,11 +17,11 @@
     "size": 171415253
   },
   "boxLine": {
-    "version": "1.29.17",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.17.tar.gz",
-    "sha256": "609fdc4d286a5f5eb6025fafb5334e9ff405102a5623a4b8740bd9d601445ed6",
-    "size": 8809929,
-    "fixpack": "FP103",
-    "notes": "遥控器：多支并行读取、每支一张键位表（型号+地址覆盖）、状态互不影响、PTT 引用计数。谷歌 Chromecast 遥控器按键全通；语音走 ATVV 会话（首帧发射、松手 0.5 秒释放）。修掉「松手不释放」两处：本机控制面释放永远有效、物理点按不再被 400 ms 防抖吞掉。配对需清到控制器（bluetoothctl remove 不够）。"
+    "version": "1.29.18",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.18.tar.gz",
+    "sha256": "5079b214b4ee1734ea454577e89053e1bf6fab6bc3ca9471cd204caec1f7991a",
+    "size": 8810588,
+    "fixpack": "FP104",
+    "notes": "遥控器语音加固：会话限流（坏状态下一分钟 4096 次会话只伤它自己）+ 单帧不键控（连续 3 帧才算说话，避免电台被孤立帧反复点着）。同时包含 1.29.17 的多遥控器架构与「松手不释放」两处修复。"
   }
 }

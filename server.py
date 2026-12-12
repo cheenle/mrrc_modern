@@ -3575,6 +3575,21 @@ async def _install_remote_mic_deps(python: str) -> bool:
     return code == 0
 
 
+async def _yield_to_remote_mic_unit(proc) -> None:
+    """Kill our supervised child once the systemd unit owns the ATVV client."""
+    while True:
+        await asyncio.sleep(10)
+        if proc.returncode is not None:
+            return
+        if await asyncio.to_thread(_remote_mic_unit_active):
+            logger.info("Remote mic: systemd unit is active; yielding the instance lock")
+            try:
+                proc.terminate()
+            except ProcessLookupError:
+                return
+            return
+
+
 async def _remote_mic_supervisor() -> None:
     """Own remote_mic.py when no systemd unit does.
 
@@ -3608,6 +3623,11 @@ async def _remote_mic_supervisor() -> None:
             continue
         _remote_mic_proc = proc
         logger.info("Remote mic: daemon started (pid %d)", proc.pid)
+        # 服务器先起、unit 后起（或 unit 被 systemctl 重启）时，它的子进程会一直
+        # 攥着 remote-mic.lock，unit 则永远在等锁——配置改了却不生效，看起来像
+        # 「改了没用」（2026-12-12 连续三次现场）。这里让子进程定期看一眼 unit：
+        # 一旦 unit 活着，就主动退出，把手里的单实例锁交出去。
+        handover = asyncio.create_task(_yield_to_remote_mic_unit(proc))
         try:
             code = await proc.wait()
         except asyncio.CancelledError:
@@ -3621,6 +3641,7 @@ async def _remote_mic_supervisor() -> None:
             raise
         finally:
             _remote_mic_proc = None
+            handover.cancel()
         logger.info("Remote mic: daemon exited (%s); restarting in 5 s", code)
         await asyncio.sleep(5)
 

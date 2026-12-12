@@ -89,7 +89,12 @@ PTT_KEY_FRAMES = int(float(os.environ.get("MRRC_MIC_KEY_FRAMES", "3")))
 #: One ATVV client per box.  The image's mrrc-remote-mic.service and the
 #: server's fallback supervisor can both exist; the flock decides who streams
 #: and lets the other take over when the owner exits (no root, no duplicate).
-LOCK_PATH = os.environ.get("MRRC_REMOTE_MIC_LOCK", "/run/mrrc/remote-mic.lock")
+#: 单实例锁**不能**放在 /run/mrrc 里：那个目录是 mrrc-modern 的 `RuntimeDirectory=`，
+#: systemd 在它每次重启时会把整个目录删掉重建，于是锁文件变成「已删除的 inode」——
+#: 持有者还以为自己锁着，新进程却会另建一个文件、单实例保证直接失效（2026-12-12
+#: 现场：`lsof` 显示 `remote-mic.lock (deleted)`）。放在 /run 根下，只随开机清空。
+LOCK_PATH = os.environ.get("MRRC_REMOTE_MIC_LOCK") or os.path.join(
+    os.path.expanduser("~"), ".local", "share", "MRRC-Modern", "remote-mic.lock")
 REMOTE_MAC = (os.environ.get("MRRC_REMOTE_MAC") or "").strip() or None
 GAIN_DB = float(os.environ.get("MRRC_REMOTE_MIC_GAIN_DB", "12") or 12.0)
 GAIN = math.pow(10.0, GAIN_DB / 20.0)
@@ -493,11 +498,15 @@ class RemoteMic:
         if not self.session_active:
             return
         seen, session = self.frames, self.session_id
-        # 0.4 s：实测这支遥控器在**没被应答**时 1.3 s 就会自己发 STOP，等 1.2 s
-        # 再补 0C 01 已经来不及（2026-12-11 现场：会话 1.31 s、0 帧）。
-        await asyncio.sleep(0.4)
+        # 0.3 s：实测这支遥控器没被应答时 1.3 s 就自己发 STOP，晚了就来不及。
+        await asyncio.sleep(0.3)
+        # 判据是「帧数够不够撑起一次说话」，**不是**「来过帧没有」：谷歌那支每秒
+        # 会漏一两个孤立的帧，旧的 `frames != seen` 于是永远认为「已经在出音频」，
+        # 0C 01 一次都发不出去（2026-12-12 探针：capture 模式下立刻 62 帧/秒，
+        # playback 模式下一帧都没有）。
         if (not self.client or not self.session_active
-                or self.session_id != session or self.frames != seen):
+                or self.session_id != session
+                or self.frames - seen >= PTT_KEY_FRAMES):
             return
         if not self.capture_fallback_done:
             self.capture_fallback_done = True

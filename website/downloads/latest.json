@@ -17,11 +17,11 @@
     "size": 171415253
   },
   "boxLine": {
-    "version": "1.29.18",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.18.tar.gz",
-    "sha256": "5079b214b4ee1734ea454577e89053e1bf6fab6bc3ca9471cd204caec1f7991a",
-    "size": 8810588,
-    "fixpack": "FP104",
-    "notes": "遥控器语音加固：会话限流（坏状态下一分钟 4096 次会话只伤它自己）+ 单帧不键控（连续 3 帧才算说话，避免电台被孤立帧反复点着）。同时包含 1.29.17 的多遥控器架构与「松手不释放」两处修复。"
+    "version": "1.29.19",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.19.tar.gz",
+    "sha256": "d06b09b2f18e2b59b3e8f809cb54ecbeb82fc72ee7771ff66dfa27e41f01e784",
+    "size": 8811195,
+    "fixpack": "FP105",
+    "notes": "遥控器语音三处修正：capture 模式兜底判据（那支仿制遥控器只认 0C 01，实测 62 帧/秒）、单实例锁搬出会随服务器重启被删的 /run/mrrc、服务器在 systemd unit 活着时主动让位。含 1.29.17/18 的多遥控器架构与 PTT 修复。"
   }
 }

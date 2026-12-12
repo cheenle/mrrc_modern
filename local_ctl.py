@@ -36,8 +36,12 @@ different remote still works for the common buttons.
 Environment
 -----------
 ``MRRC_LOCALCTL_DEVICE``  explicit ``/dev/input/eventN`` (default: auto-find)
-``MRRC_LOCALCTL_MATCH``   substring of the device name to auto-find the remote
-``MRRC_LOCALCTL_KEYMAP``  JSON file overriding individual keys (path)
+``MRRC_LOCALCTL_MATCH``   substring of the device name; **every** matching device
+                          is read (empty = no name preference, and then every
+                          Bluetooth device that reports keys is read)
+``MRRC_LOCALCTL_KEYMAP``  JSON file overriding individual keys (path).  A flat
+                          object overrides **every** remote; ``{"*": {…}, "18d1:9450":
+                          {…}}`` overrides one HID ``vendor:product`` model only.
 ``MRRC_LOCALCTL_STEP``    frequency step in Hz (default 1000)
 ``MRRC_WEB_PORT``         server port on loopback (default 8888)
 ``MRRC_WEB_PASSWORD``     password used to obtain a session token
@@ -115,6 +119,38 @@ DEFAULT_KEYMAP: dict[str, str] = {
     "k:127": "menu",           # KEY_COMPOSE
 }
 
+#: 每支遥控器自己的键位，按 HID ``vendor:product`` 认，**不按名字**——名字是厂商
+#: 随手起的，同一型号的两支写同一个名字，换固件还可能变。表里只写与
+#: :data:`DEFAULT_KEYMAP` 不同的条目；未登在此的型号直接共用默认表。
+#:
+#: 为什么要分开：谷歌那支的「首页」是普通导航键，按一下就一键 CQ（发射）是事故，
+#: 而小米那支的主页键是操作员 2026-11-14 亲自指定的 CQ。两支共用一个动作只能
+#: 牺牲一支，所以从 2026-12-11 起按型号各管各的。
+PROFILE_KEYMAPS: dict[str, dict[str, str]] = {
+    # Chromecast with Google TV remote (实测 2026-12-11，盒子 217）。它的方向键与
+    # 语音在**消费页**（`0xc004x`），默认表里的键盘页箭头对它一条都不生效。
+    "18d1:9450": {
+        "u:0xc0042": "freq_up",    # ▲
+        "u:0xc0043": "freq_down",  # ▼
+        "u:0xc0044": "step_down",  # ◀
+        "u:0xc0045": "step_up",    # ▶
+        # 语音键 ``0xc0189``（hidraw 原始报告 ``02 89 01``）**故意不映射成 PTT**：
+        # 这支遥控器按下语音键做的是**开 ATVV 语音会话**，发射由 `remote_mic.py`
+        # 按会话键控（会话开始 = PTT on，结束 = PTT off）。若这里再绑一个 PTT，
+        # 键的「松开」会比会话结束早，音频还在送、发射已经被掐掉。
+        # **`0xc019e` 是电源**，曾被当成语音映射到 PTT —— 按电源就发射，靠 hidraw
+        # 原始报告才发现（短按语音不报事件，两个键的先后顺序把标签弄反了）。
+        # 首页 / Netflix → VFO ↔ 频道。这支遥控器**没有菜单键**，而频道模式只有
+        # 菜单键能进出 —— 不补一个出口，一旦被另一支遥控器切进去就再也出不来。
+        # 这两个键都不发射、不改频率，按错也只是换个显示模式（2026-12-11 操作员指定）。
+        "u:0xc0223": "menu",       # 首页
+        "u:0xc0078": "menu",       # Netflix
+        "u:0xc0077": "mode_next",  # YouTube → 模式循环（LSB/USB/CW/…）
+        # 电源 ``0xc019e`` 故意不映射：这支遥控器上它是**真的**按键事件，随手一按
+        # 不能发射，也不能关盒子（盒子的 logind 已经 HandlePowerKey=ignore）。
+    },
+}
+
 # Mode cycle order used by the 设置 key.  Only modes the current radio
 # advertises are cycled — see Controller.set_available_modes().
 MODE_CYCLE = ("LSB", "USB", "CW", "AM", "FM", "FT8")
@@ -141,6 +177,11 @@ CQ_ABORT_WINDOW_S = 10.0
 #: 这个时长之后的同一个动作照样生效。手机上人手连按（100–200 ms 一下）有
 #: RELEASE，所以不会被吞掉 —— 不能用时间窗代替 RELEASE 判断。
 HELD_STALE_S = 1.5
+
+#: 多久重读一次 ``/proc/bus/input/devices``。BLE 遥控器空闲时会断链、按键时再连，
+#: bluez 随之拆掉/重建节点，节点集合是**流动**的；两秒足够短（刚唤醒就按下的键
+#: 仍会落到新节点上），也足够长（一次读 /proc 的开销可以忽略）。
+RESCAN_INTERVAL_S = 2.0
 
 #: The radio's AF gain is a **0-255 register** (`radio_state.af_gain`; Yaesu
 #: `AG0xxx`, Icom `LVL_AF`), while a remote's volume key reads as a percentage.
@@ -229,7 +270,12 @@ class KeyMap:
     def __init__(self, mapping: Optional[dict[str, str]] = None):
         self._map = dict(DEFAULT_KEYMAP)
         if mapping:
-            self._map.update({str(k).lower(): v for k, v in mapping.items()})
+            for key, action in mapping.items():
+                key = str(key).lower()
+                if action is None:          # 显式取消（例如「电源键不许发射」）
+                    self._map.pop(key, None)
+                else:
+                    self._map[key] = action
 
     @classmethod
     def load(cls, path: Optional[str] = None) -> "KeyMap":
@@ -252,6 +298,70 @@ class KeyMap:
             if act:
                 return act
         return None
+
+
+class KeyMaps:
+    """One :class:`KeyMap` per remote model, plus the shared default table.
+
+    :data:`PROFILE_KEYMAPS` holds the shipped per-model differences (a Google TV
+    remote's 首页 must not key the transmitter just because a Xiaomi's does) and
+    the JSON file named by ``MRRC_LOCALCTL_KEYMAP`` overlays individual keys on
+    top.  A **flat** file (every key starts with ``u:``/``k:``) applies to every
+    remote — that is the shape which existed before per-model tables; a
+    **nested** file ``{"*": {…}, "18d1:9450": {…}}`` targets one model, with
+    ``*`` standing for all of them.
+    """
+
+    def __init__(self, overrides: Optional[dict] = None):
+        self._overrides = overrides if isinstance(overrides, dict) else {}
+        self._cache: dict[str, KeyMap] = {}
+
+    @classmethod
+    def load(cls, path: Optional[str] = None) -> "KeyMaps":
+        if not path or not os.path.exists(path):
+            return cls()
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+        except (OSError, ValueError) as exc:
+            log.warning("keymap %s unreadable (%s), using defaults", path, exc)
+            return cls()
+        if not isinstance(data, dict):
+            log.warning("keymap %s is not an object, using defaults", path)
+            return cls()
+        flat = all(str(key).startswith(("u:", "k:")) for key in data)
+        if flat:
+            return cls({"*": data})
+        # 型号 / 地址都按小写存：``U: Uniq=`` 给的是大写地址，用户手写的也是。
+        return cls({str(k).lower(): v for k, v in data.items()})
+
+    def for_model(self, model: str) -> KeyMap:
+        """The map for one remote model (``""`` = unknown → shared default)."""
+        return self.for_remote(model, "")
+
+    def for_remote(self, model: str, address: str = "") -> KeyMap:
+        """型号表 + 这一支的地址表（地址优先，同型号的多支才能各配各的）。"""
+        model_key = (model or "").lower()
+        address_key = (address or "").lower()
+        cache_key = f"{model_key}|{address_key}"
+        cached = self._cache.get(cache_key)
+        if cached is not None:
+            return cached
+        # 叠加顺序：出厂表（KeyMap 自带）→ 型号差异 → "*" → 型号覆盖 → 地址覆盖。
+        # "*" 必须在型号差异**之后**，否则它取消不掉出厂表里的动作（`null`）。
+        mapping: dict[str, str] = {}
+        mapping.update(PROFILE_KEYMAPS.get(model_key, {}))
+        mapping.update(self._entries(self._overrides.get("*")))
+        mapping.update(self._entries(self._overrides.get(model_key)))
+        if address_key:
+            mapping.update(self._entries(self._overrides.get(address_key)))
+        # KeyMap 自己从 DEFAULT_KEYMAP 起步，所以这里只叠**差异**。
+        self._cache[cache_key] = KeyMap(mapping)
+        return self._cache[cache_key]
+
+    @staticmethod
+    def _entries(value) -> dict:
+        return value if isinstance(value, dict) else {}
 
 
 class NumericEntry:
@@ -297,7 +407,10 @@ class NumericEntry:
             return None
         if now - self._stamp > self.TIMEOUT_S:
             return None
-        hz = int(digits) * 1000          # kHz on the remote, Hz on the wire
+        try:
+            hz = int(digits) * 1000          # kHz on the remote, Hz on the wire
+        except ValueError:                   # the buffer only ever holds 0-9
+            return None
         if hz < 100_000 or hz > 60_000_000:
             return None
         return hz
@@ -360,13 +473,17 @@ def next_mode(current: str, cycle=MODE_CYCLE) -> str:
 
 
 @dataclass
-class Controller:
-    """Key action → radio commands.  No I/O: feed it actions, read commands."""
+@dataclass
+class RadioView:
+    """The radio's own truth — **shared** by every remote.
 
-    keymap: KeyMap = field(default_factory=KeyMap)
+    多支遥控器架构（`docs/superpowers/specs/2026-12-12-multi-remote-architecture-design.md`）：
+    这一份里的每个字段都来自服务器回读，所以第二支遥控器必须看到同一组值；
+    它们**不属于任何一支遥控器**。
+    """
+
     freq_hz: int = 7_050_000
     mode: str = "USB"
-    step_index: int = 1
     #: Percent of the radio's AF gain (0-100), *not* the 0-255 register: press
     #: steps stay 5 % of travel either way.  Scaled by ``gain_from_volume`` on
     #: the way out, and seeded from the radio by ``LocalCtl._absorb``.
@@ -380,16 +497,7 @@ class Controller:
     #: Start optimistic: an older server that does not send the flag keeps the
     #: pre-existing AF-gain behaviour.
     af_gain_supported: bool = True
-    numeric: NumericEntry = field(default_factory=NumericEntry)
-    _repeat_at: dict = field(default_factory=dict, repr=False)
-    #: 边沿动作里"按着还没松"的那些；见 `HELD_STALE_S`。
-    _held: dict = field(default_factory=dict, repr=False)
     modes: tuple[str, ...] = MODE_CYCLE
-    ptt_held: bool = False
-    #: 「VFO / 频道」模式（菜单键切换）。遥控器没有屏幕，所以这个状态只体现在
-    #: ▲▼ 的行为上：VFO 模式按步进走，频道模式在**保存的**频道之间跳（操作员
-    #: 2026-11-14 指定：菜单键切换，▲▼ 直接换 6 个频道）。
-    channel_mode: bool = False
     #: 电台真实的波段表 ``[(name, default_freq), …]``，服务端从 `backend.bands`
     #: 下发 —— 硬编码一张"业余波段"表会在 FT-891（只有 HF+6 m）或 IC-705 上撒谎。
     bands: tuple = ()
@@ -397,14 +505,107 @@ class Controller:
     #: **slot 是服务端的槽号**，不是这里的下标：中间的空槽会被丢掉，按序号回放
     #: 必须说服务端听得懂的那个号。
     channels: tuple = ()
-    #: 上一次回放的槽在 ``channels`` 里的**下标**（不是服务端槽号）。见
-    #: ``channel_index()``：没有它，同频的两条频道会把游标卡死。
-    channel_slot: Optional[int] = None
-    #: 上一次按主页键（发起 CQ）的时刻。
-    cq_at: Optional[float] = None
-    #: Actions where holding the key should keep going.  Everything else is
-    #: edge-triggered on purpose: repeating 设置 would spin through modes, and
-    #: repeating a digit would turn a mistyped key into a wrong frequency.
+
+
+class Controller:
+    """One remote's key state + the shared radio view → radio commands.
+
+    **每支私有的**（就在这个对象里）：步进档位、VFO/频道模式、数字输入缓冲、
+    「这个键还按着」的记忆、CQ 中止窗口。**共享的**（`self.radio`）：频率、模式、
+    AF 增益、RX 电平、波段表、保存的频道 —— 全部来自服务器回读，所以第二支遥控器
+    必须看到同一组值。两支遥控器 = 两个 ``Controller`` 共用一份 ``RadioView``。
+    """
+
+    #: 共享字段（代理到 ``self.radio``）：写在这里是为了让 ``Controller(freq_hz=…)``
+    #: 这种单支用法（测试与老的调用点）不用改。
+    SHARED_FIELDS = ("freq_hz", "mode", "volume", "rx_db", "af_gain_supported",
+                     "modes", "bands", "channels")
+
+    def __init__(self, keymap: Optional[KeyMap] = None, *,
+                 radio: Optional[RadioView] = None,
+                 step_index: int = 1, channel_mode: bool = False,
+                 channel_slot: Optional[int] = None,
+                 **shared) -> None:
+        self.radio = radio if radio is not None else RadioView()
+        for key, value in shared.items():
+            if key not in self.SHARED_FIELDS:
+                raise TypeError(f"unexpected argument {key!r}")
+            setattr(self.radio, key, value)
+        self.keymap = keymap if keymap is not None else KeyMap()
+        self.step_index = step_index
+        self.channel_mode = channel_mode
+        self.channel_slot = channel_slot
+        self.numeric = NumericEntry()
+        self._repeat_at: dict = {}
+        self._held: dict = {}
+        self.ptt_held = False
+        self.cq_at: Optional[float] = None
+
+    # -- shared truth (proxied, so the bodies below read as before) ----------
+    @property
+    def freq_hz(self) -> int:
+        return self.radio.freq_hz
+
+    @freq_hz.setter
+    def freq_hz(self, value: int) -> None:
+        self.radio.freq_hz = value
+
+    @property
+    def mode(self) -> str:
+        return self.radio.mode
+
+    @mode.setter
+    def mode(self, value: str) -> None:
+        self.radio.mode = value
+
+    @property
+    def volume(self) -> int:
+        return self.radio.volume
+
+    @volume.setter
+    def volume(self, value: int) -> None:
+        self.radio.volume = value
+
+    @property
+    def rx_db(self) -> float:
+        return self.radio.rx_db
+
+    @rx_db.setter
+    def rx_db(self, value: float) -> None:
+        self.radio.rx_db = value
+
+    @property
+    def af_gain_supported(self) -> bool:
+        return self.radio.af_gain_supported
+
+    @af_gain_supported.setter
+    def af_gain_supported(self, value: bool) -> None:
+        self.radio.af_gain_supported = value
+
+    @property
+    def modes(self) -> tuple[str, ...]:
+        return self.radio.modes
+
+    @modes.setter
+    def modes(self, value: tuple[str, ...]) -> None:
+        self.radio.modes = value
+
+    @property
+    def bands(self) -> tuple:
+        return self.radio.bands
+
+    @bands.setter
+    def bands(self, value: tuple) -> None:
+        self.radio.bands = value
+
+    @property
+    def channels(self) -> tuple:
+        return self.radio.channels
+
+    @channels.setter
+    def channels(self, value: tuple) -> None:
+        self.radio.channels = value
+
     REPEATABLE = frozenset({"freq_up", "freq_down", "vol_up", "vol_down",
                             "level_up", "level_down"})
     #: The measured remote repeats every ~44 ms (~23/s).  A 50 ms floor dropped
@@ -467,15 +668,22 @@ class Controller:
         return [{"type": "set", "field": "band", "value": name}]
 
     def on_key(self, ids: Iterable[str], pressed: bool, now: Optional[float] = None,
-               repeat: bool = False) -> list[dict]:
+               repeat: bool = False, keymap: Optional["KeyMap"] = None,
+               source: str = "") -> list[dict]:
         """Translate one key event into protocol messages (possibly none).
 
         ``repeat`` marks an autorepeat event (the key is being held).  Only the
         continuous actions act on it, and no faster than REPEAT_MIN_INTERVAL_S.
+
+        ``keymap`` is the map of the remote that sent the key (each modelled
+        remote has its own, see :data:`PROFILE_KEYMAPS`), and ``source`` its
+        node: the "has this key been held" memory is kept **per remote**, so a
+        press on one remote can never swallow the next press on another.
         """
-        action = self.keymap.action_for(ids)
+        action = (keymap or self.keymap).action_for(ids)
         if not action:
             return []
+        held_key = (source, action)
         now = time.monotonic() if now is None else now
         if repeat:
             # An autorepeat arrives with pressed=False (evdev value 2), so
@@ -483,10 +691,10 @@ class Controller:
             # threw away every repeat and made a held key look dead.
             if action not in self.REPEATABLE:
                 return []
-            last = self._repeat_at.get(action)
+            last = self._repeat_at.get(held_key)
             if last is not None and now - last < self.REPEAT_MIN_INTERVAL_S:
                 return []
-            self._repeat_at[action] = now
+            self._repeat_at[held_key] = now
             pressed = True
 
         # Edge debounce: one press, one action.  The Xiaomi remote repeats
@@ -497,12 +705,12 @@ class Controller:
         # changes, 10.14 MHz → 1.8455 MHz).
         if not pressed:
             # A release is the only honest "the operator lifted the key".
-            self._held.pop(action, None)
+            self._held.pop(held_key, None)
         elif action not in self.REPEATABLE:
-            since = self._held.get(action)
+            since = self._held.get(held_key)
             if since is not None and now - since < HELD_STALE_S:
                 return []                       # the firmware's own repeat
-            self._held[action] = now
+            self._held[held_key] = now
 
         if action.startswith("digit:"):
             if pressed:
@@ -533,6 +741,14 @@ class Controller:
                          "value": {"freq": HOME_SPOT_HZ, "mode": HOME_SPOT_MODE}}]
             self.freq_hz = hz
             return [{"type": "set", "field": "freq", "value": hz}]
+
+        if action == "qsy":
+            # 单独的动作名，给“不该发射”的遥控器（谷歌首页）用：与上面的确定键
+            # 走同一条原子路径，但不会先提交一个半输入的数字。
+            self.numeric.clear()
+            self.freq_hz, self.mode = HOME_SPOT_HZ, HOME_SPOT_MODE
+            return [{"type": "set", "field": "qsy",
+                     "value": {"freq": HOME_SPOT_HZ, "mode": HOME_SPOT_MODE}}]
 
         if action == "menu":
             # VFO ↔ 频道。没有屏幕，所以"现在在哪个模式"只能由下一次 ▲▼ 的行为
@@ -608,8 +824,10 @@ class Controller:
     def release_ptt(self) -> list[dict]:
         """Whatever happens, the radio must be told to stop transmitting."""
         # 掉线/退出时把"按着"的记忆一并清掉：重连后 1.5 s 内的第一次按下不该
-        # 被当成固件连发丢掉（丢一次发射不危险，但没必要）。
-        self._held.pop("ptt", None)
+        # 被当成固件连发丢掉（丢一次发射不危险，但没必要）。按下记忆自 2026-12-11
+        # 起按遥控器分开（键是 ``(source, action)``），所以这里清的是**所有** PTT。
+        for key in [k for k in self._held if isinstance(k, tuple) and k[1] == "ptt"]:
+            self._held.pop(key, None)
         if not self.ptt_held:
             return []
         self.ptt_held = False
@@ -637,43 +855,135 @@ def _event_bits(block: str) -> int:
     return 0
 
 
-def find_device(match: str = "Voice_Remote",
-                proc_path: str = "/proc/bus/input/devices") -> Optional[str]:
-    """Return /dev/input/eventN of the first device whose name matches.
+@dataclass(frozen=True)
+class Remote:
+    """One input node: where it is, what it is called, and which model it is."""
+
+    path: str
+    name: str = ""
+    model: str = ""             # HID vendor:product, lowercase ("18d1:9450")
+    #: 这支遥控器的蓝牙地址（``U: Uniq=``，大写冒号分隔；取不到时为空）。
+    #: 地址是**单支**级别的身份：同一型号的两支靠它区分。
+    address: str = ""
+
+    @property
+    def label(self) -> str:
+        return f"{os.path.basename(self.path)} {self.name}".strip()
+
+
+def _blocks(proc_path: str) -> list[str]:
+    try:
+        with open(proc_path, "r", encoding="utf-8", errors="replace") as fh:
+            return fh.read().split("\n\n")
+    except OSError:
+        return []
+
+
+def _name_of_block(block: str) -> str:
+    for line in block.splitlines():
+        if line.startswith("N: Name="):
+            return line.split("=", 1)[1].strip().strip('"')
+    return ""
+
+
+def _address_of_block(block: str) -> str:
+    """``U: Uniq=`` — the remote's own Bluetooth address ("" when absent)."""
+    for line in block.splitlines():
+        if line.startswith("U: Uniq="):
+            return line.split("=", 1)[1].strip()
+    return ""
+
+
+def _model_of_block(block: str) -> str:
+    """``vendor:product`` from the ``I:`` line — the model's real identity.
+
+    A name is what the vendor felt like writing and can be identical for two
+    different models; the HID ids are what the keymaps are keyed on.
+    """
+    for line in block.splitlines():
+        if not line.startswith("I: "):
+            continue
+        fields = dict(part.split("=", 1) for part in line[3:].split() if "=" in part)
+        vendor, product = fields.get("Vendor", ""), fields.get("Product", "")
+        if vendor and product:
+            return f"{vendor.lower()}:{product.lower()}"
+    return ""
+
+
+def scan_remotes(match: str = "Voice_Remote",
+                 proc_path: str = "/proc/bus/input/devices") -> list[Remote]:
+    """Return **every** remote that should drive the radio.
 
     A name is not the only way to find a remote. Every BLE HID remote bluez
     builds lands on the **Bluetooth** bus (``I: Bus=0005``) with key events, and
     its name belongs to the vendor, not to us (a Xiaomi one shows up as
     "Xiaomi Bluetooth Remote 2 Keyboard"). So when nothing matches the
-    configured name, take the first Bluetooth device that reports keys: that is
-    what lets an arbitrary remote drive the radio without editing the default,
-    while ``MRRC_LOCALCTL_DEVICE`` still pins an exact node and
-    ``MRRC_LOCALCTL_MATCH`` an exact name.
+    configured name, take every Bluetooth device that reports keys.
 
-    The name match stays first on purpose: a box with a paired BT keyboard and a
-    remote next to each other must keep reading the remote it was configured
-    for. Multi-transport reports (a USB receiver that also claims Bluetooth, a
-    C-Media codec exposing a phantom keyboard on Bus=0003) never qualify for the
+    Every, not the first: a box can have two remotes paired at once (2026-12-11,
+    box 217: a Chromecast remote and a Xiaomi one), and bluez destroys and
+    rebuilds the HID node of whichever remote was idle.  Taking "the first one in
+    /proc" moved the reader onto the other remote at every reconnect — the
+    operator's remote worked "sometimes", and the one that lost the race was
+    dead until the winner went to sleep.  Reading all of them means any remote
+    that is awake drives the radio, and a third/fourth remote needs no code.
+
+    The name match still wins over the fallback and then only the matching
+    devices are returned: a box configured for one remote must not be tuned by a
+    paired Bluetooth keyboard.  An empty match means "no name preference".
+    Multi-transport reports (a USB receiver that also claims Bluetooth, a C-Media
+    codec exposing a phantom keyboard on Bus=0003) never qualify for the
     fallback.
     """
-    try:
-        with open(proc_path, "r", encoding="utf-8", errors="replace") as fh:
-            blocks = fh.read().split("\n\n")
-    except OSError:
-        return None
-    fallback = ""
-    name_hit = ""
-    for block in blocks:
+    needle = (match or "").lower()
+    named: list[Remote] = []
+    fallback: list[Remote] = []
+    for block in _blocks(proc_path):
         node = _event_node(block)
         if not node:
             continue
-        if match.lower() in block.lower():
-            name_hit = name_hit or node      # 名字命中优先，与文件里的先后无关
-        elif (not fallback and "I: Bus=0005" in block
-                and _event_bits(block) & 0x02):
-            fallback = node
-    node = name_hit or fallback
-    return f"/dev/input/{node}" if node else None
+        remote = Remote(f"/dev/input/{node}", _name_of_block(block),
+                        _model_of_block(block), _address_of_block(block))
+        if needle and needle in block.lower():
+            named.append(remote)             # 名字命中优先，与文件里的先后无关
+        elif "I: Bus=0005" in block and _event_bits(block) & 0x02:
+            fallback.append(remote)
+    return named or fallback
+
+
+def find_devices(match: str = "Voice_Remote",
+                 proc_path: str = "/proc/bus/input/devices") -> list[str]:
+    """Just the ``/dev/input/eventN`` paths of :func:`scan_remotes`."""
+    return [remote.path for remote in scan_remotes(match, proc_path)]
+
+
+def find_device(match: str = "Voice_Remote",
+                proc_path: str = "/proc/bus/input/devices") -> Optional[str]:
+    """The first node :func:`find_devices` would read (kept for compatibility)."""
+    nodes = find_devices(match, proc_path)
+    return nodes[0] if nodes else None
+
+
+def remote_at(path: str,
+              proc_path: str = "/proc/bus/input/devices") -> Remote:
+    """The :class:`Remote` behind one node (``MRRC_LOCALCTL_DEVICE`` mode)."""
+    want = os.path.basename(path)
+    for block in _blocks(proc_path):
+        if _event_node(block) == want:
+            return Remote(path, _name_of_block(block), _model_of_block(block),
+                          _address_of_block(block))
+    return Remote(path)
+
+
+def device_name(path: str,
+                proc_path: str = "/proc/bus/input/devices") -> str:
+    """The kernel's name for an event node (``""`` when unknown).
+
+    Used for the log line: with two or more remotes paired, ``key u:0xc0223``
+    without a device name cannot be attributed — and "which remote did that" is
+    the first question in every field report about a remote.
+    """
+    return remote_at(path, proc_path).name
 
 
 class LocalCtl:
@@ -686,10 +996,23 @@ class LocalCtl:
     """
 
     def __init__(self, controller: Controller, device: Optional[str] = None,
-                 match: str = "Voice_Remote", socket_path: Optional[str] = None):
-        self.controller = controller
+                 match: str = "Voice_Remote", socket_path: Optional[str] = None,
+                 keymaps: Optional["KeyMaps"] = None,
+                 proc_path: Optional[str] = None):
+        #: 共享的电台真相；每支遥控器的 ``Controller`` 都重叠在它上面。
+        self.controller = controller          # 兼容：单支用法的那一份
+        self.radio = controller.radio
+        self.sessions: dict[str, Controller] = {}
+        #: 当前按着 PTT 的遥控器（节点路径）。**引用计数**而不是锁：任意一支松手
+        #: 只把它自己移出去，最后一支松手才真正释放。服务器的「持键客户端才能释放」
+        #: 规则在这里用不上——盒子对服务器来说始终是同一个客户端。
+        self._keyed: set[str] = set()
         self.device = device
         self.match = match
+        self.ipc_path = os.environ.get("MRRC_LOCALCTL_IN", "/run/mrrc/localctl.in")
+        self.keymaps = keymaps or KeyMaps.load(
+            os.environ.get("MRRC_LOCALCTL_KEYMAP"))
+        self.proc_path = proc_path or "/proc/bus/input/devices"
         self.socket_path = socket_path or os.environ.get(
             "MRRC_LOCALCTL_SOCKET", "/run/mrrc/localctl.sock")
         self._reader: Optional[asyncio.StreamReader] = None
@@ -699,6 +1022,57 @@ class LocalCtl:
     @property
     def keymap(self) -> KeyMap:
         return self.controller.keymap
+
+    def arbitrate_ptt(self, messages: list[dict], source: str) -> list[dict]:
+        """Turn per-remote ``ptt`` intents into the radio's single PTT line.
+
+        引用计数：第一个按下的发 ``true``，最后一个松开的发 ``false``；中间的
+        只是把来源记进/移出集合。这样两支遥控器**不会互相锁住**，也不存在
+        「谁持键谁才能释放」。
+        """
+        out: list[dict] = []
+        for msg in messages:
+            if msg.get("field") != "ptt":
+                out.append(msg)
+                continue
+            if msg.get("value"):
+                self._keyed.add(source)
+                if len(self._keyed) == 1:
+                    out.append(msg)
+            else:
+                self._keyed.discard(source)
+                if not self._keyed:
+                    out.append(msg)
+        return out
+
+    def release_source(self, source: str) -> list[dict]:
+        """一支遥控器断开了：把它从 PTT 集合里去掉，必要时释放发射。"""
+        if source not in self._keyed:
+            return []
+        self._keyed.discard(source)
+        if self._keyed:
+            return []
+        return [{"type": "set", "field": "ptt", "value": False}]
+
+    def session_for(self, remote: "Remote") -> Controller:
+        """The (lazily created) per-remote controller sharing ``self.radio``.
+
+        每支遥控器一份：步进、VFO/频道模式、数字输入、按下记忆都是它自己的；
+        频率/模式/音量来自共享的 ``RadioView``，所以谁调完大家都看到。
+        """
+        session = self.sessions.get(remote.path)
+        if session is None:
+            session = Controller(
+                self.keymaps.for_remote(remote.model, remote.address),
+                radio=self.radio)
+            self.sessions[remote.path] = session
+        return session
+
+    def candidates(self) -> list[Remote]:
+        """The remotes to read right now: the pinned node, or every remote."""
+        if self.device:
+            return [remote_at(self.device, self.proc_path)]
+        return scan_remotes(self.match, self.proc_path)
 
     # -- control socket -----------------------------------------------------
     async def _connect(self) -> bool:
@@ -739,10 +1113,10 @@ class LocalCtl:
             return
         freq = msg.get("freq")
         if isinstance(freq, int) and not isinstance(freq, bool) and freq > 0:
-            self.controller.freq_hz = freq
+            self.radio.freq_hz = freq
         mode = msg.get("mode")
         if isinstance(mode, str) and mode:
-            self.controller.mode = mode.upper()
+            self.radio.mode = mode.upper()
         bands = msg.get("bands")
         if isinstance(bands, list):
             table = []
@@ -753,7 +1127,7 @@ class LocalCtl:
                 if isinstance(name, str) and isinstance(hz, int):
                     table.append((name, hz))
             if table:
-                self.controller.bands = tuple(table)
+                self.radio.bands = tuple(table)
         channels = msg.get("channels")
         if isinstance(channels, list):
             table = []
@@ -764,7 +1138,7 @@ class LocalCtl:
                 if not isinstance(slot, int) or not isinstance(hz, int):
                     continue
                 table.append((slot, hz, str(channel.get("mode") or "").upper()))
-            self.controller.channels = tuple(table)
+            self.radio.channels = tuple(table)
         self._absorb_gain(msg)
 
     def _absorb_gain(self, msg: dict) -> None:
@@ -772,14 +1146,19 @@ class LocalCtl:
         gain = msg.get("af_gain")
         # bool is an int in Python; a stray ``true`` must not look like 1.
         if isinstance(gain, int) and not isinstance(gain, bool):
-            self.controller.volume = volume_from_gain(gain)
+            self.radio.volume = volume_from_gain(gain)
         rx_db = msg.get("rx_db")
         if isinstance(rx_db, (int, float)) and not isinstance(rx_db, bool):
             lo, hi = RX_DB_LIMITS
-            self.controller.rx_db = max(lo, min(hi, float(rx_db)))
+            try:
+                level = float(rx_db)
+            except (TypeError, ValueError, OverflowError):
+                level = None
+            if level is not None and level == level:        # NaN is not a level
+                self.radio.rx_db = max(lo, min(hi, level))
         supported = msg.get("af_gain_supported")
         if isinstance(supported, bool):
-            self.controller.af_gain_supported = supported
+            self.radio.af_gain_supported = supported
 
     def _drop(self) -> None:
         writer, self._writer, self._reader = self._writer, None, None
@@ -793,17 +1172,20 @@ class LocalCtl:
         for msg in messages:
             if not await self._connect():
                 return                    # server not up yet; keep reading keys
+            writer, reader = self._writer, self._reader
+            if writer is None or reader is None:        # _connect() failed under us
+                return
             line = json.dumps({"field": msg.get("field"), "value": msg.get("value")})
             try:
-                self._writer.write(line.encode() + b"\n")
-                await self._writer.drain()
+                writer.write(line.encode() + b"\n")
+                await writer.drain()
                 answer = None
                 # 服务端在频道表变化时会**主动**推一行 `state`（网页上刚存的
                 # 频道要能马上被遥控器轮到）。它不是这条命令的回复 —— 吸收掉、
                 # 继续读，否则回复流会错位一格：下一次的 `ok:false` 会算到这条
                 # 命令头上，而陈旧的 `freq` 会把游标拨回去。
                 for _ in range(4):
-                    reply = await asyncio.wait_for(self._reader.readline(), timeout=5)
+                    reply = await asyncio.wait_for(reader.readline(), timeout=5)
                     if not reply:
                         break
                     try:
@@ -828,32 +1210,147 @@ class LocalCtl:
                 self._absorb(answer)
 
     # -- input -------------------------------------------------------------
-    async def _pump(self) -> None:
-        """Read events forever, re-opening the node when the remote reconnects."""
-        while not self._stop.is_set():
-            path = self.device or find_device(self.match)
-            if not path or not os.path.exists(path):
-                await asyncio.sleep(2)
-                continue
-            log.info("reading %s", path)
-            try:
-                fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
-            except OSError as exc:
-                log.warning("open %s: %s", path, exc)
-                await asyncio.sleep(2)
-                continue
-            try:
-                await self._read_loop(fd)
-            finally:
-                try:
-                    os.close(fd)
-                except OSError:
-                    pass
-            await asyncio.sleep(1)
+    # -- IPC: 别的盒子内进程（remote_mic）报「某支遥控器开/关了语音」 --------
+    async def _ipc_server(self) -> None:
+        """Listen on the box-internal socket that `remote_mic` reports sessions to.
 
-    async def _read_loop(self, fd: int) -> None:
+        谷歌那支的语音键不发 HID、只开 ATVV 会话，所以它的发射意图只能由
+        `remote_mic` 提供。若它直接写服务器那条 socket，服务器就会看到**第二个
+        客户端**，「持键客户端才能释放」的仲裁立刻把两路语音搅在一起（2026-12-12
+        现场：小米与谷歌互相锁）。所以这里把两条来源合并成**一个**客户端：
+        `remote_mic` 把 ``{"source": 地址, "ptt": true|false}`` 交给本进程，
+        由同一个引用计数决定发不发 ``ptt``。
+        """
+        path = self.ipc_path
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+        except OSError:
+            pass
+        try:
+            os.unlink(path)               # 上一次留下的死 socket
+        except FileNotFoundError:
+            pass
+        server = await asyncio.start_unix_server(self._ipc_client, path=path)
+        try:
+            os.chmod(path, 0o600)         # 权限就是认证（同用户）
+        except OSError:
+            pass
+        log.info("local control IPC listening on %s", path)
+        try:
+            await server.serve_forever()
+        finally:
+            server.close()
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+    async def _ipc_client(self, reader: asyncio.StreamReader,
+                          writer: asyncio.StreamWriter) -> None:
+        source = ""
+        try:
+            while True:
+                line = await reader.readline()
+                if not line:
+                    break
+                try:
+                    msg = json.loads(line.decode())
+                except (ValueError, UnicodeDecodeError):
+                    continue
+                source = str(msg.get("source") or source or "ipc")
+                if "ptt" in msg:
+                    out = self.arbitrate_ptt(
+                        [{"type": "set", "field": "ptt",
+                          "value": bool(msg["ptt"])}], source)
+                    if out:
+                        log.info("ipc ptt %s from %s (holding: %d)",
+                                 "on" if msg["ptt"] else "off", source,
+                                 len(self._keyed))
+                    await self.send(out)
+        except (OSError, asyncio.CancelledError):
+            pass
+        finally:
+            if source:
+                # 那一路的会话/进程没了：撤掉它的那一票
+                try:
+                    await self.send(self.release_source(source))
+                except Exception:                 # noqa: BLE001
+                    pass
+            try:
+                writer.close()
+            except Exception:                     # noqa: BLE001
+                pass
+
+    async def _pump(self) -> None:
+        """Read **every** remote at once, re-scanning as bluez adds and drops nodes.
+
+        One reader task per event node.  A node that disappears takes its reader
+        with it (``_read_loop`` returns on ``OSError``) and the next scan picks it
+        up again if bluez rebuilt it — under the same name, possibly under a
+        different ``eventN``.  Nothing here arbitrates between remotes: two
+        remotes are two remote controls.
+        """
+        readers: dict[str, asyncio.Task] = {}
+        try:
+            while not self._stop.is_set():
+                for remote in self.candidates():
+                    task = readers.get(remote.path)
+                    if task is not None and not task.done():
+                        continue
+                    if task is not None:
+                        readers.pop(remote.path, None)
+                        if not task.cancelled():
+                            task.exception()     # consume: a dead reader must not warn
+                    if os.path.exists(remote.path):
+                        readers[remote.path] = asyncio.create_task(
+                            self._read_path(remote))
+                await asyncio.sleep(RESCAN_INTERVAL_S)
+        finally:
+            for task in readers.values():
+                task.cancel()
+            await asyncio.gather(*readers.values(), return_exceptions=True)
+
+    async def _read_path(self, remote: Remote) -> None:
+        """One reader per node; returns when bluez removes the device."""
+        try:
+            fd = os.open(remote.path, os.O_RDONLY | os.O_NONBLOCK)
+        except OSError as exc:
+            log.warning("open %s: %s", remote.path, exc)
+            return
+        log.info("reading %s", remote.label)
+        try:
+            source = remote.address or remote.path
+            session = self.session_for(remote)
+            await self._read_loop(fd, remote.label,
+                                  keymap=session.keymap,
+                                  source=source,
+                                  controller=session)
+        finally:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            # 这支遥控器（可能被拔走/走远/没电）如果正按着 PTT，释放它那一票。
+            try:
+                await self.send(self.release_source(remote.address or remote.path))
+            except Exception:                       # noqa: BLE001 - 关麦时不必致命
+                pass
+            # bluez 重建节点会换一个 eventN（event3 → event7），旧 session 留着就是
+            # 一份永远不会再被按到的状态（步进/频道模式/数字缓冲）——收掉。
+            self.sessions.pop(remote.path, None)
+
+    async def _read_loop(self, fd: int, label: str = "",
+                         keymap: Optional[KeyMap] = None,
+                         source: str = "",
+                         controller: Optional[Controller] = None) -> None:
+        keymap = keymap or self.keymap
+        controller = controller or self.controller
         loop = asyncio.get_running_loop()
         scan: Optional[int] = None
+        # 按下时内核带 MSC_SCAN，**自动重复和松开只带键码**。记住键码对应的扫描码，
+        # 否则长按会掉进共享的 ``k:`` 回退——谷歌的「首页」一长按就变成 k:172 →
+        # 一键 CQ（发射），而这正是分型号表要避免的事（2026-12-11）。
+        scans: dict[int, int] = {}
         while not self._stop.is_set():
             try:
                 blob = await loop.run_in_executor(None, os.read, fd, INPUT_EVENT.size * 64)
@@ -871,18 +1368,33 @@ class LocalCtl:
                     continue
                 if ev.type != EV_KEY:
                     continue
-                ids = key_ids(scan, ev.code)
+                if scan is not None:
+                    scans[ev.code] = scan
+                usage = scan if scan is not None else scans.get(ev.code)
+                if ev.value == KEY_RELEASE:
+                    scans.pop(ev.code, None)
+                ids = key_ids(usage, ev.code)
                 scan = None
                 pressed = ev.value == KEY_PRESS
                 repeat = ev.value == KEY_REPEAT
-                action = self.controller.keymap.action_for(ids)
-                msgs = self.controller.on_key(ids, pressed, repeat=repeat)
-                # `menu` 不产生命令，但它改变**模式**（VFO ↔ 频道）——遥控器没有
-                # 屏幕，这一行是唯一能看出"操作员到底在哪个模式"的地方。
-                if msgs or action == "menu" or (repeat and action):
-                    log.info("key %s → %s %s%s", ids[0], action or "-", msgs,
-                             " channel_mode=%s" % self.controller.channel_mode
+                action = keymap.action_for(ids)
+                msgs = controller.on_key(ids, pressed, repeat=repeat,
+                                         keymap=keymap, source=source)
+                msgs = self.arbitrate_ptt(msgs, source)
+                # 遥控器没有屏幕：**每一条认出来的键都要落一行**，包括那些不发
+                # 命令的（步进档位、清输入、VFO/频道切换）。以前只记"产生了命令"
+                # 的键，于是 ◀/▶/返回 在日志里根本不存在，验收时无从判断它们到底
+                # 有没有被读到（2026-12-11）。
+                # 按下必记（哪怕不发命令：步进/清输入/切模式），自动重复只记那些
+                # 真产生命令的 —— 否则按住语音键会给日志刷出几十行空 ptt。
+                if action and (pressed or msgs):
+                    log.info("%skey %s → %s %s%s",
+                             f"[{label}] " if label else "", ids[0], action, msgs,
+                             " channel_mode=%s" % controller.channel_mode
                              if action == "menu" else "")
+                elif pressed and not action:
+                    log.debug("%skey %s unmapped", f"[{label}] " if label else "",
+                              ids[0])
                 await self.send(msgs)
 
     # -- lifecycle ---------------------------------------------------------
@@ -891,11 +1403,15 @@ class LocalCtl:
 
     async def run(self) -> None:
         pump = asyncio.create_task(self._pump())
+        ipc = asyncio.create_task(self._ipc_server())
         try:
             await pump
         finally:
             pump.cancel()
-            await self.send(self.controller.release_ptt())
+            ipc.cancel()
+            self._keyed.clear()
+            for session in list(self.sessions.values()):
+                await self.send(session.release_ptt())
             self._drop()
 
 

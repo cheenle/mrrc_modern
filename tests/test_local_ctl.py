@@ -12,6 +12,7 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import local_ctl as lc
 
@@ -95,6 +96,30 @@ class TestKeyMap(unittest.TestCase):
         self.assertEqual(km.action_for(("u:0x70080", "k:115")), "vol_up")
         self.assertEqual(km.action_for(("u:0x70081", "k:114")), "vol_down")
 
+    def test_chromecast_remote_has_its_own_table(self):
+        """Chromecast with Google TV remote (measured 2026-12-11, box 217).
+
+        Its 方向键 and 语音 sit on the **consumer** page, so every keyboard-page
+        arrow entry misses it; and its 首页 is a navigation key, so it gets its
+        own action (``qsy``) instead of the Xiaomi's one-touch CQ.
+        """
+        km = lc.KeyMaps().for_model("18d1:9450")
+        self.assertEqual(km.action_for(("u:0xc0042", "k:103")), "freq_up")
+        self.assertEqual(km.action_for(("u:0xc0043", "k:108")), "freq_down")
+        self.assertEqual(km.action_for(("u:0xc0044", "k:105")), "step_down")
+        self.assertEqual(km.action_for(("u:0xc0045", "k:106")), "step_up")
+        # 语音 0xc0189 不绑 PTT（发射由 ATVV 会话驱动）；0xc019e 是**电源**
+        self.assertIsNone(km.action_for(("u:0xc0189", "k:426")))
+        self.assertIsNone(km.action_for(("u:0xc019e", "k:152")))
+        # 首页/Netflix 是这台的「菜单」：没有菜单键就出不了频道模式；都不发射
+        self.assertEqual(km.action_for(("u:0xc0223", "k:172")), "menu")
+        self.assertEqual(km.action_for(("u:0xc0078", "k:589")), "menu")
+        self.assertEqual(km.action_for(("u:0xc0077", "k:588")), "mode_next")
+        self.assertEqual(km.action_for(("u:0xc00e9", "k:115")), "vol_up")
+        self.assertEqual(km.action_for(("u:0xc00ea", "k:114")), "vol_down")
+        # 电源键不产生按键事件（厂商 HID），所以没有任何条目能吞掉它
+        self.assertIsNone(km.action_for(("u:0xc0030", "k:116")))
+
     def test_unmapped_key_returns_none(self):
         self.assertIsNone(lc.KeyMap().action_for(("u:0x7ffff", "k:199")))
 
@@ -105,6 +130,77 @@ class TestKeyMap(unittest.TestCase):
             self.assertEqual(lc.KeyMap.load(str(path)).action_for(("u:0x70066",)), "ptt")
             path.write_text("{not json", encoding="utf-8")
             self.assertEqual(lc.KeyMap.load(str(path)).action_for(("u:0x70066",)), "power")
+
+
+class TestPerModelKeymap(unittest.TestCase):
+    """每支遥控器一张表：谷歌的首页不是小米的一键 CQ，改一边不碰另一边。"""
+
+    def test_other_remotes_keep_the_shared_table(self):
+        km = lc.KeyMaps().for_model("2717:32b8")            # 小米
+        self.assertEqual(km.action_for(("u:0x7004a", "k:102")), "home")   # CQ
+        self.assertEqual(km.action_for(("u:0x7003e", "k:63")), "ptt")
+
+    def test_an_unknown_remote_falls_back_to_the_shared_table(self):
+        self.assertEqual(lc.KeyMaps().for_model("").action_for(("u:0xc0223", "k:172")),
+                         "home")
+        # 没有 profile 的型号也拿默认表（新遥控器不改代码就能先跑起来）
+        self.assertEqual(lc.KeyMaps().for_model("045e:02e0").action_for(("u:0x70052",)),
+                         "freq_up")
+
+    def test_a_flat_override_file_still_applies_to_every_remote(self):
+        # 旧格式（扁平）就是“所有遥控器共用的覆盖”，不能因为加了分型号而失效
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m.json"
+            path.write_text(json.dumps({"u:0x70066": "ptt"}), encoding="utf-8")
+            maps = lc.KeyMaps.load(str(path))
+            self.assertEqual(maps.for_model("2717:32b8").action_for(("u:0x70066",)), "ptt")
+            self.assertEqual(maps.for_model("18d1:9450").action_for(("u:0x70066",)), "ptt")
+
+    def test_a_nested_override_file_targets_one_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m.json"
+            path.write_text(json.dumps({
+                "*": {"u:0x70066": "ptt"},
+                "18d1:9450": {"u:0xc0223": "menu"},
+            }), encoding="utf-8")
+            maps = lc.KeyMaps.load(str(path))
+            self.assertEqual(maps.for_model("18d1:9450").action_for(("u:0xc0223",)), "menu")
+            self.assertEqual(maps.for_model("2717:32b8").action_for(("u:0xc0223",)), "home")
+            self.assertEqual(maps.for_model("2717:32b8").action_for(("u:0x70066",)), "ptt")
+
+    def test_a_broken_file_falls_back_to_shipped_tables(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m.json"
+            path.write_text("{not json", encoding="utf-8")
+            maps = lc.KeyMaps.load(str(path))
+            self.assertEqual(maps.for_model("18d1:9450").action_for(("u:0xc0223",)), "menu")
+
+    def test_the_qsy_action_needs_no_pending_digits(self):
+        ctl = lc.Controller(freq_hz=14_074_000, mode="USB")
+        keymap = lc.KeyMap({"u:0xc0223": "qsy"})
+        self.assertEqual(ctl.on_key(("u:0xc0223",), True, keymap=keymap),
+                         [{"type": "set", "field": "qsy",
+                           "value": {"freq": 7_050_000, "mode": "LSB"}}])
+        self.assertEqual((ctl.freq_hz, ctl.mode), (7_050_000, "LSB"))
+
+
+class TestRemoteScopedPress(unittest.TestCase):
+    """按下记忆按**遥控器**分开：一支的连发不能吞掉另一支的按键。"""
+
+    def test_a_press_on_another_remote_is_not_treated_as_a_firmware_repeat(self):
+        ctl = lc.Controller()
+        ctl.bands = (("40m", 7_050_000), ("20m", 14_270_000))
+        first = ctl.on_key(("u:0x70035",), True, now=10.0, source="/dev/input/event3")
+        second = ctl.on_key(("u:0x70035",), True, now=10.1, source="/dev/input/event4")
+        self.assertEqual(len(first), 1)
+        self.assertEqual(len(second), 1)     # 不是 "还在按着" 的重复
+
+    def test_the_same_remote_still_has_its_repeat_swallowed(self):
+        ctl = lc.Controller()
+        ctl.bands = (("40m", 7_050_000), ("20m", 14_270_000))
+        ctl.on_key(("u:0x70035",), True, now=10.0, source="/dev/input/event3")
+        self.assertEqual(ctl.on_key(("u:0x70035",), True, now=10.1,
+                                    source="/dev/input/event3"), [])
 
 
 class TestNumericEntry(unittest.TestCase):
@@ -518,6 +614,15 @@ class TestIOLayerAttributes(unittest.TestCase):
         io = lc.LocalCtl(lc.Controller())
         self.assertTrue(io.socket_path.endswith(".sock"))
 
+    def test_candidates_are_every_remote_unless_one_node_is_pinned(self):
+        ctl = lc.Controller()
+        pinned = lc.LocalCtl(ctl, device="/dev/input/event9").candidates()
+        self.assertEqual([r.path for r in pinned], ["/dev/input/event9"])
+        found = [lc.Remote("/dev/input/event4", "Chromecast Remote Keyboard", "18d1:9450"),
+                 lc.Remote("/dev/input/event3", "MI RC", "2717:32b8")]
+        with mock.patch.object(lc, "scan_remotes", return_value=found):
+            self.assertEqual(lc.LocalCtl(ctl).candidates(), found)
+
 
 class TestStateAbsorption(unittest.TestCase):
     """The daemon must follow the radio, not a stale default: the operator may
@@ -737,6 +842,142 @@ class TestDeviceLookup(unittest.TestCase):
             path = self._write(tmp, usb)
             self.assertIsNone(lc.find_device("Voice_Remote", path))
 
+    GOOGLE = (
+        'I: Bus=0005 Vendor=18d1 Product=9450 Version=011b\n'
+        'N: Name="Chromecast Remote Keyboard"\n'
+        'B: EV=12001f\n'
+        'H: Handlers=sysrq kbd leds event4 \n\n'
+    )
+
+    def _two_remotes(self):
+        return self.MIXED + self.GOOGLE
+
+    def test_every_bluetooth_remote_is_read_not_just_the_first(self):
+        """两支遥控器都在按的时候，另一支不能因为枚举顺序靠后就变成哑巴。
+
+        2026-12-11 现场（盒子 217）：谷歌遥控器先能被读，小米一醒来 bluez 重建
+        节点，重扫时的“第一个”换成了小米，谷歌随即全部失效 —— 操作员看到的是
+        “有时灵有时不灵”。
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(tmp, self._two_remotes())
+            self.assertEqual(lc.find_devices("Voice_Remote", path),
+                             ["/dev/input/event5", "/dev/input/event4"])
+
+    def test_a_configured_name_limits_the_set_to_that_remote(self):
+        """名字命中时不再顺带读别的 —— 配了遥控器的盒子不该被蓝牙键盘调频。"""
+        both = self._two_remotes() + (
+            'I: Bus=0005 Vendor=05ac Product=0255 Version=0111\n'
+            'N: Name="Bluetooth Keyboard"\n'
+            'B: EV=12001f\n'
+            'H: Handlers=sysrq kbd event8 \n\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(tmp, both)
+            self.assertEqual(lc.find_devices("Xiaomi", path), ["/dev/input/event5"])
+
+    def test_two_remotes_with_the_same_name_are_both_read(self):
+        """同一型号的两支（名字一样、地址不同）也是两支，不是一支。"""
+        twin = (
+            'I: Bus=0005 Vendor=0416 Product=0300 Version=0001\n'
+            'N: Name="CMCC_Voice_Remote Keyboard"\n'
+            'B: EV=100013\n'
+            'H: Handlers=sysrq kbd event%d leds \n'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(tmp, (twin % 3) + "\n" + (twin % 7))
+            self.assertEqual(lc.find_devices("Voice_Remote", path),
+                             ["/dev/input/event3", "/dev/input/event7"])
+
+    def test_an_empty_match_means_no_name_preference(self):
+        """``MRRC_LOCALCTL_MATCH=`` 不能变成“匹配一切”（那会把 USB 声卡也读进来）。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(tmp, self._two_remotes())
+            self.assertEqual(lc.find_devices("", path),
+                             ["/dev/input/event5", "/dev/input/event4"])
+
+    def test_device_name_comes_from_proc(self):
+        """日志里必须能看出是**哪一支**发的键 —— 两支都配对时这是第一问题。"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(tmp, self._two_remotes())
+            self.assertEqual(lc.device_name("/dev/input/event4", path),
+                             "Chromecast Remote Keyboard")
+            self.assertEqual(lc.device_name("/dev/input/event5", path),
+                             "Xiaomi Bluetooth Remote 2 Keyboard")
+            self.assertEqual(lc.device_name("/dev/input/event9", path), "")
+
+    def test_find_device_stays_the_first_hit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._write(tmp, self._two_remotes())
+            self.assertEqual(lc.find_device("Voice_Remote", path), "/dev/input/event5")
+
+
+class _FifoRemotes(unittest.TestCase):
+    """两支遥控器同时驱动电台 —— 端到端走 `_pump`，并且**各用各的键位表**。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def _fifo(self, name):
+        path = os.path.join(self.tmp.name, name)
+        os.mkfifo(path)
+        return path
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "POSIX FIFOs only")
+    def test_two_remotes_use_their_own_maps_in_one_run(self):
+        google = lc.Remote(self._fifo("google"), "Chromecast Remote Keyboard", "18d1:9450")
+        xiaomi = lc.Remote(self._fifo("xiaomi"), "MI RC", "2717:32b8")
+        ctl = lc.Controller(freq_hz=7_050_000)
+        io = lc.LocalCtl(ctl, socket_path=os.path.join(self.tmp.name, "ctl.sock"))
+        sent: list = []
+
+        async def capture(messages):
+            sent.extend(messages)
+
+        io.send = capture
+
+        def press(remote, scan, code, hold=False):
+            fd = os.open(remote.path, os.O_WRONLY)
+            try:
+                os.write(fd, _ev(0x04, 0x04, scan))     # MSC_SCAN
+                os.write(fd, _ev(0x01, code, 1))        # KEY press
+                if hold:
+                    os.write(fd, _ev(0x01, code, 2))    # autorepeat: 只有键码
+            finally:
+                os.close(fd)
+
+        def release(remote, code):
+            fd = os.open(remote.path, os.O_WRONLY)
+            try:
+                os.write(fd, _ev(0x01, code, 0))        # release: 只有键码
+            finally:
+                os.close(fd)
+
+        async def run():
+            with mock.patch.object(io, "candidates", return_value=[google, xiaomi]), \
+                 mock.patch.object(lc, "RESCAN_INTERVAL_S", 0.05):
+                pump = asyncio.create_task(io._pump())
+                await asyncio.sleep(0.15)               # 两个节点都打开
+                press(google, 0xc0223, 172, hold=True)  # 谷歌首页 → qsy（不发射）
+                await asyncio.sleep(0.1)
+                release(google, 172)                    # 松开只带键码
+                press(xiaomi, 0x7004a, 102)             # 小米主页 → 一键 CQ
+                await asyncio.sleep(0.5)
+                io.request_stop()
+                await asyncio.wait_for(pump, timeout=5)
+
+        with self.assertLogs("mrrc.localctl", level="INFO") as captured:
+            asyncio.run(run())
+        logged = "\n".join(captured.output)
+        # 谷歌的首页 -> 菜单（VFO/频道），小米的主页 -> 一键 CQ：同一个键码页
+        # 上互不相干的两种动作，各走各的表。
+        self.assertIn("[google Chromecast Remote Keyboard] key u:0xc0223 → menu", logged)
+        self.assertIn("[xiaomi MI RC] key u:0x7004a → home", logged)
+        # 自动重复没有 MSC_SCAN，**不能**掉进共享的 k:172 → 一键 CQ（发射）：
+        # 全程只有小米那一下产生命令。
+        self.assertEqual([m["field"] for m in sent], ["cq"])
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -838,3 +1079,213 @@ class PushedStateLineTests(unittest.TestCase):
         # 推送 + 真正的回复都被读走，缓冲区里不再剩行（剩下的会被下一条命令
         # 当成它自己的回复）
         self.assertEqual(daemon._reader._lines, [])
+
+
+class TestPerRemoteIsolation(unittest.TestCase):
+    """多支遥控器：私有的各管各的，共享的（电台真相）只有一份。
+
+    设计见 docs/superpowers/specs/2026-12-12-multi-remote-architecture-design.md
+    """
+
+    def _pair(self, **shared):
+        radio = lc.RadioView(**shared)
+        a = lc.Controller(lc.KeyMap({"u:0x70028": "menu"}), radio=radio)
+        b = lc.Controller(lc.KeyMap({"u:0x70028": "menu"}), radio=radio)
+        return a, b, radio
+
+    def test_each_remote_has_its_own_channel_mode(self):
+        a, b, _ = self._pair(freq_hz=7_050_000)
+        a.on_key(("u:0x70028",), True, now=1.0)          # A 进频道模式
+        self.assertTrue(a.channel_mode)
+        self.assertFalse(b.channel_mode)                 # B 不受影响
+        # B 的 ▲ 仍是步进
+        b.bands = (("40m", 7_000_000), ("40m", 7_100_000))
+        self.assertEqual(b.on_key(("u:0x70052",), True, now=1.1),
+                         [{"type": "set", "field": "freq", "value": 7_051_000}])
+
+    def test_the_numeric_buffer_is_per_remote(self):
+        a, b, _ = self._pair(freq_hz=14_000_000)
+        for d in "705":
+            a.on_key(digit(d), True, now=1.0)
+        self.assertEqual(b.on_key(("u:0xc0041",), True, now=1.1),
+                         [{"type": "set", "field": "qsy",
+                           "value": {"freq": 7_050_000, "mode": "LSB"}}])
+
+    def test_the_step_ladder_is_per_remote(self):
+        a, b, _ = self._pair(freq_hz=7_050_000)
+        a.on_key(("u:0x7004f",), True, now=1.0)          # A 变粗一档
+        self.assertNotEqual(a.step_hz, b.step_hz)
+        self.assertEqual(b.step_hz, lc.STEP_LADDER_HZ[1])
+
+    def test_the_radio_truth_is_shared(self):
+        a, b, radio = self._pair(freq_hz=7_050_000)
+        a.on_key(("u:0x70052",), True, now=1.0)          # A 调频
+        self.assertEqual(b.freq_hz, a.freq_hz)           # B 立刻看到
+        radio.mode = "CW"
+        self.assertEqual(a.mode, "CW")
+        self.assertEqual(b.mode, "CW")
+
+    def test_two_remotes_do_not_swallow_each_others_press(self):
+        a, b, _ = self._pair(freq_hz=7_050_000)
+        a.bands = b.bands = (("40m", 7_050_000), ("20m", 14_270_000))
+        self.assertTrue(a.on_key(("u:0x70035",), True, now=1.0, source="/dev/a"))
+        self.assertTrue(b.on_key(("u:0x70035",), True, now=1.0, source="/dev/b"))
+
+
+class TestAddressOverrides(unittest.TestCase):
+    """同一型号的两支要能各配各的：地址级覆盖优先于型号级。"""
+
+    def _maps(self, data):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "m.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            return lc.KeyMaps.load(str(path))
+
+    def test_the_address_wins_over_the_model(self):
+        maps = self._maps({
+            "18d1:9450": {"u:0xc0223": "menu"},
+            "AA:02:48:D4:40:4B": {"u:0xc0223": "qsy"},
+        })
+        self.assertEqual(maps.for_remote("18d1:9450", "AA:02:48:D4:40:4B")
+                         .action_for(("u:0xc0223",)), "qsy")
+        self.assertEqual(maps.for_remote("18d1:9450", "11:22:33:44:55:66")
+                         .action_for(("u:0xc0223",)), "menu")
+
+    def test_null_removes_an_action(self):
+        maps = self._maps({"*": {"u:0xc0223": None}})
+        self.assertIsNone(maps.for_remote("18d1:9450").action_for(("u:0xc0223",)))
+
+    def test_an_address_without_overrides_gets_the_model_table(self):
+        maps = self._maps({"18d1:9450": {"u:0xc0223": "menu"}})
+        self.assertEqual(maps.for_remote("18d1:9450", "AA:BB:CC:DD:EE:FF")
+                         .action_for(("u:0xc0223",)), "menu")
+
+
+class TestSessionPerRemote(unittest.TestCase):
+    def test_a_recreated_node_does_not_leave_a_stale_session(self):
+        """bluez 重建节点会换 eventN：旧的 session 必须收掉，别留一份死状态。"""
+        io = lc.LocalCtl(lc.Controller(), socket_path="/nonexistent/ctl.sock")
+        old = lc.Remote("/dev/input/event3", "MI RC", "2717:32b8", "e8:55:40:ee:54:46")
+        new = lc.Remote("/dev/input/event7", "MI RC", "2717:32b8", "e8:55:40:ee:54:46")
+        io.session_for(old)
+        io.sessions.pop(old.path, None)          # _read_path 的 finally 做的正是这一句
+        io.session_for(new)
+        self.assertEqual(list(io.sessions), ["/dev/input/event7"])
+
+    def test_each_remote_gets_its_own_controller_over_one_view(self):
+        io = lc.LocalCtl(lc.Controller(), socket_path="/nonexistent/ctl.sock")
+        google = lc.Remote("/dev/input/event4", "Chromecast Remote Keyboard", "18d1:9450")
+        mi = lc.Remote("/dev/input/event3", "MI RC", "2717:32b8")
+        a, b = io.session_for(google), io.session_for(mi)
+        self.assertIsNot(a, b)
+        self.assertIs(a.radio, b.radio)                 # 共享电台真相
+        self.assertIs(io.session_for(google), a)        # 同一个节点复用同一个 session
+
+
+class TestPttRefCount(unittest.TestCase):
+    """PTT 是引用计数，不是锁：任意一支松手都不影响别的支。"""
+
+    ON = {"type": "set", "field": "ptt", "value": True}
+    OFF = {"type": "set", "field": "ptt", "value": False}
+
+    def _io(self):
+        return lc.LocalCtl(lc.Controller(), socket_path="/nonexistent/ctl.sock")
+
+    def test_two_remotes_do_not_lock_each_other(self):
+        io = self._io()
+        self.assertEqual(io.arbitrate_ptt([self.ON], "/dev/a"), [self.ON])
+        self.assertEqual(io.arbitrate_ptt([self.ON], "/dev/b"), [])      # 已经按着
+        self.assertEqual(io.arbitrate_ptt([self.OFF], "/dev/a"), [])     # B 还按着
+        self.assertEqual(io.arbitrate_ptt([self.OFF], "/dev/b"), [self.OFF])
+
+    def test_a_remote_that_disappears_releases_only_its_own_vote(self):
+        io = self._io()
+        io.arbitrate_ptt([self.ON], "/dev/a")
+        io.arbitrate_ptt([self.ON], "/dev/b")
+        self.assertEqual(io.release_source("/dev/a"), [])
+        self.assertEqual(io.release_source("/dev/b"), [self.OFF])
+        self.assertEqual(io.release_source("/dev/b"), [])    # 幂等
+
+    def test_a_release_from_a_remote_that_never_keyed_is_ignored(self):
+        io = self._io()
+        self.assertEqual(io.arbitrate_ptt([self.OFF], "/dev/x"), [self.OFF])
+
+    def test_non_ptt_commands_pass_through_untouched(self):
+        io = self._io()
+        msgs = [{"type": "set", "field": "freq", "value": 7_100_000}]
+        self.assertEqual(io.arbitrate_ptt(msgs, "/dev/a"), msgs)
+
+
+class TestIpcPtt(unittest.TestCase):
+    """remote_mic 通过盒内 IPC 报语音会话：服务器那边始终只有一个 PTT 客户端。"""
+
+    @unittest.skipUnless(_POSIX, "unix sockets only")
+    def test_two_sources_share_one_refcount(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            io = lc.LocalCtl(lc.Controller(), socket_path=os.path.join(tmp, "srv.sock"))
+            io.ipc_path = os.path.join(tmp, "ctl.in")
+            sent: list = []
+
+            async def capture(messages):
+                sent.extend(messages)
+
+            io.send = capture
+
+            async def run():
+                server = asyncio.create_task(io._ipc_server())
+                await asyncio.sleep(0.05)
+                ra, wa = await asyncio.open_unix_connection(io.ipc_path)
+                rb, wb = await asyncio.open_unix_connection(io.ipc_path)
+                wa.write(b'{"source": "AA", "ptt": true}\n'); await wa.drain()
+                wb.write(b'{"source": "BB", "ptt": true}\n'); await wb.drain()
+                await asyncio.sleep(0.1)
+                wa.write(b'{"source": "AA", "ptt": false}\n'); await wa.drain()
+                await asyncio.sleep(0.1)
+                wb.write(b'{"source": "BB", "ptt": false}\n'); await wb.drain()
+                await asyncio.sleep(0.1)
+                wa.close(); wb.close()
+                await asyncio.sleep(0.1)
+                server.cancel()
+                try:
+                    await server
+                except asyncio.CancelledError:
+                    pass
+
+            asyncio.run(run())
+            values = [m["value"] for m in sent if m.get("field") == "ptt"]
+            self.assertEqual(values, [True, False])
+
+    @unittest.skipUnless(_POSIX, "unix sockets only")
+    def test_a_source_that_disconnects_drops_only_its_vote(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            io = lc.LocalCtl(lc.Controller(), socket_path=os.path.join(tmp, "srv.sock"))
+            io.ipc_path = os.path.join(tmp, "ctl.in")
+            sent: list = []
+
+            async def capture(messages):
+                sent.extend(messages)
+
+            io.send = capture
+
+            async def run():
+                server = asyncio.create_task(io._ipc_server())
+                await asyncio.sleep(0.05)
+                ra, wa = await asyncio.open_unix_connection(io.ipc_path)
+                rb, wb = await asyncio.open_unix_connection(io.ipc_path)
+                wa.write(b'{"source": "AA", "ptt": true}\n'); await wa.drain()
+                wb.write(b'{"source": "BB", "ptt": true}\n'); await wb.drain()
+                await asyncio.sleep(0.1)
+                wa.close()                       # AA 的进程没了（掉线/退出）
+                await asyncio.sleep(0.15)
+                self.assertIn(True, [m["value"] for m in sent if m.get("field") == "ptt"])
+                wb.close()
+                await asyncio.sleep(0.15)
+                server.cancel()
+                try:
+                    await server
+                except asyncio.CancelledError:
+                    pass
+
+            asyncio.run(run())
+            values = [m["value"] for m in sent if m.get("field") == "ptt"]
+            self.assertEqual(values, [True, False])   # 只有全部走光才 False

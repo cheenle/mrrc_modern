@@ -1,4 +1,4 @@
-## [Unreleased] — 2026-12-12 — 多遥控器：每支一张表、状态互不影响、PTT 引用计数
+## [镜像线 v1.29.17 · FP103] — 2026-12-12 — 多遥控器：每支一张表、状态互不影响、PTT 引用计数
 
 - **架构**：`docs/superpowers/specs/2026-12-12-multi-remote-architecture-design.md`
   （设备是独立 actor / 电台是唯一共享真相 / 合成在盒子侧）。

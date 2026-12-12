@@ -70,6 +70,9 @@ mkdir -p "$DST"
 # when it retires an unreadable store), so it was baked into the v1.28.1 box
 # image -- caught by step 2 of the artifact verification, not by any guard.
 # The rule is now auth-tokens.json* and the stager test carries that real name.
+# 仓库根的 sunsdr/ 是**下载缓存**（2026-12-12：一个 61 MB 的厂商 PDF 被原样打进
+# 66 MB 的盒子源码包，而正常包只有 8 个 MB）。下面的 "/sunsdr/" 锚定根目录，
+# 绝不影响 backends/sunsdr/ —— 那才是代码。
 rsync -a "$SRC/" "$DST/" \
 	--exclude ".git/" --exclude "venv/" --exclude ".venv*/" --exclude "dist/" \
 	--exclude "build/" --exclude "logs/" --exclude "certs/" --exclude "promo/" \
@@ -90,6 +93,7 @@ rsync -a "$SRC/" "$DST/" \
 	--exclude "/.mypy_cache/" --exclude "nohup.out" \
 	--exclude "vendor/ftdi/*.zip" \
 	--exclude "/.ruff_cache/" --exclude "/dev_tools/" --exclude "/tools/" \
+	--exclude "/sunsdr/" \
 	--exclude "/support-out/" --exclude "/lib/" --exclude "/biome.json" \
 	--exclude "/build_mrrc_v1101.ps1" --exclude "/*.md" --exclude "/*.pdf" \
 	--exclude "/*.jpg" --exclude "/*.JPG" --exclude "/*.PNG" --exclude "/*.m4a" \

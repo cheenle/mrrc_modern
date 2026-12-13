@@ -335,6 +335,12 @@ _DEFAULT_BAUD_BY_MODEL = {
     # The backend probes CI-V addresses 0xA4/0x88/0x70, so only the rate is
     # fixed here.
     "g7250": 115200,
+    # Xiegu G90 (design 2026-12-12): 19200 8N1 **fixed** — Hamlib's g90_caps
+    # puts serial_rate_min and serial_rate_max both at 19200, the Digirig G90
+    # notes and the vendor manual agree, and the radio has no rate menu to
+    # mismatch.  The backend probes CI-V addresses 0x70 (manual) then 0x88
+    # (Hamlib), so only the rate lives here.
+    "g90": 19200,
     # SunSDR2 DX (spec 2026-11-08): UDP-controlled — there is no serial baud
     # at all.  The entry exists only because this table is registry-derived
     # (tests/test_config.py requires every known model to appear) and the
@@ -392,6 +398,13 @@ def default_baud_for(model: str) -> int:
 # the backend logs one warning naming this when it is set.
 G7250_LAN_IP = (_env("MRRC_G7250_LAN_IP", "") or "").strip()
 G7250_CIV_ADDR = (_env("MRRC_G7250_CIV_ADDR", "") or "").strip()
+
+# ── Xiegu G90 (Icom CI-V, serial only) ─────────────────────────────
+# MRRC_G90_CIV_ADDR pins the CI-V address when the auto-probe (0x70 → 0x88)
+# picks the wrong one.  Both values are real: the vendor manual calls 0x70 the
+# default, Hamlib ships 0x88 because that is what the units its users own
+# answer on.  There is no LAN path on this radio and no baud menu either.
+G90_CIV_ADDR = (_env("MRRC_G90_CIV_ADDR", "") or "").strip()
 
 # ── Xiegu G7250 network audio (Icom RS-BA1) ────────────────────────
 # The radio's USB sound card carries no RX audio on the field unit we have (its

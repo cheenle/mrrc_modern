@@ -68,6 +68,11 @@ DEFAULT_CIV_ADDRESS = CANDIDATE_CIV_ADDRESSES[0]
 # same value for MRRC_BAUD_RATE.
 DEFAULT_BAUD_RATE = 115200
 
+# The G90's CAT bridge is fixed at 19200 (Hamlib ``g90_caps``: serial_rate_min
+# == serial_rate_max == 19200; the Digirig G90 notes and the vendor manual
+# agree).  There is no rate menu to mismatch on this radio.
+G90_BAUD_RATE = 19200
+
 # ── The network link: Icom's protocol, not raw IQ ─────────────────
 # A third-party reverse-engineering note described a raw IQ stream (14-byte
 # tune frame to 50002, 768-byte IQ payloads from 50001).  **This firmware does
@@ -115,12 +120,69 @@ _SOURCE = (
     "Icom subset; meter curves inherited from the verified IC-7300 tables"
 )
 
+# ── G90 ───────────────────────────────────────────────────────────
+# A documented radio, unlike the G7250: the vendor's own CAT chapter settles
+# the commands, and Hamlib carries a maintained caps entry with field history.
+# Both are quoted here because they disagree in exactly one place that matters
+# (the default address), and an operator needs to know which one we followed.
+_G90_SOURCE = (
+    "official 'Xiegu G90 User Manual V4.32' CAT chapter (commands 0x11/0x14/"
+    "0x15/0x1C/0x25/0x26, data-mode notes, ATU); Hamlib master "
+    "rigs/icom/xiegu.c g90_caps (address 0x88, 19200 8N1, timeout 1000 ms, "
+    "X108G S-meter curve, filter widths, attenuator/preamp, capability list); "
+    "Digirig G90 wiring notes (CAT jack on the display unit, several CI-V "
+    "addresses answer)"
+)
+
+# Radioddity/Hamlib curve (Hamlib ``X108G_STR_CAL``, reused verbatim by
+# ``g90_caps.str_cal``): raw 0-255 -> dB relative to S9.  This is *not* the
+# IC-7300 table — the G90's ADC scaling is its own, and inheriting the Icom
+# table would put every S reading tens of dB off.  TODO(hw-verify): one
+# known-signal point to confirm the ends.
+_G90_S_METER_CAL = (
+    (0, -54.0), (5, -29.0), (15, -27.0), (43, -22.0), (68, -17.0),
+    (92, -12.0), (120, -6.0), (141, 2.0), (162, 13.0), (182, 25.0),
+    (202, 38.0), (222, 47.0), (241, 57.0), (255, 63.0),
+)
+
+# HF only: 0.5-30 MHz receive, HF + 60 m transmit.  **No 6 m** — a G90 on a
+# 50 MHz band button would transmit outside its front end.
+_G90_BANDS = tuple(dict(b) for b in ICOM_BANDS if b["name"] in {
+    "160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m",
+})
+
+# No RTTY and no WFM on this radio (Hamlib G90_ALL_RX_MODES).  CW-L stays
+# reachable by name — the radio can be put in CW-R on its panel — it is just
+# not in the UI cycle.
+_G90_MODES = {
+    0x00: "LSB",
+    0x01: "USB",
+    0x02: "AM",
+    0x03: "CW-U",
+    0x05: "FM",
+    0x07: "CW-L",
+}
+
+# FIL1-3 per mode, from Hamlib ``g90_caps.filters`` (kHz there, Hz here).
+# TODO(hw-verify): the manual says command 0x26 ignores its filter byte, so
+# whether these three slots are reachable *while in a data mode* is exactly
+# what the first hardware session has to answer — see the design's §7.
+_G90_FILTERS_HZ = {
+    "LSB": (2400, 1800, 3000),
+    "USB": (2400, 1800, 3000),
+    "CW-U": (500, 250, 1200),
+    "CW-L": (500, 250, 1200),
+    "AM": (6000, 3000, 9000),
+    "FM": (10000, 15000, 7000),
+}
+
 PROFILES: dict[str, CivModelProfile] = {
     "g7250": CivModelProfile(
         model_key="g7250",
         display_name="Xiegu G7250",
         source=_SOURCE,
         civ_addr=DEFAULT_CIV_ADDRESS,
+        civ_addr_candidates=CANDIDATE_CIV_ADDRESSES,
         # 1A 05 <item>: not documented for the G7250 and the X6100/X6200 did not
         # publish one either.  Empty means "send nothing" — CivController skips
         # the enable step, and the backend polls instead of relying on
@@ -173,6 +235,57 @@ PROFILES: dict[str, CivModelProfile] = {
         # No expectation recorded: a fabricated model-ID would raise false
         # mismatch warnings (spec §6.2).  `_diag_xiegu.py` records the real
         # 19 00 bytes on the first hardware session.
+        model_id_bytes=None,
+    ),
+    "g90": CivModelProfile(
+        model_key="g90",
+        display_name="Xiegu G90",
+        source=_G90_SOURCE,
+        # The vendor manual calls 0x70 the default; Hamlib ships 0x88 as its
+        # default because that is what the units its users own answer on.  Both
+        # are real, so we probe the documented one first ("answer the manual,
+        # then the field") and log whichever answered.
+        civ_addr=0x70,
+        civ_addr_candidates=(0x70, 0x88),
+        # No published 1A 05 item for this radio either: an empty payload makes
+        # CivController skip the transceive step instead of guessing one that
+        # might set an unrelated parameter.
+        transceive_item=b"",
+        # Hamlib's g90_caps.timeout = 1000 ms exists because this firmware takes
+        # seconds to answer the first mode read after power-on; 0.3 s (the
+        # controller default) would time out every session's opening query.
+        query_timeout_s=1.0,
+        att_is_on_off=True,
+        # G90 firmware v1.8 (2023-05-12) added 0x25/0x26.  Without 0x26 there is
+        # no way to select a data mode from CAT — and only a data mode makes the
+        # radio take ACC LINE IN as transmit audio (the hand mic is muted).
+        mode_set_with_data=True,
+        ssb_data_mode=True,
+        bands=_G90_BANDS,
+        mode_num_to_name=dict(_G90_MODES),
+        mode_name_to_num={v: k for k, v in _G90_MODES.items()},
+        fil_default_widths_hz=dict(_G90_FILTERS_HZ),
+        fil_width_range_hz=dict(FIL_WIDTH_RANGE_HZ),
+        # One preamp step (10 dB per Hamlib, which flags it a guess): the CI-V
+        # form is still 16 02 00/01, so index 1 = on.
+        preamp_labels={0: "OFF", 1: "AMP"},
+        att_steps=(0, 12),
+        meter_cal=MeterCal(rated_power_w=20.0, s_meter=_G90_S_METER_CAL),
+        audio_rx_rate=48_000,
+        audio_tx_rate=48_000,
+        # **No built-in sound card**: the USB socket is CAT only and audio
+        # arrives through a separate interface (Digirig / CE-19 + dongle).  So
+        # the hints are the generic USB-audio names, not "xiegu".
+        audio_name_hints=("usb audio device", "usb audio codec"),
+        has_atu=True,
+        filter_model="fil123",
+        tune_via="atu",
+        dual_rx=False,
+        mainsub_vfo=False,
+        verified=False,
+        # 15 02 / 15 11 / 15 12 answer (manual Table 1) but no curve has met a
+        # real unit yet; the presence of ALC/COMP/Vd/Id is not claimed at all.
+        unverified_meters=("s_meter", "power", "swr"),
         model_id_bytes=None,
     ),
 }

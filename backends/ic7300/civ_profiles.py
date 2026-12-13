@@ -134,6 +134,29 @@ class CivModelProfile:
     unverified_meters: tuple = ()
     model_id_bytes: Optional[tuple] = None
 
+    # ── Wire-form switches (per radio, never per brand) ────────────
+    #: CI-V addresses to probe at connect, in order.  Empty = ``civ_addr``
+    #: only.  Xiegu publishes no stable address (a G90 answers on 0x70 or
+    #: 0x88 depending on the unit, a G7250 on 0xA4), and probing another
+    #: model's candidates is pure latency at 19200 baud.
+    civ_addr_candidates: tuple = ()
+    #: Reply timeout for this model (None = the controller's 0.3 s).  The G90
+    #: needs 1.0 s: Hamlib's ``g90_caps.timeout`` is 1000 ms because that
+    #: firmware takes seconds to answer the first mode read after power-on.
+    query_timeout_s: Optional[float] = None
+    #: Attenuator is an on/off switch (``11 01`` / ``11 00``) instead of a dB
+    #: value in packed BCD.  The G90's ``0x11`` takes exactly this form; the
+    #: Icom family takes the dB value and must keep doing so.
+    att_is_on_off: bool = False
+    #: Mode/filter sets use ``26 <vfo> <mode> <data> <filter>`` instead of
+    #: ``06 <mode> <filter>``.  Needed wherever a *data mode* (USB-D/LSB-D) is
+    #: a mode flag rather than a separate register — the G90 got 0x25/0x26 in
+    #: firmware v1.8, and on that radio only a data mode selects ACC LINE IN as
+    #: the transmit audio input.
+    mode_set_with_data: bool = False
+    #: LSB/USB sets carry the data flag when True (radio displays USB-D/LSB-D).
+    ssb_data_mode: bool = False
+
     # ── Derived helpers (kept derived so they cannot drift) ────────
 
     @property

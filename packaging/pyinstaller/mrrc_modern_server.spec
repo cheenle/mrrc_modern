@@ -189,6 +189,7 @@ a = Analysis(
         "backends.sunsdr.wdsp",
         "backends.xiegu",
         "backends.xiegu.backend",
+        "backends.xiegu.base",
         "backends.xiegu.lan_iq",
         "backends.xiegu.xiegu_profiles",
         "backends.yaesu",

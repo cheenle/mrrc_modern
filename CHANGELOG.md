@@ -1,3 +1,28 @@
+## [Unreleased] — 2026-12-12 — 协谷 G90：data 模式与开关型衰减器，两个 wire form
+
+- **新机型 `g90`**（协谷 G90，20 W HF，内置天调）。没有真机，按 G7250 那一轮的
+  离线规格路线落地：`verified=False`、发射默认闸门关、每张表标证据等级。
+- **这台机器的 USB 只跑 CAT，没有声卡**，音频走 ACC/IO 口上的独立声卡。更要紧的是
+  **它只在 data 模式（USB-D/LSB-D）下才把 ACC LINE IN 当发射输入、并屏蔽手咪** ——
+  普通 USB 模式下电脑送去的音频根本不发射，症状是「有载波、没声音」。所以本机型
+  设模式走 `26 <vfo> <mode> <data> <filter>`，网页显示 `USB`，电台面板显示 `USB-D`。
+- **两个 wire form 写进画像，不写成分支**：`att_is_on_off`（G90 的 `0x11` 是开关，
+  `11 01`/`11 00`；发 dB 值不会被拒，只会被当成另一个意思）与
+  `mode_set_with_data`/`ssb_data_mode`。默认值逐字节保持旧行为，另加一条回归钉子
+  钉住「另外 9 个 CI-V 机型一个字节不变」。
+- **固件 v1.8 之前没有 `0x25/0x26`**：连接时读一次 `26 00` 探明（写命令是
+  fire-and-forget，被拒不会出现在返回值里），没有就回落 `01` 并只警告一次，明说
+  这台固件上发射音频不可能通。
+- **没有 `0x27` 频谱**：`scope_type="none"`，瀑布用 S 表合成；`noise_reduction` 与
+  `scope_on` 从轮询表里删掉 —— 这台机器没有这两条命令，留着就是每 2 秒一条 ERROR。
+- **别照抄的地方**：19200 固定、超时 1.0 s（Hamlib `g90_caps.timeout`，这台固件首读
+  模式要 4–5 秒）、S 表用 Hamlib 的 X108G 14 点曲线而不是 IC-7300 那条、
+  `has_vfo_b`/`has_split` 报 False（底层 `0x25`/`0x0F` 只有 v1.8+ 且未验）。
+- 地址探测抽成 `backends/xiegu/base.py` 的 `AddressDiscoveryMixin`，G7250 一并改用；
+  候选表与查询超时成为画像字段。
+- 接入说明 `docs/G90_USER_GUIDE.md`（CAT 在显示屏单元那个 IO 口、必须 data 模式、
+  外接声卡、首次上车检查清单）；真机入口 `python _diag_civ.py --model g90 --port …`。
+
 ## [镜像线 v1.29.19 · FP105] — 2026-12-12 — 遥控器语音：capture 兜底、单实例锁、服务器让位
 
 - **capture 兜底（`0C 01`）的判据错了**：原来是「这次会话来过帧没有」，而那支仿制

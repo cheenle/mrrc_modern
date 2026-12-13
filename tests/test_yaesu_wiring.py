@@ -139,4 +139,8 @@ class BaudTests(unittest.TestCase):
 
     def test_every_registered_model_has_a_baud_entry(self):
         for key in known_models():
-            self.assertIn(default_baud_for(key), (4800, 38400, 115200), key)
+            # 19200 joined the set with the Xiegu G90 (design 2026-12-12): its
+            # CAT bridge is fixed at 19200 — Hamlib pins serial_rate_min ==
+            # serial_rate_max there, so it is not a typo for 115200.
+            self.assertIn(default_baud_for(key), (4800, 38400, 19200, 115200),
+                          key)

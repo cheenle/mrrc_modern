@@ -5005,6 +5005,28 @@ async def _execute_set_command(field: str, value, ws: WebSocket):
 
 # ── Initial State Sync ──────────────────────────────────────────────
 
+def diag_tool_for(caps) -> str:
+    """Which self-check script the "not hardware-verified" warning names.
+
+    The answer is the transport, not the brand: a Xiegu G90 has no CI-V scope
+    (``scope_type="none"``) but it is still a CI-V radio, and pointing its
+    operator at ``_diag_yaesu.py`` would send Yaesu ASCII CAT at CI-V baud rates
+    into a radio that answers nothing.  ``filter_model == "fil123"`` is the
+    shared CI-V core's own signature (the Yaesu and native network backends use
+    ``width_table``), so the family is derived rather than enumerated again.
+    """
+    model = getattr(caps, "model_name", "")
+    if model == "sunsdr2dx":
+        return "_diag_sunsdr.py"
+    if model == "flex":
+        return "_diag_flex.py"
+    if getattr(caps, "scope_type", "") in ("civ27", "lan_iq"):
+        return "_diag_civ.py"
+    if getattr(caps, "filter_model", "") == "fil123":
+        return "_diag_civ.py"
+    return "_diag_yaesu.py"
+
+
 def _make_audio_handler(backend):
     """The audio pipeline for this backend.
 
@@ -5138,14 +5160,7 @@ async def lifespan(app: FastAPI):
         _caps = backend.capabilities
         if not _caps.verified:
             # Name the tool that actually drives this backend's transport.
-            if _caps.model_name == "sunsdr2dx":
-                _diag = "_diag_sunsdr.py"
-            elif _caps.model_name == "flex":
-                _diag = "_diag_flex.py"
-            elif _caps.scope_type in ("civ27", "lan_iq"):
-                _diag = "_diag_civ.py"
-            else:
-                _diag = "_diag_yaesu.py"
+            _diag = diag_tool_for(_caps)
             logger.warning(
                 "Radio model %s is NOT hardware-verified — transmit is %s "
                 "(profile verified=False; check the radio with %s, "

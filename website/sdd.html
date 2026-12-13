@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">Overview</a></li>
-          <li><a href="#updates">V3.33</a></li>
+          <li><a href="#updates">V3.36</a></li>
           <li><a href="#chapters">Chapters</a></li>
           <li><a href="#decisions">AD Index</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.33 · 2026-12-04</span>
+          <span>SDD V3.36 · 2026-12-12</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient"
@@ -113,11 +113,11 @@
             </tr>
             <tr>
               <td>Version</td>
-              <td>V3.33</td>
+              <td>V3.36</td>
             </tr>
             <tr>
               <td>Baseline Date</td>
-              <td>2026-12-04</td>
+              <td>2026-12-12</td>
             </tr>
             <tr>
               <td>Runtime</td>
@@ -146,6 +146,23 @@
           <h2 class="section-title">What's New</h2>
         </div>
         <div class="features-grid">
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
+            <h3>
+              SunSDR MCU 97 SSB Network TX Works End to End
+              <small>(V3.36)</small>
+            </h3>
+            <p>
+              Inner payloads now start after the real 18-byte header, the current
+              0x0041 replies carry 1200-byte 24-bit I/Q, and every SSB key-up
+              clears latched CW keying with 0x0032=0. With no temporary overrides,
+              silence measured 0 W and CQ measured 84 W peak / 79.8 W mean,
+              with release to zero and successful re-keying. The TX gate is unchanged.
+            </p>
+            <p class="feature-metric">
+              24-bit I/Q · CW keyer cleared · 34 SEC regression tests
+            </p>
+          </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
             <h3>

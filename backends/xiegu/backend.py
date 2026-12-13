@@ -59,9 +59,11 @@ import config
 from backends.base import RadioCapabilities
 from backends.ic7300.backend import IC7300Backend
 from backends.ic7300.civ_controller import CivController
+from backends.xiegu.base import AddressDiscoveryMixin
 from backends.xiegu.xiegu_profiles import (
     CANDIDATE_CIV_ADDRESSES,
     DEFAULT_BAUD_RATE,
+    G90_BAUD_RATE,
     PROFILES,
 )
 
@@ -84,10 +86,14 @@ class _CatProxy:
 
     async def connect(self) -> bool:
         backend = self._backend
-        backend._warn_about_the_lan_hint_once()
+        # Model-specific one-shot notes (the G7250's retired LAN address) belong
+        # on the connect path the server actually uses.
+        hook = getattr(backend, "_before_connect", None)
+        if hook is not None:
+            hook()
         if backend._civ.connected:
             return True
-        return await backend._connect_preferred()
+        return await backend._connect_for_server()
 
     @property
     def connected(self) -> bool:
@@ -97,7 +103,7 @@ class _CatProxy:
         return getattr(self._backend._civ, name)
 
 
-class G7250Backend(IC7300Backend):
+class G7250Backend(AddressDiscoveryMixin, IC7300Backend):
     """RadioBackend for the Xiegu G7250 (100 W HF/6 m direct-sampling SDR)."""
 
     _profile = PROFILES["g7250"]
@@ -120,21 +126,20 @@ class G7250Backend(IC7300Backend):
 
     # ── Connection (address discovery) ─────────────────────────────
 
-    def _address_candidates(self) -> tuple[int, ...]:
-        """Addresses to try: an operator pin wins, else the known set.
+    def _pinned_civ_addr(self) -> str:
+        return str(getattr(config, "G7250_CIV_ADDR", "") or "")
 
-        ``MRRC_G7250_CIV_ADDR`` pins the address; when it is set we do not
-        second-guess it — the operator gets one attempt and a clear log line,
-        not four.
-        """
-        pinned = str(getattr(config, "G7250_CIV_ADDR", "") or "").strip()
-        if pinned:
-            try:
-                return (int(pinned, 0),)
-            except ValueError:
-                logger.warning("MRRC_G7250_CIV_ADDR=%r is not a number — ignoring",
-                               pinned)
-        return CANDIDATE_CIV_ADDRESSES
+    def _before_connect(self) -> None:
+        self._warn_about_the_lan_hint_once()
+
+    async def _connect_for_server(self) -> bool:
+        """The path ``cat.connect()`` takes (server never calls connect())."""
+        return await self._connect_preferred()
+
+    def _cat_port_hint(self) -> str:
+        return (" Check MRRC_SERIAL_PORT (the CAT port is the radio's USB COMM "
+                "port, not its console port) and MRRC_BAUD_RATE (default "
+                f"{DEFAULT_BAUD_RATE}).")
 
     def _make_controller(self, civ_addr: int, *, network: bool = True) -> CivController:
         p = self._profile
@@ -284,42 +289,6 @@ class G7250Backend(IC7300Backend):
             self._civ = self._make_controller(self._profile.civ_addr, network=False)
         return await self._connect_serial()
 
-    async def _connect_serial(self) -> bool:
-        """Open the port and find the radio's CI-V address.
-
-        Unlike the Icom models we cannot assume an address, and unlike the
-        FT-710 there is no second port to fall back on — so a radio that
-        answers on 0x88 instead of 0xA4 must still connect, or the operator
-        sees "connected to nothing" with a healthy cable.
-        """
-        for addr in self._address_candidates():
-            controller = self._make_controller(addr)
-            self._civ = controller
-            if not await controller.connect():
-                await controller.disconnect()
-                continue
-            try:
-                freq = await controller.get_frequency(timeout=0.6)
-            except Exception as e:                                 # noqa: BLE001
-                logger.debug("G7250 probe 0x%02X: no frequency answer (%s)",
-                             addr, e)
-                freq = None
-            if freq:
-                self.resolved_civ_addr = addr
-                logger.info(
-                    "Xiegu G7250 answered on CI-V 0x%02X at %s (%d baud), "
-                    "%d Hz", addr, self._port, self._baud, freq)
-                return True
-            logger.debug("G7250 probe 0x%02X: connected but silent", addr)
-            await controller.disconnect()
-        logger.error(
-            "Xiegu G7250 did not answer on any CI-V address %s at %s (%d baud). "
-            "Check MRRC_SERIAL_PORT (the CAT port is the radio's USB COMM port, "
-            "not its console port) and MRRC_BAUD_RATE (default %d).",
-            ", ".join(f"0x{a:02X}" for a in self._address_candidates()),
-            self._port, self._baud, DEFAULT_BAUD_RATE)
-        return False
-
     async def disconnect(self) -> None:
         await super().disconnect()
         # The LAN session outlives individual CAT reconnects (it carries the
@@ -394,4 +363,130 @@ class G7250Backend(IC7300Backend):
         panel and that broadcast is decodable) — it is just not in the cycle,
         the same convention the Icom family uses for DV/WFM/PSK.
         """
+        return [m for m in super().ui_modes if m != "RTTY-L"]
+
+
+class G90Backend(AddressDiscoveryMixin, IC7300Backend):
+    """RadioBackend for the Xiegu G90 (20 W HF SDR with a built-in ATU).
+
+    Three things are this radio's own, and all three are data rather than code
+    branches in the shared CI-V core:
+
+    * the **attenuator is a switch** (``11 01`` / ``11 00``) — sending a dB
+      value is not rejected, it means something else;
+    * **mode sets go through 0x26** (``26 00 <mode> <data> <filter>``) because
+      USB-D/LSB-D is a flag, not a register, and only a data mode makes the
+      radio take ACC LINE IN as transmit audio (the hand mic is muted);
+    * there is **no CI-V 0x27**, so the waterfall is the S-meter synthesiser
+      and ``scope_on`` must not be polled.
+
+    The USB socket carries CAT only — no sound card — so audio arrives through a
+    separate interface (Digirig / CE-19 + a USB dongle) and the audio name hints
+    are the generic USB-audio ones.
+
+    Not hardware-verified: ``verified=False`` gates PTT/TUNE behind
+    ``MRRC_ALLOW_UNVERIFIED_TX=1`` (AD-019/NFR-067).  ``_diag_civ.py --model
+    g90`` is the field tool that fills the ``TODO(hw-verify)`` notes in
+    ``xiegu_profiles.py``.
+    """
+
+    _profile = PROFILES["g90"]
+    _display_name = "Xiegu G90"
+
+    #: Poll items this radio has no command for.  The shared controller logs a
+    #: refused exchange as ``logger.error``, so leaving them in is one ERROR
+    #: line every two seconds — a log flood that buries the real failure.
+    _UNSUPPORTED_POLLS = frozenset({"noise_reduction", "scope_on"})
+
+    def __init__(self, port: str, baud_rate: int = G90_BAUD_RATE):
+        super().__init__(port, baud_rate)
+        self._port = port
+        try:
+            self._baud = int(baud_rate)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"bad baud rate: {baud_rate!r}") from exc
+        #: CI-V address that actually answered (None until connect succeeds).
+        self.resolved_civ_addr = None
+        # The base class built a controller without the profile's reply
+        # timeout; this radio needs the 1 s one (see the profile).
+        self._civ = self._make_controller(self._profile.civ_addr)
+
+    # ── Connection ─────────────────────────────────────────────────
+
+    def _make_controller(self, civ_addr: int) -> CivController:
+        p = self._profile
+        kwargs = {}
+        if p.query_timeout_s is not None:
+            kwargs["query_timeout"] = p.query_timeout_s
+        return CivController(
+            self._port,
+            self._baud,
+            civ_addr=civ_addr,
+            transceive_cmd=p.transceive_cmd,
+            profile=p,
+            att_steps=p.att_steps,
+            **kwargs,
+        )
+
+    def _pinned_civ_addr(self) -> str:
+        return str(getattr(config, "G90_CIV_ADDR", "") or "")
+
+    async def connect(self) -> bool:
+        return await self._connect_serial()
+
+    async def _connect_for_server(self) -> bool:
+        """The path ``cat.connect()`` takes (server never calls connect()).
+
+        ``server.py`` does ``cat = backend.cat; await cat.connect()``, so the
+        address probe has to be reachable through the proxy — a controller
+        built in ``__init__`` for one guessed address would be exactly the
+        "connected, silent" failure the probe exists to kill.
+        """
+        return await self._connect_serial()
+
+    @property
+    def cat(self):
+        """The controller the server drives (address discovery behind it)."""
+        return _CatProxy(self)
+
+    def _cat_port_hint(self) -> str:
+        return (" The G90's CAT link is the 3.5 mm IO jack on the **display "
+                "unit**; the jack on the rear panel does not carry CAT. Also "
+                "check MRRC_SERIAL_PORT and MRRC_BAUD_RATE (default "
+                f"{G90_BAUD_RATE}).")
+
+    # ── Capabilities / tables ──────────────────────────────────────
+
+    @property
+    def capabilities(self) -> RadioCapabilities:
+        caps = super().capabilities
+        return dataclasses.replace(
+            caps,
+            default_baud=G90_BAUD_RATE,
+            # What this radio demonstrably lacks (Hamlib G90_FUNCS lists them as
+            # deliberately absent): NR, auto notch, a CAT power command, mic
+            # gain, and A/B + split — the latter two ride on 0x25/0x0F, which
+            # only v1.8+ firmware has and nothing here has verified.  Reporting
+            # them would put buttons in the UI that cannot work.
+            has_noise_reduction=False,
+            has_nr_level=False,
+            has_nb_level=False,
+            has_auto_notch=False,
+            has_radio_power=False,
+            has_mic_gain=False,
+            has_vfo_b=False,
+            has_split=False,
+            # No CI-V 0x27 waveform on this radio: the waterfall is the S-meter
+            # synthesiser, exactly like the Yaesu ASCII-CAT family without a
+            # scope (`set_scope_*` must not send anything).
+            scope_type="none",
+        )
+
+    def settings_poll_items(self) -> list:
+        return [(field, getter) for field, getter in super().settings_poll_items()
+                if field not in self._UNSUPPORTED_POLLS]
+
+    @property
+    def ui_modes(self) -> list:
+        """Mode cycle: no RTTY on this radio (its list is SSB/CW/AM/FM)."""
         return [m for m in super().ui_modes if m != "RTTY-L"]

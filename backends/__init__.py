@@ -7,7 +7,8 @@ radio model and ``known_models()`` to validate a model key.  Registered:
 "ic7300mk2", "ic705", "ic7610" and "ic7760", the Yaesu ASCII-CAT
 family "ftdx10", "ftdx101d", "ftdx101mp", "ftx1", "ft891" and "ft991a",
 and the Xiegu CI-V family "g7250" (G7250 — same CI-V core as the Icom
-family, own profile + LAN IQ scope), and "sunsdr2dx" (Expert Electronics
+family, own profile + LAN IQ scope) and "g90" (G90 — serial only, 19200,
+attenuator switch + 0x26 data mode), and "sunsdr2dx" (Expert Electronics
 SunSDR2 DX — native UDP backend, LAN audio + LAN IQ scope).
 """
 from __future__ import annotations
@@ -40,6 +41,12 @@ _BACKENDS = {
     # discovery, LAN IQ scope instead of CI-V 0x27.  Unverified: TX gated
     # behind MRRC_ALLOW_UNVERIFIED_TX.
     "g7250": ("backends.xiegu.backend", "G7250Backend"),
+    # Xiegu G90 (design 2026-12-12): the same CI-V core, serial only — 19200,
+    # attenuator as a switch (11 01/00), mode sets through 0x26 because USB-D/
+    # LSB-D is a data *flag* and the ACC input is only used in a data mode, no
+    # 0x27 (S-meter waterfall).  Unverified: TX gated behind
+    # MRRC_ALLOW_UNVERIFIED_TX.
+    "g90": ("backends.xiegu.backend", "G90Backend"),
     # Expert Electronics SunSDR2 DX (spec 2026-11-08): native UDP backend —
     # control 50001 + IQ 50002 in one engine, LAN audio/scope adapters.
     # No serial port and no USB sound card.  Unverified: TX gated behind

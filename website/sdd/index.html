@@ -272,15 +272,15 @@
 </tr>
 <tr>
 <td>SDD Version</td>
-<td>V3.33</td>
+<td>V3.36</td>
 </tr>
 <tr>
 <td>Baseline Date</td>
-<td>2026-12-04</td>
+<td>2026-12-12</td>
 </tr>
 <tr>
 <td>Status</td>
-<td>V3.33 is a desktop-package release record: the Windows and macOS installers were rebuilt after v1.28.60 and now carry every box-line fix through 1.29.14 · FP101 (FP48–FP101), including FlexRadio SmartSDR and SCU-LAN10 as selectable backends, a waterfall whose axis follows the panadapter, wall-clock-paced RX audio, the PTT liveness gate that counts uplink audio, and the client-set snapshot fix that had been killing sockets and the scope subprocess. No new architecture decision; the box-line ADs (AD-030…AD-044) are unchanged.</td>
+<td>V3.36 adds the Xiegu G90 (offline specification, no unit in hand): a documented CI-V radio that needs two wire forms the profile did not have — the attenuator is a switch (<code class="scope-code">11 01</code>/<code class="scope-code">11 00</code>) and every mode set goes through <code class="scope-code">26 &lt;vfo&gt; &lt;mode&gt; &lt;data&gt; &lt;filter&gt;</code> because USB-D/LSB-D is a data flag and only a data mode routes ACC LINE IN to the transmitter. Both are profile data; the other nine CI-V models keep their bytes unchanged. The controller probes <code class="scope-code">26 00</code> once at connect (set commands are fire-and-forget, so a refusal has no return value), falls back to <code class="scope-code">01</code> and says what that costs. 19200 fixed, no CI-V <code class="scope-code">0x27</code> (S-meter waterfall), TX gated. V3.35 closed the SunSDR MCU 97 SSB network-TX chain: inner payloads start after the 18-byte header, current <code class="scope-code">0x0041</code> replies carry 1200-byte 24-bit I/Q, and every SSB key-up first clears latched CW keying with <code class="scope-code">0x0032=0</code>. The current vendor boot is the SEC default. With no temporary environment overrides, silence measured 0 W and CQ measured 84 W peak / 79.8 W mean with release to zero and successful re-keying. Subjective audio, FT8 and other modulation acceptance remain open; the AD-019 transmit gate is unchanged.</td>
 </tr>
 <tr>
 <td>Verified Models</td>
@@ -288,7 +288,7 @@
 </tr>
 <tr>
 <td>TX-gated Models</td>
-<td>Icom IC-705 / IC-7610 / IC-7760; Yaesu FTDX10 / FTDX101D / FTDX101MP / FTX-1F / FT-891; Xiegu G7250; SunSDR2 DX; FlexRadio</td>
+<td>Icom IC-705 / IC-7610 / IC-7760; Yaesu FTDX10 / FTDX101D / FTDX101MP / FTX-1F / FT-891; Xiegu G7250 / G90; SunSDR2 DX; FlexRadio</td>
 </tr>
 <tr>
 <td>Backend Selection</td>
@@ -419,7 +419,7 @@ Active backend selected by MRRC_RADIO_MODEL
 <footer class="scope-footer" style="margin-top: 0;">
     <div class="container">
         <div class="footer-bottom">
-            <p>&copy; 2026 MRRC Modern Project · V3.33 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
+            <p>&copy; 2026 MRRC Modern Project · V3.36 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
         </div>
     </div>
 </footer>

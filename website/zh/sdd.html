@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">总览</a></li>
-          <li><a href="#updates">V3.33 更新</a></li>
+          <li><a href="#updates">V3.36 更新</a></li>
           <li><a href="#chapters">章节目录</a></li>
           <li><a href="#decisions">AD 索引</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.33 · 2026-12-04</span>
+          <span>SDD V3.36 · 2026-12-12</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient">软件设计说明书</span>
@@ -110,11 +110,11 @@
             </tr>
             <tr>
               <td>版本</td>
-              <td>V3.33</td>
+              <td>V3.36</td>
             </tr>
             <tr>
               <td>基线日期</td>
-              <td>2026-12-04</td>
+              <td>2026-12-12</td>
             </tr>
             <tr>
               <td>后端运行时</td>
@@ -143,6 +143,22 @@
           <h2 class="section-title">最新更新</h2>
         </div>
         <div class="features-grid">
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
+            <h3>
+              SunSDR MCU 97：SSB 网络发射全链路打通
+              <small>（V3.36）</small>
+            </h3>
+            <p>
+              内层载荷从真实 18 字节头之后读取，当前 0x0041 回复携带 1200 字节
+              24-bit I/Q，每次 SSB 按键先写 0x0032=0 清除残留的 CW 键控。
+              不带临时环境变量时，静音 PTT 为 0 W，CQ 峰值 84 W、均值 79.8 W，
+              松键归零并可再次发射；发射门禁不变。
+            </p>
+            <p class="feature-metric">
+              24-bit I/Q · 清除 CW 键控 · 34 项 SEC 回归
+            </p>
+          </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
             <h3>

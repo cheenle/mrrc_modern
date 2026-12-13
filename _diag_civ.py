@@ -49,12 +49,11 @@ from backends.xiegu.xiegu_profiles import get_profile as xiegu_profile
 #: from a different provenance, but the wire protocol is the same CI-V.
 ALL_PROFILES = {**ICOM_PROFILES, **XIEGU_PROFILES}
 
-#: Models with no CI-V 0x27 waveform.  **Empty today**: the G7250 was the only
-#: entry and that was wrong — its vendor rig file says ``HasSpectrum=true`` with
-#: the IC-7300 geometry (475 bins / 11 segments / amp 160), which is why the
-#: server now draws its waterfall from 0x27 (docs/g7250-wfview-analysis.md).
-#: Kept as a named set so a future "no scope" model has one place to live.
-NO_CIV_SCOPE_MODELS: frozenset = frozenset()
+#: Models with no CI-V 0x27 waveform.  The G90 has none at all — its own
+#: spectrum display is internal and no command streams a sweep — so the server
+#: draws the S-meter synthesiser and this tool must not wait six seconds for a
+#: segment that never arrives.
+NO_CIV_SCOPE_MODELS: frozenset = frozenset({"g90"})
 
 #: Which profile module a report's corrections belong in.
 PROFILE_MODULE = {
@@ -180,18 +179,15 @@ def format_report(**kw) -> str:
 def address_candidates(profile, pinned: Optional[int]) -> tuple:
     """CI-V addresses to try, mirroring the server's own discovery.
 
-    A pinned `--civ-addr` wins outright.  The Xiegu G7250 publishes no address
-    (see `backends/xiegu/xiegu_profiles.py`), so an unpinned run walks the same
-    three candidates the backend does — otherwise the first hardware session
-    could report "no answer" on a radio that answers fine on 0x88.
+    A pinned `--civ-addr` wins outright.  Otherwise the profile's own list is
+    used — each Xiegu model carries the addresses its units answer on (the G90
+    on 0x70/0x88, the G7250 on 0xA4/0x88/0x70/0xA0), so a session on a G90 does
+    not spend four probe timeouts on another model's addresses.
     """
     if pinned:
         return (pinned,)
-    if profile.model_key in XIEGU_PROFILES:
-        from backends.xiegu.xiegu_profiles import CANDIDATE_CIV_ADDRESSES
-        rest = [a for a in CANDIDATE_CIV_ADDRESSES if a != profile.civ_addr]
-        return (profile.civ_addr, *rest)
-    return (profile.civ_addr,)
+    candidates = tuple(getattr(profile, "civ_addr_candidates", ()) or ())
+    return candidates or (profile.civ_addr,)
 
 
 async def connect_any(profile, args):
@@ -246,6 +242,15 @@ async def run(args) -> int:
             ("rf_power", civ._query_data(0x14, 0x0A, timeout=PROBE_TIMEOUT_S)),
             ("preamp", civ._query_data(0x16, 0x02, timeout=PROBE_TIMEOUT_S)),
             ("attenuator", civ._query_data(0x11, timeout=PROBE_TIMEOUT_S)),
+            # Xiegu's own model ID (0x1D/0x19, G90 firmware v1.8+): the legacy
+            # 0x19/0x00 above answers with an Icom-style number, this one names
+            # the radio.  Both are printed because they can disagree.
+            ("xiegu_id", civ._query_data(0x1D, 0x19, timeout=PROBE_TIMEOUT_S)),
+            # 0x26 = mode + data flag + filter.  On a G90 this is the only way
+            # to select USB-D/LSB-D, and its absence (pre-v1.8 firmware) is the
+            # finding that matters about the whole transmit-audio path.
+            ("mode_with_data", civ._query_data(0x26, 0x00,
+                                               timeout=PROBE_TIMEOUT_S)),
             ("transceive_items", civ._query_data(0x1A, 0x05,
                                                   timeout=PROBE_TIMEOUT_S)),
         ):
@@ -373,16 +378,18 @@ def build_parser() -> argparse.ArgumentParser:
         description="Generic Icom CI-V self-check (writes a Markdown report)")
     parser.add_argument("--model", required=True, choices=sorted(ALL_PROFILES),
                         help="model key (any CI-V family: ic7300, ic7300mk2, "
-                             "ic705, ic7610, ic7760, g7250)")
+                             "ic705, ic7610, ic7760, g7250, g90)")
     parser.add_argument("--port", required=True)
-    parser.add_argument("--baud", type=int, default=115200)
+    parser.add_argument("--baud", type=int, default=None,
+                        help="CAT baud rate (default: the model's own — 115200 "
+                             "for the Icom/Xiegu G7250, 19200 for the G90)")
     parser.add_argument("--civ-addr", type=lambda x: int(x, 0), default=None,
                         help="override the profile's CI-V address")
     parser.add_argument("--seconds", type=float, default=SCOPE_CAPTURE_S,
                         help="scope capture window (default 6 s)")
     parser.add_argument("--no-scope", action="store_true",
                         help="skip the CI-V 0x27 capture (automatic for models "
-                             "without a CI-V scope, e.g. g7250)")
+                             "without a CI-V scope, e.g. g90)")
     parser.add_argument("--tx-check", action="store_true",
                         help="run the keyed TX self-check (needs --allow-tx)")
     parser.add_argument("--allow-tx", action="store_true",
@@ -391,7 +398,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> int:
-    return asyncio.run(run(build_parser().parse_args()))
+    args = build_parser().parse_args()
+    if args.baud is None:
+        # The G90 is fixed at 19200 and the Icom family at 115200; guessing one
+        # value for everyone costs a session at the wrong speed (the radio
+        # answers nothing, and "nothing" is indistinguishable from a bad cable).
+        from config import default_baud_for
+        args.baud = default_baud_for(args.model)
+    return asyncio.run(run(args))
 
 
 if __name__ == "__main__":

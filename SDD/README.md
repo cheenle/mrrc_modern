@@ -45,11 +45,11 @@ Runtime facts are derived from the current `server.py`, `backends/*`, audio/stat
 | Attribute | Value |
 | --- | --- |
 | Document ID | SDD-MRRC-MODERN-2026-001 |
-| SDD Version | V3.33 |
-| Baseline Date | 2026-12-04 |
-| Status | V3.33 is a desktop-package release record: the Windows and macOS installers were rebuilt after v1.28.60 and now carry every box-line fix through 1.29.14 · FP101 (FP48–FP101), including FlexRadio SmartSDR and SCU-LAN10 as selectable backends, a waterfall whose axis follows the panadapter, wall-clock-paced RX audio, the PTT liveness gate that counts uplink audio, and the client-set snapshot fix that had been killing sockets and the scope subprocess. No new architecture decision; the box-line ADs (AD-030…AD-044) are unchanged. |
+| SDD Version | V3.36 |
+| Baseline Date | 2026-12-12 |
+| Status | V3.36 adds the Xiegu G90 (offline specification, no unit in hand): a documented CI-V radio that needs two wire forms the profile did not have — the attenuator is a switch (`11 01`/`11 00`) and every mode set goes through `26 <vfo> <mode> <data> <filter>` because USB-D/LSB-D is a data flag and only a data mode routes ACC LINE IN to the transmitter. Both are profile data; the other nine CI-V models keep their bytes unchanged. The controller probes `26 00` once at connect (set commands are fire-and-forget, so a refusal has no return value), falls back to `01` and says what that costs. 19200 fixed, no CI-V `0x27` (S-meter waterfall), TX gated. V3.35 closed the SunSDR MCU 97 SSB network-TX chain: inner payloads start after the 18-byte header, current `0x0041` replies carry 1200-byte 24-bit I/Q, and every SSB key-up first clears latched CW keying with `0x0032=0`. The current vendor boot is the SEC default. With no temporary environment overrides, silence measured 0 W and CQ measured 84 W peak / 79.8 W mean with release to zero and successful re-keying. Subjective audio, FT8 and other modulation acceptance remain open; the AD-019 transmit gate is unchanged. |
 | Verified Models | Yaesu FT-710 / FT-991A; Icom IC-7300 / IC-7300MK2 |
-| TX-gated Models | Icom IC-705 / IC-7610 / IC-7760; Yaesu FTDX10 / FTDX101D / FTDX101MP / FTX-1F / FT-891; Xiegu G7250; SunSDR2 DX; FlexRadio |
+| TX-gated Models | Icom IC-705 / IC-7610 / IC-7760; Yaesu FTDX10 / FTDX101D / FTDX101MP / FTX-1F / FT-891; Xiegu G7250 / G90; SunSDR2 DX; FlexRadio |
 | Backend Selection | `MRRC_RADIO_MODEL=ft710\|ic7300\|ic7300mk2\|ic705\|ic7610\|ic7760\|ftdx10\|ftdx101d\|ftdx101mp\|ftx1\|ft891\|ft991a\|g7250\|sunsdr2dx\|flex` |
 | Runtime | Python 3.12+ source/desktop, FastAPI/Uvicorn, asyncio, NumPy/SciPy; PyAudio only for sound-card backends |
 | Client Surfaces | Mobile SPA, `/listen`, `/sdr`, `/terminal`, iOS/Android and embedded WS clients |

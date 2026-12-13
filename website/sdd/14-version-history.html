@@ -123,6 +123,24 @@
 </thead>
 <tbody>
 <tr>
+<td>SDD V3.36</td>
+<td>2026-12-12</td>
+<td>pi</td>
+<td><strong>新增协谷 G90（20 W HF，内置天调）——离线规格路线，无真机，发射默认闸门关。</strong> ① <strong>这一轮只要画像 + 一个子类，但画像多了两个 wire-form 字段</strong>：<code class="scope-code">att_is_on_off</code>（G90 的 <code class="scope-code">0x11</code> 是<strong>开关</strong>：<code class="scope-code">11 01</code>/<code class="scope-code">11 00</code>；发打包 BCD 的 dB 不会被拒，只会被当成另一个意思）与 <code class="scope-code">mode_set_with_data</code> + <code class="scope-code">ssb_data_mode</code>（G90 的 USB-D/LSB-D 是 <strong>flag</strong> 而不是独立寄存器，设模式/选滤波要走 <code class="scope-code">26 &lt;vfo&gt; &lt;mode&gt; &lt;data&gt; &lt;filter&gt;</code>）。默认值逐字节保持旧行为，另有字节级回归钉子。 ② <strong>为什么 data 模式是功能前提而不是偏好</strong>：G90 只在 data 模式下把 ACC LINE IN 当发射输入并屏蔽手咪，普通 USB 模式下电脑音频根本不发射——表现是「有载波、没声音」，而日志里没有任何痕迹。 ③ <strong>探测而非假设</strong>：本仓写命令是 fire-and-forget，被拒的 <code class="scope-code">26</code> 不会出现在返回值里，所以 <code class="scope-code">connect()</code> 读一次 <code class="scope-code">26 00</code>（固件 v1.8+ 才有）并缓存；被拒则回落 <code class="scope-code">01</code> 并<strong>只警告一次</strong>，说清「这台固件没有 data 模式，发射音频不可能通」。 ④ <strong>画像有了自己的地址候选与超时</strong>：<code class="scope-code">civ_addr_candidates</code>（G90 探 <code class="scope-code">0x70</code>（厂商手册默认）→ <code class="scope-code">0x88</code>（Hamlib 默认）；G7250 保持自己的四个）与 <code class="scope-code">query_timeout_s</code>（1.0 s，Hamlib <code class="scope-code">g90_caps.timeout</code>；默认 0.3 s 不动）。地址探测抽成 <code class="scope-code">backends/xiegu/base.py</code> 的 <code class="scope-code">AddressDiscoveryMixin</code>，G7250 一并改用，日志文案一处维护。 ⑤ <strong>没有 <code class="scope-code">0x27</code></strong>：<code class="scope-code">scope_type="none"</code> + S 表合成瀑布，并把 <code class="scope-code">noise_reduction</code>/<code class="scope-code">scope_on</code> 从轮询表里删掉——这台机器没有这两条命令，而共享控制器把被拒的交换记成 ERROR，留着就是每 2 秒一条日志洪水。 ⑥ <strong>照实报能力</strong>：<code class="scope-code">has_vfo_b</code>/<code class="scope-code">has_split</code> 报 False（底层 <code class="scope-code">0x25</code>/<code class="scope-code">0x0F</code> 只有 v1.8+ 且一条没验过）、<code class="scope-code">has_radio_power</code>/<code class="scope-code">has_mic_gain</code>/<code class="scope-code">has_noise_reduction</code>/<code class="scope-code">has_auto_notch</code> 全 False、S 表用 Hamlib 的 X108G 14 点曲线（不是 IC-7300 那条）、额定 20 W、19200 固定。 ⑦ <strong>同步了的硬编码点</strong>：<code class="scope-code">static/index.html</code> 机型下拉、<code class="scope-code">backends/__init__.py</code> 注册表、<code class="scope-code">config._DEFAULT_BAUD_BY_MODEL</code>（新增 19200 档）、PyInstaller <code class="scope-code">hiddenimports</code>（新增 <code class="scope-code">backends.xiegu.base</code>）、<code class="scope-code">packaging/common/profiles/g90.env</code>、<code class="scope-code">_diag_civ.py</code>（<code class="scope-code">NO_CIV_SCOPE_MODELS</code> 收 g90、候选改读画像、<code class="scope-code">--baud</code> 按机型取默认、新增 <code class="scope-code">1D 19</code> 与 <code class="scope-code">26 00</code> 探测）。 ⑧ <strong>测试 24 项</strong>（<code class="scope-code">tests/test_xiegu_g90.py</code>）：两个 wire form 的字节形状、<code class="scope-code">26</code> 被拒的回落、探测缓存与单次警告、地址候选顺序与钉死、能力位/轮询项/模式环、发射闸门。 未验证项列在 <code class="scope-code">docs/superpowers/specs/2026-12-12-xiegu-g90-design.md</code> §7，<code class="scope-code">_diag_civ.py --model g90</code> 是真机入口。</td>
+</tr>
+<tr>
+<td>SDD V3.35</td>
+<td>2026-12-11</td>
+<td>Kimi</td>
+<td><strong>SunSDR MCU 97 的 SSB 网络 TX 闭环：修正内层载荷边界、24-bit 拉流和跨会话 CW 键控。</strong> ① 解密工具原先把 <code class="scope-code">plain[8:]</code> 当载荷，实际 18 字节内层头应从 <code class="scope-code">plain[18:]</code> 跳过；序号/CRC 的 10 个零因此被误填进命令体，真实的 1 字节标量、8 字节频率、20 字节 <code class="scope-code">0x0031</code> 被错加成 11/20/30 字节并遭设备 <code class="scope-code">-4</code> 拒绝。工具、引擎和厂商模板已全部对齐。② 当前厂商 <code class="scope-code">cell</code> 的 2597 对 <code class="scope-code">0x0041</code> 请求/回复均为 1210 B、1200 B 24-bit I/Q；MRRC 不再降为 int16/810 B，诊断回放同样按 1200 B 分片。③ 旧实验的 <code class="scope-code">0x0032=1</code> 是 CW 键控并跨会话残留，导致静音也有约 80 W；SSB 按键现在先写 <code class="scope-code">0x0032=0</code>，厂商 boot 成为默认，显式 <code class="scope-code">MRRC_SUNSDR_VENDOR_BOOT=0</code> 才回退旧模板。④ 默认配置真机验收：静音 0 W，随后 CQ 峰值 84 W、均值 79.8 W、SWR 约 1.58、松键归零并可再次发射；SEC 34 项回归通过。主观音质、FT8 和其他调制方式不在本次签收范围，AD-019 门禁不变。</td>
+</tr>
+<tr>
+<td>SDD V3.34</td>
+<td>2026-12-07</td>
+<td>Kimi</td>
+<td><strong>SunSDR MCU 97 SEC 运行时调谐：启动轮询与逐条 exchange 缺一不可。</strong> ① <strong>现象</strong>：21 帧起流有真实 IQ、频谱和音频，但运行时改频全部无 ACK；把外层 arg 改成 0、改 IQ 目的端口/subtype、补稳态心跳或只改 DDS 都不能解决。② <strong>官方证据</strong>：本机 ExpertSDR3 2.0.2 的 TCI 子进程 <code class="scope-code">SdrApplication</code> 在 WebSocket 50001 接受 <code class="scope-code">vfo:0,0,&lt;Hz&gt;;</code>，新抓同波段和跨波段调谐；<code class="scope-code">HardwareSunSDR2dx::setRxFrequency</code> 反编译确认官方通过 <code class="scope-code">Cmd::exchange(100 ms)</code> 逐条请求-应答。③ <strong>根因一</strong>：<code class="scope-code">HW_INIT</code> 前 30 条 <code class="scope-code">0x0029</code> 被误判为噪声删掉，导致 IQ 起流而运行时控制未就绪；补回后 <code class="scope-code">0x000F</code> 单帧恢复 ACK。④ <strong>根因二</strong>：MRRC 无等待连发 <code class="scope-code">0x0007×2 + 0x0005 + 0x000F</code>，改为每条等对应 ACK 后四条全部立即应答，失败返回 False、不落假状态。密封数据外层 <code class="scope-code">arg=2</code>；稳态不发送周期轮询或旧式明文心跳。⑤ <strong>语义边界与最终模型</strong>：<code class="scope-code">0x0005</code> 是硬件 LO，<code class="scope-code">0x000F</code> 是 VFO；窗口内按 <code class="scope-code">IF = LO − VFO</code> 只发 <code class="scope-code">0x000F</code>，LO 不动，解调与频谱同步旋转，超出窗口才迁移 LO。旧实现虽有 ACK，却把 LO 和 VFO 每次写成同值，主峰不动，不能算真正调谐。⑥ <strong>验证</strong>：生产 <code class="scope-code">set_frequency()</code> 连续五次调谐全部 ACK（7.050/7.074/7.100/7.030/7.074 MHz），LO 保持 7.074 MHz，IF 为 +24/0/−26/+44/0 kHz，频谱正确移动，未做 PTT/TX；SunSDR 相关 297 项 + 3 子测试通过，SEC 专项 23 例；7.074→14.270→21.074→7.074 MHz 跨波段命令路径按官方 LO=VFO+24.1 kHz 对齐，真实瀑布/外部信号接收仍待复核，旧固件默认 IF 30.5 kHz 不变。AD-033 与协议笔记 §11 同步修订，发射门禁不变。</td>
+</tr>
+<tr>
 <td>SDD V3.33</td>
 <td>2026-12-04</td>
 <td>pi</td>
@@ -1295,7 +1313,7 @@ SDD V2.15 | 2026-07-31 | Codex | <strong>Windows TX end-to-end audit and diagnos
 <footer class="scope-footer" style="margin-top: 0;">
     <div class="container">
         <div class="footer-bottom">
-            <p>&copy; 2026 MRRC Modern Project · V3.33 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
+            <p>&copy; 2026 MRRC Modern Project · V3.36 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
         </div>
     </div>
 </footer>

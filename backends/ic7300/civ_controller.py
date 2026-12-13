@@ -105,6 +105,20 @@ SW_COMP = 0x44
 SUB_TX_PTT = 0x00
 SUB_TX_TUNER = 0x01         # data 00=off 01=on 02=start tuning
 
+# 0x26 = "mode + data + filter" on one VFO.  The first data byte is the VFO
+# number, so the wire form is `26 <vfo> <mode> <data> <filter>`: Hamlib's
+# icom_set_mode_x26 and the community's `FE FE 70 E0 26 00 01 01 FD` (USB-D on
+# a G90) agree on the field order.  Only radios whose profile sets
+# ``mode_set_with_data`` use it; it exists because on some of them (the G90)
+# a *data mode* is a flag rather than a separate mode register, and only a data
+# mode routes the ACC input to the transmitter.  It is a distinct byte from
+# CMD_SELECT_VFO_MODE (0x06) and from CMD_SET_MODE (0x01) — all three set a
+# mode, which is exactly why confusing them looks like "the radio ignores me".
+CMD_VFO_MODE_DATA = 0x26
+MODE_WITH_DATA_VFO = 0x00
+#: Mode registers that are SSB — the only ones a data flag applies to.
+SSB_MODE_REGS = (0x00, 0x01)
+
 # 0x27 scope sub-commands (wfview IC-7300.rig Commands\167-181; Icom
 # CI-V reference pp. 9-10).  NOTE: 0x10 is the scope DISPLAY on/off,
 # 0x11 is the scope DATA OUTPUT on/off (Phase 2b spec had them merged).
@@ -224,6 +238,13 @@ class CivController:
         # hardcoded IC-7300 defaults; explicit keyword arguments always
         # win, so existing callers keep their behaviour unchanged.
         self._model = profile.display_name if profile is not None else "IC-7300"
+        #: Model facts for the wire forms that differ per radio (attenuator
+        #: on/off, 0x26 mode+data).  ``None`` keeps every pre-profile call
+        #: site byte-for-byte identical to the IC-7300 behaviour.
+        self._profile = profile
+        #: Has this radio answered 0x26?  None = not probed yet (assume yes,
+        #: so a caller that never connected still emits the profile's form).
+        self._mode_with_data_ok: Optional[bool] = None
         self._att_steps = tuple(att_steps) if att_steps else (0, 20)
         queue_segments = (profile.scope_queue_segments if profile is not None
                           else SCOPE_QUEUE_MAX_SEGMENTS)
@@ -332,6 +353,13 @@ class CivController:
             if self._transceive_cmd:
                 await self.send_set_command(self._transceive_cmd)
             self._connect_failures = 0
+            # The G90's data-mode wire form has to be decided once per session,
+            # not guessed per keystroke: set commands are fire-and-forget here,
+            # so a refused 0x26 never surfaces as a return value.  A firmware
+            # without it loses USB-D/LSB-D, and that is the difference between
+            # the ACC input being used and a carrier with no audio.
+            if self._profile is not None and self._profile.mode_set_with_data:
+                await self._probe_mode_with_data()
             logger.info("Connected to IC-7300 (CI-V 0x%02X) on %s",
                         self.civ_addr, self.port)
             return True
@@ -809,8 +837,60 @@ class CivController:
     async def set_mode(self, mode_num: int) -> bool:
         # Mode-set carries the FIL byte too; re-send the current filter
         # selection so a mode change doesn't silently reset it.
+        return await self._set_mode_and_filter(mode_num, self._fil)
+
+    async def _set_mode_and_filter(self, mode_num: int, fil: int) -> bool:
+        """Write mode+filter in whichever form this model's profile declares.
+
+        ``01 <mode> <fil>`` (Icom "send mode data") is the default and stays
+        byte-for-byte unchanged.  ``26 <vfo> <mode> <data> <fil>`` is needed
+        where SSB data mode is a *flag* (G90: USB-D/LSB-D): sending the plain
+        form there leaves the data mode, and on that radio un-mutes the hand
+        mic while the ACC input carrying our audio is no longer selected.
+        """
+        p = self._profile
+        if (p is not None and p.mode_set_with_data
+                and self._mode_with_data_ok is not False):
+            data_flag = 0x01 if (p.ssb_data_mode
+                                 and (mode_num & 0xFF) in SSB_MODE_REGS) else 0x00
+            return await self.send_set_command(
+                bytes((CMD_VFO_MODE_DATA, MODE_WITH_DATA_VFO,
+                       mode_num & 0xFF, data_flag, fil)))
         return await self.send_set_command(
-            bytes((CMD_SET_MODE, mode_num & 0xFF, self._fil)))
+            bytes((CMD_SET_MODE, mode_num & 0xFF, fil)))
+
+    async def _probe_mode_with_data(self) -> Optional[bool]:
+        """Ask the radio once whether it understands 0x26; cache the answer.
+
+        A radio that refuses keeps working through 0x06 — it just cannot be put
+        into a data mode from here, which on a G90 means the ACC line input may
+        stay unselected while transmitting.  That is said out loud once instead
+        of being discovered as "carrier, no audio".
+        """
+        if not self._connected or self._ser is None:
+            return None
+        if self._mode_with_data_ok is not None:
+            return self._mode_with_data_ok
+        ok = False
+        await self._lock.acquire()
+        try:
+            try:
+                await self.transact(CMD_VFO_MODE_DATA,
+                                    bytes((MODE_WITH_DATA_VFO,)), 0.6)
+                ok = True
+            except Exception:                                  # noqa: BLE001
+                ok = False
+        finally:
+            self._lock.release()
+        self._mode_with_data_ok = ok
+        if not ok:
+            logger.warning(
+                "%s does not answer CI-V 0x26 (mode + data) — this firmware "
+                "predates it. Falling back to 0x06: mode changes work, but a "
+                "data mode (USB-D/LSB-D) cannot be selected from here, and the "
+                "radio only routes its ACC input while in a data mode.",
+                self._model)
+        return ok
 
     async def get_mode(self, timeout: Optional[float] = None) -> Optional[int]:
         data = await self._query_data(CMD_READ_MODE, timeout=timeout)
@@ -876,7 +956,7 @@ class CivController:
         if mode is None:
             return False
         self._fil = index
-        return await self.send_set_command(bytes((CMD_SET_MODE, mode, index)))
+        return await self._set_mode_and_filter(mode, index)
 
     async def get_filter_width(self) -> Optional[int]:
         """Current FIL selection (1-3), from the mode query's FIL byte."""
@@ -911,6 +991,12 @@ class CivController:
         """
         if not 0 <= value < len(self._att_steps):
             return False
+        # G90-style radios take the attenuator as an on/off switch.  Sending
+        # the dB value there is not a rejected command — it is a different
+        # meaning for the same byte, which is worse.
+        if self._profile is not None and self._profile.att_is_on_off:
+            return await self.send_set_command(
+                bytes((CMD_ATT, 0x01 if value else 0x00)))
         # The wire byte is packed BCD (20 dB -> 0x20, 15 dB -> 0x15).
         return await self.send_set_command(
             bytes((CMD_ATT, encode_bcd_byte(self._att_steps[value]))))
@@ -1195,6 +1281,9 @@ class CivController:
         data = await self._query_data(CMD_ATT)
         if data is None or not data:
             return None
+        if self._profile is not None and self._profile.att_is_on_off:
+            # Switch form: any non-zero byte means "on", i.e. step index 1.
+            return 1 if data[0] else 0
         try:
             return self._att_steps.index(decode_bcd_byte(data[0]))
         except ValueError:

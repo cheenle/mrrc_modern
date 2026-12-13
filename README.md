@@ -4,7 +4,7 @@
 浏览器 UI + 原生 iOS / Android 客户端。（旧文档里的 “MRRC Web Control” 是同一个项目；
 `server.py`、SDD 与本站页面均自称 *MRRC Modern*。）
 
-Web-based remote control for Yaesu FT-710/FT-991A and Icom IC-7300/MK2 (hardware-verified), additional Icom/Yaesu profiles, Xiegu G7250, and Expert Electronics **SunSDR2 DX**. SunSDR2 DX is a native UDP backend: control, spectrum and 48 kHz RX/TX audio all use the network, with no serial port or USB sound card. Experimental models keep transmit disabled until `MRRC_ALLOW_UNVERIFIED_TX=1`. All clients share Opus audio, waterfall, frequency/mode/filter control, telemetry, safe PTT, memories, recording and FT8.
+Web-based remote control for Yaesu FT-710/FT-991A and Icom IC-7300/MK2 (hardware-verified), additional Icom/Yaesu profiles, Xiegu G7250/G90, and Expert Electronics **SunSDR2 DX**. SunSDR2 DX is a native UDP backend: control, spectrum and 48 kHz RX/TX audio all use the network, with no serial port or USB sound card. On MCU 97, the SSB path uses the current vendor boot, 24-bit `0x0041` I/Q replies and an explicit `0x0032=0` before each key-up to clear latched CW keying. Experimental models keep transmit disabled until `MRRC_ALLOW_UNVERIFIED_TX=1`. All clients share Opus audio, waterfall, frequency/mode/filter control, telemetry, safe PTT, memories, recording and FT8.
 
 Three client surfaces talk to the same server over the same authenticated WebSocket protocol:
 
@@ -186,9 +186,12 @@ Operator page (flashing, first boot, Cloud Hub, troubleshooting):
 | `MRRC_SUNSDR_HOST` | *(empty)* | SunSDR2 DX radio IP/hostname; required for the network backend |
 | `MRRC_SUNSDR_LOCAL_HOST` | *(empty = auto)* | Optional local UDP bind address for SunSDR2 DX |
 | `MRRC_SUNSDR_CONTROL_PORT` / `MRRC_SUNSDR_IQ_PORT` | `50001` / `50002` | SunSDR2 DX UDP ports; normally unchanged |
-| `MRRC_SUNSDR_SAMPLE_RATE` | `78125` | SunSDR2 DX IQ rate: `39062`, `78125`, `156250`, `312500` |
+| `MRRC_SUNSDR_SAMPLE_RATE` | `78125` | SunSDR2 DX IQ rate: legacy `39062`/`78125`/`156250`/`312500`; MCU 97 also `48000`/`96000`/`192000`/`384000`/`768000` |
+| `MRRC_SUNSDR_SEC` | off | MCU 97 / ExpertSDR3 2.0 protected control channel. Use `1` with `MRRC_SUNSDR_SAMPLE_RATE=96000` and `MRRC_SUNSDR_IF_OFFSET=0`; startup includes the required poll window and runtime tuning waits for each ACK |
+| `MRRC_SUNSDR_IF_OFFSET` | `30500` | Demodulator IF offset in Hz; use `0` for the validated MCU 97 profile |
 | `MRRC_G7250_LAN_IP` | *(empty = off)* | Xiegu G7250 LAN IQ address (e.g. `192.168.3.199`); settable in the ☰ → connection dialog (“网口 IQ 地址”) or here. Set it to get the radio's real spectrum: the G7250 has no CI-V `0x27` scope, so its waterfall comes from a UDP IQ stream on port 50001 (the server sends 14-byte tune frames to 50002). Leave it unset and the model runs with the synthetic S-meter waterfall. Firewall must allow inbound **UDP 50001** |
 | `MRRC_G7250_CIV_ADDR` | *(empty = probe)* | Pins the G7250's CI-V address. Unset, the backend probes `0xA4` → `0x88` → `0x70` and keeps the one that answers |
+| `MRRC_G90_CIV_ADDR` | *(empty = probe)* | Pins the G90's CI-V address. Unset, the backend probes `0x70` (the vendor manual's default) → `0x88` (Hamlib's default) and keeps the one that answers |
 | `MRRC_SCU_LAN` | *(empty = off)* | **Yaesu over the customer's SCU-LAN10** (FTDX101MP/D, FTDX10, FT-710): one switch moves CAT, the spectrum and RX audio onto the unit's UDP 50000-50003, so the box needs neither serial port nor sound card. Transmit stays refused until the unit's TX audio frame is characterised. Needs `_HOST`/`_USER`/`_PASS`; the radio menu must have **CAT RATE 38400**, CAT TIMEOUT 10 ms, CAT RTS ON. Settable in **/settings → SCU-LAN10** (with a handshake-only “test connection”); see [docs/scu_lan.md](docs/scu_lan.md) |
 | `MRRC_SCU_LAN_HOST` | *(empty)* | The unit's IPv4 address (the protocol has no IPv6) |
 | `MRRC_SCU_LAN_USER` / `MRRC_SCU_LAN_PASS` | *(empty)* | Login set in the unit (factory `defaultuser`/`defaultuser`). A wrong credential is *silent* — the unit answers nothing |
@@ -205,7 +208,7 @@ Operator page (flashing, first boot, Cloud Hub, troubleshooting):
 | `MRRC_RECORDINGS_MAX_SESSION_MIN` | `240` | Stop a forgotten recording after N minutes (0 = unlimited; never deletes files) |
 | `MRRC_RECORDINGS_MIN_FREE_MB` | `200` | Refuse a new recording below this much free disk (0 = off; never deletes recordings) |
 | `MRRC_LOG_DIR` | `<user data dir>/logs` | Where log files are written. The launchers set it explicitly — a bare start on a packaged install would otherwise have no logs at all |
-| `MRRC_ALLOW_UNVERIFIED_TX` | off | Enable transmit on hardware-unverified models (the experimental Icom/Yaesu profiles, Xiegu G7250, SunSDR2 DX). Off = keying refused; releases are never blocked |
+| `MRRC_ALLOW_UNVERIFIED_TX` | off | Enable transmit on hardware-unverified models (the experimental Icom/Yaesu profiles, Xiegu G7250/G90, SunSDR2 DX). Off = keying refused; releases are never blocked |
 | `MRRC_SUPPORT_URL` | `https://www.vlsc.net/mrrc_modern/support/` | Receiver the 🐞 diagnostics flow uploads bundles to (`api/create` + PUT). The hosted endpoint is behind HTTP Basic Auth, so this default is the project's own receiver — point it at your own instance if you self-host |
 | `MRRC_CQ_FILE` | `static/audio/cq.wav` | Recording played by the one-touch CQ key (any 16-bit WAV; normalised to 48 kHz mono at startup, 30 s max) |
 | `MRRC_WEB_PORT` | `8888` | Web server port |
@@ -379,7 +382,7 @@ mrrc_modern/
 │   ├── ic7300/                  # Shared Icom CI-V core + IC-7300 / MK2 / 705 / 7610 / 7760 profiles
 │   ├── yaesu/                   # Yaesu ASCII-CAT family: FTDX10 / 101D / 101MP / FTX-1F / FT-891 / FT-991A
 │   │   └── scu_lan/             # SCU-LAN10 network transport (CAT/scope/audio over UDP, MRRC_SCU_LAN=1)
-│   ├── xiegu/                   # Xiegu G7250: CI-V CAT (address probe) + LAN IQ scope producer, 48 kHz
+│   ├── xiegu/                   # Xiegu G7250 (LAN IQ) + G90 (serial only, 0x26 data mode): shared CI-V core
 │   └── sunsdr/                  # SunSDR2 DX: native UDP control/IQ + 48 kHz DSP audio
 ├── static/                      # Browser UI (plain ES modules + PWA, no build step)
 │   ├── index.html               # Main SPA shell (mobile-first responsive)
@@ -673,6 +676,7 @@ The CI-V tests prove documented frame construction/parsing, command order, and a
 | [docs/WINDOWS_INSTALLER_GUIDE.md](docs/WINDOWS_INSTALLER_GUIDE.md) | Windows desktop installer, FTDI DLLs, FT4222 packaging |
 | [docs/MACOS_INSTALLER_GUIDE.md](docs/MACOS_INSTALLER_GUIDE.md) | macOS install/use guide: Gatekeeper dialogs, microphone permission, data locations, update & uninstall, troubleshooting |
 | [docs/G7250_USER_GUIDE.md](docs/G7250_USER_GUIDE.md) | 协谷 G7250 接入说明：USB(CI-V) 与网口(IQ) 两条线、真频谱怎么开、发射门禁与首次上车检查清单 |
+| [docs/G90_USER_GUIDE.md](docs/G90_USER_GUIDE.md) | 协谷 G90 接入说明：CAT 在哪个口、必须 data 模式（USB-D/LSB-D）、外接声卡、发射门禁与首次上车检查清单 |
 | [docs/SUNSDR2DX_USER_GUIDE.md](docs/SUNSDR2DX_USER_GUIDE.md) | SunSDR2 DX 网络连接、四档 IQ、48 kHz 收发、诊断与发射门禁 |
 | [docs/OPERATION_GUIDE.md](docs/OPERATION_GUIDE.md) | 操作指南：界面每个按钮/功能的编号图解与说明（button-by-button Web UI guide, Chinese; also published as `guide.html`） |
 | [FIXES_SUMMARY.md](FIXES_SUMMARY.md) | Detailed fix documentation (v2.0.0 + TX analysis) |
@@ -717,11 +721,12 @@ All fourteen entries below are registered in `backends/__init__.py`; that regist
 | Yaesu FT-891 | `ft891` | Yaesu ASCII CAT, 38400 | S-meter fallback (no scope protocol) | **none** — USB is CAT-only | experimental |
 | Yaesu FT-991A | `ft991a` | Yaesu ASCII CAT, backend default | S-meter fallback (no scope protocol) | 44.1 kHz | hardware-verified |
 | Xiegu G7250 | `g7250` | Icom CI-V, 115200 8N1, address auto-probed (`0xA4`/`0x88`/`0x70`) | LAN IQ stream (UDP 50001, ±24 kHz) when `MRRC_G7250_LAN_IP` is set, else S-meter fallback | 48 kHz (built-in USB sound card) | experimental |
+| Xiegu G90 | `g90` | Icom CI-V, **19200 8N1 fixed**, address auto-probed (`0x70`/`0x88`); attenuator is a switch (`11 01/00`), mode sets go through `26` because USB-D/LSB-D is a data flag | none — S-meter fallback (no CI-V `0x27`) | **none** — USB is CAT only; an external interface into the ACC port is required | experimental |
 | Expert Electronics SunSDR2 DX | `sunsdr2dx` | Native UDP 50001 | LAN IQ, four spans up to ±156.25 kHz | **none** — 48 kHz network DSP audio | experimental |
 
 **experimental** means the model has not completed hardware acceptance: transmit is refused until `MRRC_ALLOW_UNVERIFIED_TX=1`, and unproven meter calibration is listed in `unverified_meters`. FT-891 needs an external audio interface and has no internal ATU. SunSDR2 DX has no serial/USB-audio setup, no internal ATU and no reverse-power telemetry, so it never invents SWR.
 
-CI-V addresses are configurable only for the two verified Icom models: `IC7300_CIV_ADDR` (default `0x94`) and `IC7300MK2_CIV_ADDR` (default `0xB6`); the IC-705/IC-7610/IC-7760 addresses are profile constants. The G7250's address is not published by Xiegu, so it is **discovered** at connect time; `MRRC_G7250_CIV_ADDR` overrides the probe. The backend selects each model's CI-V Transceive item independently of the configurable address — the G7250 records none, so that step is skipped rather than guessed. The three Yaesu hybrid models also accept a **network wiring**: with `MRRC_SCU_LAN=1` the box talks to the customer's SCU-LAN10 over UDP instead of a serial port, which is the only way those radios expose a real spectrum to us (the alternative is a hand-built ACC/SPI adapter). The radio keeps its own profile, CAT command set and PTT rules — only the transport changes — and transmit stays refused until the unit's TX audio frame is characterised. Setup and troubleshooting: [docs/scu_lan.md](docs/scu_lan.md). Legacy `FT710_*` configuration aliases remain accepted, but new deployments should use `MRRC_*`.
+CI-V addresses are configurable only for the two verified Icom models: `IC7300_CIV_ADDR` (default `0x94`) and `IC7300MK2_CIV_ADDR` (default `0xB6`); the IC-705/IC-7610/IC-7760 addresses are profile constants. The G7250's address is not published by Xiegu, so it is **discovered** at connect time; `MRRC_G7250_CIV_ADDR` overrides the probe. The G90 answers on `0x70` (vendor manual) or `0x88` (Hamlib's default), so it is discovered too; `MRRC_G90_CIV_ADDR` pins it. The backend selects each model's CI-V Transceive item independently of the configurable address — the G7250 records none, so that step is skipped rather than guessed. The three Yaesu hybrid models also accept a **network wiring**: with `MRRC_SCU_LAN=1` the box talks to the customer's SCU-LAN10 over UDP instead of a serial port, which is the only way those radios expose a real spectrum to us (the alternative is a hand-built ACC/SPI adapter). The radio keeps its own profile, CAT command set and PTT rules — only the transport changes — and transmit stays refused until the unit's TX audio frame is characterised. Setup and troubleshooting: [docs/scu_lan.md](docs/scu_lan.md). Legacy `FT710_*` configuration aliases remain accepted, but new deployments should use `MRRC_*`.
 
 ## SDD Documentation
 

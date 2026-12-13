@@ -1,44 +1,75 @@
 """
 ATR-1000 Antenna Tuner WebSocket Client (asyncio-native)
 =========================================================
-Asyncio port of the threaded reference proxy (mrrc/atr1000_proxy.py V5.6.0).
-Talks to the ATR-1000 device over a binary WebSocket protocol:
+Talks to the ATR-1000 over its binary WebSocket protocol.  Every byte offset
+lives in :mod:`atr_frames` — a pure, unit-tested transcription of the vendor
+protocol browser — so this module only owns the connection, the write policy
+and the tune session.
 
   Frame: [0xFF, CMD, LEN, DATA...]
-    SYNC        cmd=1  [FF 01 00]                  — poll / wake
-    METER       cmd=2  len>=8                      — power / SWR (pushed by device in TX)
-    TUNE_STATUS cmd=3  len>=4                      — tuning flag
-    TUNE_MODE   cmd=4  [FF 04 01 mode]             — 0=reset 1=memory 2=full 3=fine
-    RELAY       cmd=5  len>=7 (11 for µH/pF)       — network/L/C state
-    Set relay:  [FF 05 03 sw ind cap]              — sw 0=LC 1=CL
+    SYNC        cmd=1    [FF 01 00]   — full state dump (7 reply frames)
+    PING        cmd=254  [FF FE 00]   — heartbeat; device answers 0xFD
+    METER       cmd=2                 — power / SWR (device pushes it in TX)
+    TUNE_BYPASS cmd=3                 — is the tuner in line (NOT progress)
+    TUNE_MODE   cmd=4                 — 0=reset 1=memory 2=full 3=fine
+    RELAY       cmd=5                 — network type + L/C, and the set form
 
-Ported hardware behavior:
-  - METER SWR is little-endian <H at data[4:6]: >=100 → /100, 1-99 integer, 0 → 1.0;
-    power is <H at data[6:8] watts.
-  - RELAY empirical offsets: sw=data[3], ind=data[4], cap=data[5];
-    len>=11 → <H data[7:9]/100 µH, <H data[9:11] pF.
-  - Device does NOT reliably send TUNE_STATUS=0 → clear `tuning` on relay
-    stable >5s, same-relay confirm >1.5s, 45s hard timeout, or TX stop.
-  - Device drops the connection ~hourly → proactive refresh at 55 min when
-    not in TX. Reconnect with 5s retry on any drop.
-  - During TX the device pushes METER itself: send NO SYNC; watchdog SYNC
-    after 15s silence, auto-exit TX state after 60s silence.
-  - Learning: stable-window buffer (4 samples, power>=5W, 1.0<=SWR<=1.8,
-    spread<=0.08, median SWR), 1.0s ignore window after TX start / relay
-    change, tiered dedup (worse → skip, unchanged → 5s cooldown,
-    improved → immediate).
+Device behaviour that shaped the write policy:
+  - The protocol reports **no** "tuning in progress" field.  A tune is a
+    session opened on the TUNE_MODE write and closed on relay motion +
+    settle (or a deadline) — never on a flag that does not exist.  Reading
+    ``0x03`` as \"tuning\" is what forced the old TUNE_STABLE_CLEAR /
+    TUNE_CONFIRM_CLEAR / \"TX end clears\" stack onto a value that means
+    \"the tuner is in circuit\".
+  - ``SYNC`` answers with 7 frames (~142 B); ``PING`` answers with 3 B.
+    Keepalive is therefore PING, and SYNC is for connect / reconnect / a
+    slow resync.
+  - The device pushes METER while a carrier is present: send nothing then.
+  - It drops the connection roughly hourly — proactive refresh while idle.
+  - Relay writes are the only mechanically wearing command, so the
+    frequency linkage is trailing-edge debounced (a VFO spin costs one
+    write, not one per detent) and suppressed while transmitting, tuning,
+    or bypassed.
 
-All device I/O happens in the background worker task; notify_freq()/notify_tx()
-are synchronous and safe to call from any async context.
+All device I/O happens in the background worker task; notify_freq() /
+notify_tx() are synchronous and safe to call from any async context.
 """
 import asyncio
 import logging
-import struct
 import time
 from contextlib import suppress
 from typing import TYPE_CHECKING, Callable, Optional
 
 import websockets
+
+from atr_frames import (  # noqa: F401  (builders re-exported for callers)
+    FLAG,
+    SCMD_MEM_INFO,
+    SCMD_MEM_STATUS,
+    SCMD_METER,
+    SCMD_PING,
+    SCMD_PING_REPLY,
+    SCMD_RADIO_STATUS,
+    SCMD_RELAY,
+    SCMD_SYNC,
+    SCMD_SYS_INFO,
+    SCMD_TUNE_BYPASS,
+    SCMD_TUNE_MODE,
+    TUNE_MODE_FULL,
+    build_set_relay_frame,
+    build_sync_frame,
+    build_tune_bypass_frame,
+    build_tune_frame,
+    build_ping_frame,
+    decode_mem_status,
+    decode_meter,
+    decode_radio_status,
+    decode_relay,
+    decode_sys_info,
+    decode_tune_bypass,
+    decode_tune_mode,
+    parse_frame,
+)
 
 if TYPE_CHECKING:
     from atr1000_tuner import TunerStorage
@@ -50,15 +81,13 @@ except ImportError:  # sibling module may not be importable yet
 
 logger = logging.getLogger("mrrc.atr1000")
 
-# ── ATR-1000 command constants ────────────────────────────────────
-SCMD_FLAG = 0xFF
-SCMD_SYNC = 1
-SCMD_METER_STATUS = 2      # meter status (power, SWR)
-SCMD_TUNE_STATUS = 3       # tune status
-SCMD_TUNE_MODE = 4         # tune mode
-SCMD_RELAY_STATUS = 5      # relay status (LC/CL, inductor, capacitor)
-SCMD_MEMORY_STATUS = 6     # memory status
-SCMD_MEMORY_INFO = 7       # memory info
+# ── Protocol constants (definitions live in atr_frames) ───────────
+SCMD_FLAG = FLAG
+SCMD_METER_STATUS = SCMD_METER
+SCMD_TUNE_STATUS = SCMD_TUNE_BYPASS
+SCMD_RELAY_STATUS = SCMD_RELAY
+SCMD_MEMORY_STATUS = SCMD_MEM_STATUS
+SCMD_MEMORY_INFO = SCMD_MEM_INFO
 
 # ── Stable-window learning parameters ─────────────────────────────
 LEARN_WINDOW_SIZE = 4        # consecutive stable samples required
@@ -80,34 +109,34 @@ SWR_RETUNE_COMPARE_SETTLE = 0.8   # s after tuning clears before comparing SWR
 SWR_RETUNE_IMPROVED = 0.02        # minimum improvement required to write back
 
 # ── Connection / polling parameters ───────────────────────────────
-RECONNECT_DELAY = 5.0        # retry delay after connection drop (s)
+RECONNECT_DELAY_MIN = 5.0    # first retry delay after a drop (s)
+RECONNECT_DELAY_MAX = 30.0   # backoff ceiling (s)
 REFRESH_THRESHOLD = 3300.0   # proactive refresh at 55 min (device drops ~hourly)
-POLL_INTERVAL_IDLE = 600.0   # SYNC interval with no clients (s)
-POLL_INTERVAL_ACTIVE = 300.0  # SYNC interval with active clients (s)
-TX_WATCHDOG_SILENCE = 15.0   # TX: send one watchdog SYNC after this silence (s)
+SYNC_INTERVAL_S = 600.0      # slow resync in case the front panel moved
+PING_INTERVAL_S = 20.0       # keepalive cadence (3 B ↔ 3 B)
+PING_TIMEOUT_S = 8.0         # no PING_REPLY this long = one miss
+PING_MAX_MISSES = 2          # two misses → drop the socket (half-open)
+FREQ_DEBOUNCE_S = 0.4        # trailing edge of the VFO → one relay write
+EMIT_MIN_INTERVAL_S = 0.2    # at most 5 state pushes/s toward the browser
 TX_AUTO_EXIT_SILENCE = 60.0  # TX: auto-exit TX state after this silence (s)
 
-# ── Relay throttle / tuning-clear heuristics ──────────────────────
+# ── Relay throttle / tune session ────────────────────────────────
 RELAY_MIN_INTERVAL = 5.0     # min interval for identical relay params (s)
-TUNE_STABLE_CLEAR = 5.0      # clear tuning when relay stable this long (s)
-TUNE_CONFIRM_CLEAR = 1.5     # clear tuning on same-relay confirm (s)
+TUNE_SETTLE_S = 1.5          # relay quiet this long after motion → done
+TUNE_NO_MOVE_S = 3.0         # no relay motion at all → nothing to change
 TUNE_HARD_TIMEOUT = 45.0     # absolute tuning timeout (s)
+# Legacy aliases: the old heuristics existed to clear a misread 0x03 flag.
+# Relay-motion settling is now the primary completion signal; these keep
+# their historical names so external imports do not break.
+TUNE_STABLE_CLEAR = TUNE_SETTLE_S
+TUNE_CONFIRM_CLEAR = TUNE_SETTLE_S
 
 
-# ── Pure frame helpers (unit-testable, no socket) ─────────────────
-def build_sync_frame() -> bytes:
-    """SYNC poll frame: [FF 01 00]."""
-    return bytes([SCMD_FLAG, SCMD_SYNC, 0])
-
-
-def build_set_relay_frame(sw: int, ind: int, cap: int) -> bytes:
-    """Set-relay frame: [FF 05 03 sw ind cap] (sw 0=LC, 1=CL)."""
-    return bytes([SCMD_FLAG, SCMD_RELAY_STATUS, 3, sw, ind, cap])
-
-
-def build_tune_frame(mode: int) -> bytes:
-    """Start-tune frame: [FF 04 01 mode] (0=reset 1=memory 2=full 3=fine)."""
-    return bytes([SCMD_FLAG, SCMD_TUNE_MODE, 1, mode])
+# ── Pure frame helpers ────────────────────────────────────────────
+# The builders are re-exported from atr_frames (byte layout lives there).
+# build_sync_frame / build_set_relay_frame / build_tune_frame keep their
+# historical names and signatures so existing callers and tests are
+# untouched by the move.
 
 
 class LearningBuffer:
@@ -175,13 +204,14 @@ class LearningBuffer:
         if max(swrs) - min(swrs) > self.swr_stability:
             return False, None
 
-        # Median SWR
+        # Median SWR — the window always has `window_size` samples here, so
+        # this is a plain middle-index read, not a call.
         sorted_swrs = sorted(swrs)
         n = len(sorted_swrs)
         if n % 2 == 0:
             median_swr = (sorted_swrs[n // 2 - 1] + sorted_swrs[n // 2]) / 2.0
         else:
-            median_swr = float(sorted_swrs[n // 2])
+            median_swr = sorted_swrs[n // 2] * 1.0
 
         return True, median_swr
 
@@ -194,7 +224,7 @@ class ATR1000Client:
     """Asyncio WebSocket client for the ATR-1000 antenna tuner.
 
     Manages one background worker task: connect → receive loop → on drop,
-    retry after RECONNECT_DELAY. All exceptions are contained (log + retry).
+    retry with capped backoff. All exceptions are contained (log + retry).
     Device I/O happens only in the worker task (and the async public write
     methods, which run on the same event loop).
     """
@@ -213,30 +243,53 @@ class ATR1000Client:
         #  "swr_after", "attempt", "message"}; the server broadcasts it to
         # /WSatr1000 clients as atrTuneResult (auto=true). Never raises out.
         self.on_tune_event: Optional[Callable[[dict], None]] = None
-        # Server-settable client count → selects idle/active SYNC interval.
+        # Server-settable browser count.  Kept for API compatibility: the
+        # keepalive no longer changes shape with it (PING is cheap enough to
+        # run at one cadence), but callers still maintain the field.
         self.client_count: int = 0
 
         # Cached state (mirrors read_state())
         self._connected = False
-        self._power = 0
+        self._power = 0.0
+        self._power_raw = 0         # wire value, kept as unit evidence
         self._swr = 1.0
+        self._rvs = None            # reverse power (W), 12/14-byte METER only
+        self._max_fwd = 0
         self._sw = 0            # network type: 0=LC, 1=CL
         self._ind = 0           # inductor index
         self._cap = 0           # capacitor index
         self._ind_uh = 0.0      # inductance (µH)
         self._cap_pf = 0        # capacitance (pF)
         self._freq = 0          # current frequency (Hz) — used for learning
-        self._tuning = False
+        self._in_line: Optional[bool] = None   # 0x03: tuner in circuit?
+        self._tune_mode: Optional[int] = None  # 0x04: selected procedure
+        self._tune_trigger: Optional[int] = None  # 0x04: 0=manual 1=SWR
+        self._tuning = False    # a tune SESSION is open (not a device field)
         self._tx = False
         self._last_update = 0.0  # time.time() of last meter/relay frame
+
+        # Device identity (SYS_INFO / RADIO_STATUS: free with every SYNC)
+        self._version = ""
+        self._model = ""
+        self._hw_version: Optional[int] = None
+        self._radio_name = ""
+        self._memory_id: Optional[int] = None
+
+        # Link health / keepalive
+        self._ping_sent_at = 0.0
+        self._ping_misses = 0
+        self._last_ping_at = 0.0
+        self._last_sync_at = 0.0
+        self._reject_count = 0
+        self._reject_warned_at = 0.0
+        self._reconnect_delay = RECONNECT_DELAY_MIN
 
         # Internal timestamps (monotonic)
         self._tx_started_at = 0.0
         self._relay_changed_at = 0.0
-        self._tuning_started_at = 0.0
-        self._tuning_relay_stable_since = 0.0
         self._last_data_time = 0.0
         self._connection_time = 0.0
+        self._last_emit_at = 0.0
 
         # Relay throttle state
         self._last_relay_params: Optional[tuple] = None
@@ -262,63 +315,50 @@ class ATR1000Client:
         self._stopping = False
         self._wake = asyncio.Event()
         self._pending_freq: Optional[int] = None
+        self._freq_changed_at = 0.0   # trailing-edge deadline for 频率联动
+        self._tune_session: Optional[dict] = None
 
     # ── Pure parsing helpers (unit-testable, no socket) ───────────
 
     @staticmethod
     def _parse_frame(data: bytes) -> tuple:
-        """Split a raw frame into (cmd, payload). Raises ValueError if invalid."""
-        if len(data) < 3 or data[0] != SCMD_FLAG:
+        """Split a raw frame into (cmd, payload). Raises ValueError if invalid.
+
+        Validity is the documented one (flag + length field + the reply
+        length whitelist in atr_frames), so a truncated or shifted frame can
+        no longer be decoded into a plausible-looking reading.
+        """
+        parsed = parse_frame(data)
+        if parsed is None:
             raise ValueError(f"invalid ATR-1000 frame: {data!r}")
-        return data[1], data[3:]
+        return parsed
 
     @staticmethod
     def _decode_meter(payload: bytes) -> Optional[tuple]:
-        """Decode METER payload → (swr, power). None if too short.
+        """Decode METER payload → (swr, power_watts). None if invalid.
 
-        Frame layout: FF 02 LEN 00 SWR_L SWR_H P_L P_H — so the payload
-        carries one status byte, then little-endian <H swr_raw, <H power.
-        SWR: raw>=100 → /100; 1-99 integer; 0 → 1.0 (perfect match / not ready).
+        Thin adapter over atr_frames.decode_meter for callers that only
+        want the pair; the client itself uses the full dict (power_raw,
+        rvs, max_fwd, fwd_adc).
         """
-        if len(payload) < 5:
+        decoded = decode_meter(payload)
+        if decoded is None:
             return None
-        swr_raw = struct.unpack('<H', payload[1:3])[0]
-        power = struct.unpack('<H', payload[3:5])[0]
-        if swr_raw >= 100:
-            swr = swr_raw / 100.0
-        elif swr_raw > 0:
-            swr = float(swr_raw)
-        else:
-            swr = 1.0
-        return swr, power
+        return decoded["swr"], decoded["power"]
 
     @staticmethod
     def _decode_relay(payload: bytes) -> Optional[dict]:
-        """Decode RELAY payload → {sw, ind, cap, ind_uh, cap_pf}. None if short.
-
-        Empirical offsets: payload[0]=sw (0=LC 1=CL), [1]=ind, [2]=cap;
-        len>=8 → <H payload[4:6]/100 µH, <H payload[6:8] pF.
-        """
-        if len(payload) < 4:
-            return None
-        result = {
-            "sw": payload[0],
-            "ind": payload[1],
-            "cap": payload[2],
-            "ind_uh": None,
-            "cap_pf": None,
-        }
-        if len(payload) >= 8:
-            result["ind_uh"] = struct.unpack('<H', payload[4:6])[0] / 100.0
-            result["cap_pf"] = struct.unpack('<H', payload[6:8])[0]
-        return result
+        """Decode RELAY payload → {sw, ind, cap, ind_uh, cap_pf}, or None."""
+        return decode_relay(payload)
 
     @staticmethod
     def _decode_tune(payload: bytes) -> Optional[bool]:
-        """Decode TUNE_STATUS payload → tuning flag. None if too short."""
-        if len(payload) < 1:
-            return None
-        return bool(payload[0])
+        """Decode TUNE_BYPASS payload → in_line (True = relays in circuit).
+
+        This is a steady state, not progress: a tune in flight is tracked by
+        the session below, never by this bit.
+        """
+        return decode_tune_bypass(payload)
 
     # ── Public API ────────────────────────────────────────────────
 
@@ -345,32 +385,33 @@ class ATR1000Client:
         self._connected = False
 
     def notify_freq(self, freq_hz: int) -> None:
-        """SYNC, non-blocking: update learning frequency and schedule the
-        频率联动 auto-apply (storage lookup + throttled set_relay) in the
-        worker via the wake event. Safe from any async context."""
+        """SYNC, non-blocking: record the VFO and schedule 频率联动.
+
+        The write itself is trailing-edge debounced by the worker: a VFO spin
+        pushes ``_freq_changed_at`` forward on every step, so the relay array
+        moves once at the end instead of once per detent (mechanical wear is
+        the one real load this feature puts on the device).
+        """
         self._freq = freq_hz
         self._learning.set_freq(freq_hz)
         self._pending_freq = freq_hz
+        self._freq_changed_at = time.monotonic()
         self._wake.set()
-        self._emit_change()
 
     def notify_tx(self, on: bool) -> None:
-        """SYNC, non-blocking: set TX state (controls SYNC suppression),
-        reset the learning window, clear tuning on TX stop."""
+        """SYNC, non-blocking: set TX state, reset the learning window.
+
+        A tune session is left alone here: the device keeps tuning while the
+        operator unkeys, and relay motion is what closes the session.
+        """
         on = bool(on)
         if on == self._tx:
             return
         self._tx = on
         self._learning.reset()
-        if on:
-            self._tx_started_at = time.monotonic()
-        else:
-            self._tx_started_at = 0.0
-            # Device doesn't reliably send TUNE_STATUS=0 — TX stop clears.
-            if self._tuning:
-                self._clear_tuning("TX end")
+        self._tx_started_at = time.monotonic() if on else 0.0
         self._wake.set()
-        self._emit_change()
+        self._emit_change(force=True)
 
     async def set_relay(self, sw: int, ind: int, cap: int) -> bool:
         """Throttled relay write: immediate when params change, else minimum
@@ -394,36 +435,70 @@ class ATR1000Client:
                     "CL" if sw else "LC", ind, cap)
         return True
 
-    async def start_tune(self, mode: int = 2) -> None:
-        """Start auto-tune. mode: 0=reset, 1=memory, 2=full, 3=fine."""
+    async def start_tune(self, mode: int = TUNE_MODE_FULL) -> None:
+        """Open a tune session and send the TUNE_MODE write.
+
+        mode: 0=reset, 1=memory, 2=full, 3=fine.  The protocol has no
+        progress field, so the session closes when the relay array stops
+        moving (``TUNE_SETTLE_S`` after the last change), when nothing moved
+        at all (``TUNE_NO_MOVE_S``), or at ``TUNE_HARD_TIMEOUT``.
+        """
         await self._send(build_tune_frame(mode))
+        self._tune_session = {
+            "mode": mode,
+            "started": time.monotonic(),
+            "last_move": 0.0,
+            "moves": 0,
+            "origin": (self._sw, self._ind, self._cap),
+        }
         self._tuning = True
-        self._tuning_started_at = time.monotonic()
-        self._tuning_relay_stable_since = 0.0  # first RELAY frame initializes
-        self._emit_change()
+        self._emit_change(force=True)
         logger.info("tune command sent: mode=%d", mode)
 
     def read_state(self) -> dict:
-        """Snapshot of the cached tuner state."""
+        """Snapshot of the cached tuner state.
+
+        Keys are append-only: the browser renders this dict directly and the
+        older fields are part of that contract.  ``tuning`` now means "a tune
+        session is open" (it used to be a misread of the in-line bit);
+        ``in_line`` is the real 0x03 state.
+        """
         return {
             "connected": self._connected,
             "power": self._power,
+            "power_raw": self._power_raw,
             "swr": self._swr,
+            "rvs": self._rvs,
+            "max_fwd": self._max_fwd,
             "sw": self._sw,
             "ind": self._ind,
             "cap": self._cap,
             "ind_uh": self._ind_uh,
             "cap_pf": self._cap_pf,
+            "in_line": self._in_line,
+            "tune_mode": self._tune_mode,
+            "tune_trigger": self._tune_trigger,
             "tuning": self._tuning,
             "tx": self._tx,
             "freq": self._freq,
+            "memory_id": self._memory_id,
+            "version": self._version,
+            "model": self._model,
+            "hw_version": self._hw_version,
+            "radio_name": self._radio_name,
+            "rejects": self._reject_count,
             "last_update": self._last_update,
         }
 
     # ── Background worker ─────────────────────────────────────────
 
     async def _run(self) -> None:
-        """Connect → receive loop; on drop, retry after RECONNECT_DELAY."""
+        """Connect → receive loop; on drop, retry with capped backoff.
+
+        The backoff is exponential with jitter so a tuner that is being
+        power-cycled does not get a connect attempt every five seconds
+        forever; any successful session resets it.
+        """
         url = f"ws://{self.host}:{self.port}/"
         while not self._stopping:
             try:
@@ -432,8 +507,14 @@ class ATR1000Client:
                     self._connected = True
                     self._connection_time = time.monotonic()
                     self._last_data_time = time.monotonic()
+                    self._ping_sent_at = 0.0
+                    self._ping_misses = 0
+                    self._last_ping_at = 0.0
+                    self._last_sync_at = 0.0
+                    self._reject_count = 0
+                    self._reconnect_delay = RECONNECT_DELAY_MIN
                     logger.info("ATR-1000 connected: %s", url)
-                    self._emit_change()
+                    self._emit_change(force=True)
                     poll_task = asyncio.create_task(self._poll_loop())
                     try:
                         async for message in ws:
@@ -444,60 +525,67 @@ class ATR1000Client:
                         poll_task.cancel()
                         with suppress(asyncio.CancelledError):
                             await poll_task
-            except asyncio.CancelledError:
-                raise
             except Exception as e:
                 logger.warning("ATR-1000 connection error: %s", e)
             finally:
                 self._ws = None
                 if self._connected:
                     self._connected = False
-                    # Drop clears tuning (device state unknown after reconnect).
-                    self._tuning = False
-                    self._tuning_started_at = 0.0
-                    self._tuning_relay_stable_since = 0.0
+                    # Device state is unknown after a drop: close the tune
+                    # session, forget the link facts, keep what it measured.
+                    self._finish_tune("tuner disconnected", notify=False)
+                    self._in_line = None
+                    self._tune_mode = None
+                    self._tune_trigger = None
                     self._abort_auto_tune("tuner disconnected")
-                    self._emit_change()
+                    self._emit_change(force=True)
             if not self._stopping:
-                logger.info("ATR-1000 reconnecting in %.0fs...", RECONNECT_DELAY)
-                await asyncio.sleep(RECONNECT_DELAY)
+                delay = self._reconnect_delay
+                self._reconnect_delay = min(delay * 2, RECONNECT_DELAY_MAX)
+                logger.info("ATR-1000 reconnecting in %.0fs...", delay)
+                await asyncio.sleep(delay)
 
     async def _poll_loop(self) -> None:
-        """Per-connection poll/refresh/watchdog loop.
+        """Per-connection scheduler: keepalive, writes, deadlines.
 
-        - Initial SYNC on connect.
-        - Idle: SYNC every POLL_INTERVAL_IDLE; with clients: POLL_INTERVAL_ACTIVE.
-        - TX: NO SYNC (device pushes METER itself); one watchdog SYNC after
-          TX_WATCHDOG_SILENCE, auto-exit TX after TX_AUTO_EXIT_SILENCE.
-        - Proactive reconnect at REFRESH_THRESHOLD (55 min) when not in TX —
-          the device drops connections ~hourly.
-        - 45s tuning hard timeout; pending freq auto-apply (notify_freq).
+        Device traffic is kept to what it is for:
+
+        * ``SYNC`` once on connect (and on the slow resync) — it answers with
+          seven frames, so it is never used as a heartbeat.
+        * ``PING`` while idle — 3 bytes out, 3 bytes back.  Two unanswered
+          pings mean the link is half-open (the ESP32 never closes the TCP
+          connection), so the socket is dropped and rebuilt.
+        * Nothing at all while a carrier is present: the device pushes METER
+          on its own.  Silence longer than ``TX_AUTO_EXIT_SILENCE`` means our
+          TX bookkeeping is stale, not the device.
+        * The 频率联动 relay write is trailing-edge debounced: the deadline is
+          recomputed every tick, so a VFO spin costs one write.
         """
         await self._send_sync()
-        last_poll = time.monotonic()
-        watchdog_synced = False
+        self._last_sync_at = time.monotonic()
 
         while True:
             with suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(self._wake.wait(), timeout=1.0)
+                await asyncio.wait_for(self._wake.wait(), timeout=self._tick_delay())
             self._wake.clear()
             if self._stopping:
                 return
             now = time.monotonic()
 
-            # 频率联动 auto-apply scheduled by notify_freq()
-            if self._pending_freq is not None:
+            # 频率联动: apply only once the VFO has been still for a moment.
+            if (self._pending_freq is not None
+                    and now - self._freq_changed_at >= FREQ_DEBOUNCE_S):
                 await self._apply_pending_freq()
 
             # Auto-retune: queued full-tune frame + deferred SWR comparison
             await self._flush_auto_tune(now)
 
-            # Tuning 45s hard timeout
-            if (self._tuning and self._tuning_started_at > 0
-                    and now - self._tuning_started_at > TUNE_HARD_TIMEOUT):
-                self._clear_tuning("45s hard timeout")
+            # Tune session completion (relay motion + settle, or a deadline)
+            self._check_tune_session(now)
 
-            # Proactive refresh at 55 min when NOT in TX
+            # Proactive refresh at 55 min when NOT in TX — the device drops
+            # connections roughly hourly, and doing it ourselves avoids a
+            # surprise during a QSO.
             if (not self._tx and self._connection_time > 0
                     and now - self._connection_time > REFRESH_THRESHOLD):
                 logger.info("connection age %.0fs, proactive refresh",
@@ -508,31 +596,67 @@ class ATR1000Client:
                 return
 
             if self._tx:
-                # TX: device pushes METER itself — never SYNC unless wedged.
                 silence = now - self._last_data_time
                 if silence > TX_AUTO_EXIT_SILENCE:
                     logger.warning("TX silence %.0fs, auto-exit TX state", silence)
                     self.notify_tx(False)
-                    watchdog_synced = False
-                elif silence > TX_WATCHDOG_SILENCE:
-                    if not watchdog_synced:
-                        logger.warning("TX silence %.0fs, watchdog SYNC", silence)
-                        await self._send_sync()
-                        watchdog_synced = True
-                else:
-                    watchdog_synced = False
             else:
-                interval = (POLL_INTERVAL_ACTIVE if self.client_count > 0
-                            else POLL_INTERVAL_IDLE)
-                if now - last_poll >= interval:
+                await self._keepalive(now)
+                if now - self._last_sync_at >= SYNC_INTERVAL_S:
                     await self._send_sync()
-                    last_poll = now
+                    self._last_sync_at = now
+
+    def _tick_delay(self) -> float:
+        """Sleep until the next deadline instead of a fixed 1 s poll."""
+        now = time.monotonic()
+        delay = 1.0
+        if self._pending_freq is not None:
+            wait = FREQ_DEBOUNCE_S - (now - self._freq_changed_at)
+            delay = min(delay, max(0.02, wait))
+        if self._tuning:
+            delay = min(delay, 0.25)
+        return max(0.02, delay)
+
+    async def _keepalive(self, now: float) -> None:
+        """PING while idle; drop a half-open link instead of waiting for TCP."""
+        if self._ping_sent_at:
+            if now - self._ping_sent_at < PING_TIMEOUT_S:
+                return
+            self._ping_sent_at = 0.0
+            self._ping_misses += 1
+            if self._ping_misses >= PING_MAX_MISSES:
+                logger.warning(
+                    "ATR-1000 keepalive lost (%d unanswered PINGs), "
+                    "reconnecting", self._ping_misses)
+                ws = self._ws
+                if ws is not None:
+                    await ws.close()
+                return
+            logger.info("ATR-1000 keepalive miss %d/%d",
+                        self._ping_misses, PING_MAX_MISSES)
+        if now - self._last_ping_at >= PING_INTERVAL_S:
+            try:
+                await self._send(build_ping_frame())
+            except Exception as e:
+                logger.debug("PING send failed: %s", e)
+                return
+            self._last_ping_at = now
+            self._ping_sent_at = now
 
     async def _apply_pending_freq(self) -> None:
-        """Worker-side 频率联动: look up learned params for the pending
-        frequency and apply them via the throttled set_relay."""
+        """Worker-side 频率联动: apply the learned relays for this frequency.
+
+        Skipped while transmitting (the array must not move under a carrier),
+        while a tune session is open (the device owns the relays), and while
+        the tuner is bypassed (relays are out of circuit — writing them is
+        pure wear).  ``_pending_freq`` is cleared either way: a later
+        ``notify_freq`` re-arms it.
+        """
         freq, self._pending_freq = self._pending_freq, None
         if not freq or freq <= 0:
+            return
+        if self._tx or self._tuning or (
+                self._in_line is not None and not self._in_line):
             return
         storage = self._get_storage()
         if storage is None:
@@ -557,10 +681,16 @@ class ATR1000Client:
     # ── Frame handling (runs in the worker task) ──────────────────
 
     def _handle_frame(self, data: bytes) -> None:
-        """Dispatch one raw frame; all exceptions contained."""
+        """Dispatch one raw frame; all exceptions contained.
+
+        A frame that fails validation is counted, not decoded: a truncated
+        METER frame is indistinguishable from a reading once you start
+        trusting its high half.
+        """
         try:
             cmd, payload = self._parse_frame(data)
         except ValueError:
+            self._note_reject(data)
             return
         try:
             if cmd == SCMD_METER_STATUS:
@@ -568,25 +698,65 @@ class ATR1000Client:
             elif cmd == SCMD_RELAY_STATUS:
                 self._handle_relay(payload)
             elif cmd == SCMD_TUNE_STATUS:
-                self._handle_tune(payload)
+                self._handle_tune_bypass(payload)
+            elif cmd == SCMD_TUNE_MODE:
+                self._handle_tune_mode(payload)
+            elif cmd == SCMD_MEMORY_STATUS:
+                decoded = decode_mem_status(payload)
+                if decoded is not None:
+                    self._memory_id = decoded["id"]
+            elif cmd == SCMD_RADIO_STATUS:
+                decoded = decode_radio_status(payload)
+                if decoded is not None:
+                    self._radio_name = decoded["name"]
+            elif cmd == SCMD_SYS_INFO:
+                self._handle_sys_info(payload)
+            elif cmd == SCMD_PING_REPLY:
+                self._ping_sent_at = 0.0
+                self._ping_misses = 0
         except Exception:
             logger.exception("error handling ATR-1000 frame cmd=%d", cmd)
 
-    def _handle_meter(self, payload: bytes) -> None:
-        decoded = self._decode_meter(payload)
+    def _note_reject(self, data: bytes) -> None:
+        """Count a malformed frame and warn at most once per 30 s."""
+        self._reject_count += 1
+        now = time.monotonic()
+        if now - self._reject_warned_at < 30.0:
+            return
+        self._reject_warned_at = now
+        logger.warning(
+            "ATR-1000 dropped malformed frame (%d total): %s",
+            self._reject_count, data[:16].hex(" "))
+
+    def _handle_sys_info(self, payload: bytes) -> None:
+        decoded = decode_sys_info(payload)
         if decoded is None:
             return
-        swr, power = decoded
+        if self._version != decoded["version"]:
+            logger.info("ATR-1000 firmware %s%s%s",
+                        decoded["version"] or "?",
+                        f" model {decoded['model']}" if decoded["model"] else "",
+                        "")
+        self._version = decoded["version"]
+        self._model = decoded["model"] or self._model
+        self._hw_version = decoded["hardware"]
+
+    def _handle_meter(self, payload: bytes) -> None:
+        decoded = decode_meter(payload)
+        if decoded is None:
+            return
+        swr = decoded["swr"]
+        power = decoded["power"]
         self._swr = swr
         self._power = power
+        self._power_raw = decoded["power_raw"]
+        self._max_fwd = decoded["max_fwd"]
+        self._rvs = decoded["rvs"] if decoded["rvs"] is not None else self._rvs
         self._last_update = time.time()
         now = time.monotonic()
 
-        # Tuning auto-clear: relay stable >5s (device may never send TUNE_STATUS=0)
-        if (self._tuning and self._tuning_relay_stable_since > 0
-                and now - self._tuning_relay_stable_since > TUNE_STABLE_CLEAR):
-            self._clear_tuning("relay stable >5s")
-
+        # Meter-driven repaint only — a tune session closing is its own
+        # event, so the completion check lives in the worker tick.
         self._emit_change()
 
         # High-SWR auto-retune guard (decides only; the worker sends the frame)
@@ -595,9 +765,8 @@ class ATR1000Client:
         # Stable-window learning on the METER stream while transmitting.
         # Measured power — not the server-side TX signal — decides this, so a
         # transmission from the radio panel or external software learns too
-        # (sibling mrrc V5.8.5 fix). _tx still drives SYNC suppression only.
-        if not (not self._tuning and power >= LEARN_MIN_POWER
-                and self._freq > 0):
+        # (sibling mrrc V5.8.5 fix). _tx drives PING suppression only.
+        if self._tuning or power < LEARN_MIN_POWER or self._freq <= 0:
             return
         in_ignore_window = (
             (self._tx_started_at > 0 and now - self._tx_started_at < LEARN_IGNORE_WINDOW)
@@ -608,11 +777,11 @@ class ATR1000Client:
         self._learning.set_freq(self._freq)
         should_learn, median_swr = self._learning.add_sample(
             power, swr, self._sw, self._ind, self._cap)
-        if should_learn:
+        if should_learn and median_swr is not None:
             self._maybe_learn(median_swr)
 
     def _handle_relay(self, payload: bytes) -> None:
-        decoded = self._decode_relay(payload)
+        decoded = decode_relay(payload)
         if decoded is None:
             return
         now = time.monotonic()
@@ -622,38 +791,69 @@ class ATR1000Client:
         self._cap = decoded["cap"]
         new_relay = (self._sw, self._ind, self._cap)
 
-        # Track last actual relay change (repeat confirms don't reset it)
         if new_relay != old_relay:
+            # Repeat confirmations must not reset this: only real motion does.
             self._relay_changed_at = now
+            session = self._tune_session
+            if session is not None:
+                session["moves"] += 1
+                session["last_move"] = now
 
-        # Tuning stability tracking
-        if self._tuning:
-            if new_relay != old_relay:
-                self._tuning_relay_stable_since = now
-            else:
-                if self._tuning_relay_stable_since == 0:
-                    self._tuning_relay_stable_since = now
-                elif now - self._tuning_relay_stable_since > TUNE_CONFIRM_CLEAR:
-                    self._clear_tuning("same-relay confirm >1.5s")
-
-        if decoded["ind_uh"] is not None:
-            self._ind_uh = decoded["ind_uh"]
-            self._cap_pf = decoded["cap_pf"]
-
+        self._ind_uh = decoded["ind_uh"]
+        self._cap_pf = decoded["cap_pf"]
         self._last_update = time.time()
         self._learning.set_relay(self._sw, self._ind, self._cap)
         self._emit_change()
 
-    def _handle_tune(self, payload: bytes) -> None:
-        tuning = self._decode_tune(payload)
-        if tuning is None:
+    def _handle_tune_bypass(self, payload: bytes) -> None:
+        """0x03 = whether the tuner is in circuit.  Not progress."""
+        in_line = decode_tune_bypass(payload)
+        if in_line is None:
             return
-        self._tuning = tuning
-        self._tuning_started_at = time.monotonic() if tuning else 0.0
-        if not tuning:
-            self._tuning_relay_stable_since = 0.0
-            self._schedule_auto_tune_compare("tune status 0")
+        if in_line != self._in_line:
+            logger.info("ATR-1000 tuner %s",
+                        "in line" if in_line else "bypassed (through)")
+        self._in_line = in_line
         self._emit_change()
+
+    def _handle_tune_mode(self, payload: bytes) -> None:
+        decoded = decode_tune_mode(payload)
+        if decoded is None:
+            return
+        self._tune_mode = decoded["mode"]
+        self._tune_trigger = decoded["trigger"]
+        self._emit_change()
+
+    # ── Tune session ──────────────────────────────────────────────
+
+    def _check_tune_session(self, now: float) -> None:
+        """Close a tune session on relay quiet, no motion, or the deadline.
+
+        The device never reports progress, and it is the relay array that
+        actually does the work: if it stopped moving, the tune is over.
+        """
+        session = self._tune_session
+        if session is None:
+            return
+        elapsed = now - session["started"]
+        if elapsed > TUNE_HARD_TIMEOUT:
+            self._finish_tune("45s hard timeout")
+        elif session["moves"]:
+            if now - session["last_move"] >= TUNE_SETTLE_S:
+                self._finish_tune("relay settled")
+        elif elapsed >= TUNE_NO_MOVE_S:
+            self._finish_tune("no relay motion")
+
+    def _finish_tune(self, reason: str, notify: bool = True) -> None:
+        """Close the session and arm the deferred SWR comparison (auto tune)."""
+        if self._tune_session is None and not self._tuning:
+            return
+        self._tune_session = None
+        self._tuning = False
+        self._schedule_auto_tune_compare(reason)
+        logger.info("tune session closed (%s)", reason)
+        if notify:
+            self._emit_change(force=True)
 
     # ── Learning dedup ────────────────────────────────────────────
 
@@ -870,17 +1070,22 @@ class ATR1000Client:
         except Exception as e:
             logger.debug("SYNC send failed: %s", e)
 
-    def _clear_tuning(self, reason: str) -> None:
-        self._tuning = False
-        self._tuning_started_at = 0.0
-        self._tuning_relay_stable_since = 0.0
-        self._schedule_auto_tune_compare(reason)
-        logger.info("tuning cleared (%s)", reason)
+    def _emit_change(self, force: bool = False) -> None:
+        """Push the state snapshot to the server callback.
 
-    def _emit_change(self) -> None:
+        Meter frames arrive at 10–30 Hz during a transmission and every one of
+        them used to become a browser broadcast; coalescing at the source
+        (<= 5/s) removes that load without changing what the page shows.
+        Events (connect, tune open/close, bypass) pass ``force=True`` so they
+        are never swallowed by the rate limit.
+        """
         cb = self.on_change
         if cb is None:
             return
+        now = time.monotonic()
+        if not force and now - self._last_emit_at < EMIT_MIN_INTERVAL_S:
+            return
+        self._last_emit_at = now
         try:
             cb(self.read_state())
         except Exception:

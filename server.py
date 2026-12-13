@@ -2230,12 +2230,13 @@ async def _broadcast_client_count():
 
 # Tune-assist timings (module constants so tests can shrink them).
 ATR_TUNE_CARRIER_SETTLE_S = 0.3   # TX2 carrier stabilisation before reading SWR
-ATR_TUNE_MIN_S = 5.0              # ignore "not tuning" before this (device lag)
+ATR_TUNE_MIN_S = 1.0              # floor: never trust an "instant" close
 ATR_TUNE_DEADLINE_S = 45.0        # hard timeout for a full tune
 ATR_TUNE_COMPARE_SETTLE_S = 0.8   # post-tune settle before comparing SWR
 ATR_TUNE_METER_WAIT_S = 2.5       # wait for fresh meter data after carrier on
 ATR_TUNE_SWR_SKIP = 1.6           # at or below this, don't tune at all
 ATR_TUNE_SWR_IMPROVED = 0.02      # minimum improvement to keep the result
+ATR_TUNE_ROLLBACK_VERIFY_S = 2.0  # read the relays back after a rollback
 
 async def _broadcast_atr(msg: dict):
     """Send an ATR1000 message to all tuner-channel clients."""
@@ -2286,8 +2287,13 @@ async def _atr_wait_swr(timeout: float) -> Optional[float]:
 
 
 async def _atr_wait_tune_complete(deadline_s: float, minimum_s: float) -> bool:
-    """Wait until the tuner clears its tuning flag (the client applies
-    the device's stability heuristics).  Returns False on deadline."""
+    """Wait for the tune session to close, then keep the carrier a moment.
+
+    ``tuning`` now means "a tune session is open": the client opens it on the
+    TUNE_MODE write and closes it when the relay array stops moving (or on
+    its own deadline), which is the only signal the protocol actually
+    provides.  Returns False when the deadline passes first.
+    """
     start = time.monotonic()
     while True:
         elapsed = time.monotonic() - start
@@ -2296,6 +2302,22 @@ async def _atr_wait_tune_complete(deadline_s: float, minimum_s: float) -> bool:
         if elapsed >= deadline_s:
             return False
         await asyncio.sleep(0.25)
+
+
+async def _atr_verify_relays(expected: tuple, timeout: float) -> bool:
+    """Read the relay state back and confirm a rollback actually took.
+
+    ``set_relay`` is fire-and-forget (the protocol has no ack), so the only
+    proof that the operator was left on the original match is the device's
+    own next RELAY frame.
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        snap = atr.read_state()
+        if (snap.get("sw"), snap.get("ind"), snap.get("cap")) == expected:
+            return True
+        await asyncio.sleep(0.2)
+    return False
 
 
 async def _atr_tune_assist():
@@ -2349,6 +2371,11 @@ async def _atr_tune_assist():
                 else:
                     phase = "rollback"
                     await atr.set_relay(*orig)
+                    if not await _atr_verify_relays(
+                            orig, ATR_TUNE_ROLLBACK_VERIFY_S):
+                        logger.warning(
+                            "ATR1000 rollback not confirmed by the device "
+                            "(expected SW=%s L=%d C=%d)", *orig)
         logger.info("ATR1000 tune assist: %s (SWR %s → %s) %s",
                     phase, swr_before, swr_after, message)
     except Exception as e:
@@ -2390,6 +2417,14 @@ async def _start_atr_tune_assist(ws: WebSocket):
         # an auto tune started by the high-SWR guard is already running.
         await ws.send_text(json.dumps({
             "type": "error", "message": "Tuner is already tuning"}))
+        return
+    if atr.read_state().get("in_line") is False:
+        # Bypassed means the relays are out of circuit: keying a carrier to
+        # "tune" it would transmit into whatever is connected and then say
+        # the match did not improve.  Refuse before the radio is keyed.
+        await ws.send_text(json.dumps({
+            "type": "error",
+            "message": "Tuner is bypassed (直通) — switch it in line first"}))
         return
     if _atr_tune_task and not _atr_tune_task.done():
         return  # already running — the button shows progress
@@ -8229,7 +8264,8 @@ async def ws_atr1000(ws: WebSocket):
 
     atr_clients.add(ws)
     metrics.open(_role_for_token(token), "atr", token)
-    atr.client_count = len(atr_clients)  # drives the client's SYNC poll policy
+    # Informational: the client's keepalive no longer branches on this.
+    atr.client_count = len(atr_clients)
     logger.info("ATR1000 WS client connected (%d total)", len(atr_clients))
     try:
         await ws.send_text(json.dumps({"type": "atrState", **atr.read_state()}))

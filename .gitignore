@@ -113,3 +113,6 @@ nano-data/
 # 仓库根的 sunsdr/ 是下载缓存（2026-12-12：一个 61 MB 的厂商 PDF 差点被打进
 # 盒子源码包）。锚定根目录——backends/sunsdr/ 是代码，不能被忽略。
 /sunsdr/
+
+# ATR-1000 现场自检报告（含设备 LAN 地址与固件信息，属于现场产物不是源码）。
+/atr1000-selfcheck.md

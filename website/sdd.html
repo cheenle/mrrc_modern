@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">Overview</a></li>
-          <li><a href="#updates">V3.36</a></li>
+          <li><a href="#updates">V3.37</a></li>
           <li><a href="#chapters">Chapters</a></li>
           <li><a href="#decisions">AD Index</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.36 · 2026-12-12</span>
+          <span>SDD V3.37 · 2026-12-13</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient"
@@ -113,11 +113,11 @@
             </tr>
             <tr>
               <td>Version</td>
-              <td>V3.36</td>
+              <td>V3.37</td>
             </tr>
             <tr>
               <td>Baseline Date</td>
-              <td>2026-12-12</td>
+              <td>2026-12-13</td>
             </tr>
             <tr>
               <td>Runtime</td>
@@ -146,6 +146,26 @@
           <h2 class="section-title">What's New</h2>
         </div>
         <div class="features-grid">
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-wave-square"></i></div>
+            <h3>
+              The ATR-1000 Tuner Speaks Its Own Protocol
+              <small>(V3.37)</small>
+            </h3>
+            <p>
+              The wire codec became a pure, unit-tested module transcribed from the
+              vendor protocol browser: power is tenths of a watt, L/C sit at the
+              documented offsets, and reply lengths are whitelisted so a truncated
+              frame is dropped instead of decoded. 0x03 turned out to mean "tuner in
+              line", not progress — a tune is now a session closed by relay motion.
+              Keepalive uses PING (3 bytes) instead of SYNC (seven frames), relay
+              writes are debounced to one per VFO move, and a field self-check
+              settles the remaining unit question without keying the radio.
+            </p>
+            <p class="feature-metric">
+              60 commands · 5 Hz state push · one relay write per QSY
+            </p>
+          </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
             <h3>

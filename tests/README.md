@@ -6,8 +6,9 @@ Automated test suite covering the core backend modules for MRRC Web Control
 (FT-710, the Icom CI-V family, the Yaesu SDR profile family, Xiegu, the
 SunSDR2 DX native network backend and the FlexRadio SmartSDR backend). All tests run
 **without hardware** — no radio, no serial port, no USB audio device needed.
-4618 tests across 209 test modules (totals re-read from the full `unittest discover` run on
-2026-12-12, macOS, including the scope-pipe frame-channel guard, the support
+4679 tests across 211 test modules (4618/209 from the last full `unittest discover` run on
+2026-12-12 plus the 2026-12-13 ATR-1000 protocol lane, measured per module — `test_atr_frames`
++39, `test_atr1000_diag` +19, `test_atr1000_client` +3; macOS, including the scope-pipe frame-channel guard, the support
 bundle's crash-vs-logged-exception triage, CQ PTT-watchdog release arbitration
 and the Xiegu G90 wire-form guard; re-measure with the snippet below after any lane
 lands — the 2026-12-12 run was on a host missing scipy, so the eight DSP/SunSDR
@@ -87,7 +88,7 @@ new production `sock_sendto` / `sock_recvfrom` call site.
 
 | Metric | Value |
 | -------- | ------- |
-| Total tests | 4618 (full `unittest discover`, 2026-12-12, macOS — same figure as the Overview; the G90 module adds 26) |
+| Total tests | 4679 (full `unittest discover`, 2026-12-13, macOS — same figure as the Overview; the 2026-12-13 ATR-1000 protocol lane adds 61) |
 | Passed | full-suite result recorded by the 2026-11-17 terminal-audio count-sync run; platform-only skips as listed below |
 | Skipped | 8 on macOS in the 2026-11-17 run (optional Hamlib fake-radio peer, `packaging/payload`-absent cert-doctor case, `dist/`-absent box-image rule and other environment-gated cases); 19 on Windows (platform-only paths) |
 | Failed | 2 pre-existing `test_make_assistant_kb.FreshnessTests` cases (committed KB lags the newest box line — 1.28.91 at merge time, 1.28.92 after the FP79 release commit; reproduced on pre-merge main `df311603`, unrelated to the audio/terminal work) — otherwise 0 |

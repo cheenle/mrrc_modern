@@ -21,28 +21,43 @@ from atr1000_client import (
     SWR_RETUNE_COOLDOWN,
     SWR_RETUNE_DEBOUNCE,
     SWR_RETUNE_MAX_FAILS,
+    TUNE_HARD_TIMEOUT,
+    TUNE_NO_MOVE_S,
+    TUNE_SETTLE_S,
     build_sync_frame,
     build_set_relay_frame,
     build_tune_frame,
 )
 
 
-def make_meter_frame(swr_raw: int, power: int) -> bytes:
-    """FF 02 07 00 SWR_L SWR_H P_L P_H"""
-    return bytes([SCMD_FLAG, 2, 7, 0]) + struct.pack('<H', swr_raw) + struct.pack('<H', power)
+def make_meter_frame(swr_raw: int, power_w: float = 0.0, max_fwd: int = 0) -> bytes:
+    """Legal 10-byte METER frame: FF 02 07 00 <H swr> <H fwd/10> <H maxFwd>.
+
+    ``power_w`` is in watts; the wire carries tenths of a watt (documented
+    ``fwd / 10``), so 50 W encodes as 500.  The old fixtures were 8 bytes
+    while declaring LEN=7 — a shape the document's reply-length table does
+    not allow, which is how the /10 scaling went unnoticed.
+    """
+    payload = b"\x00" + struct.pack('<HHH', swr_raw, int(round(power_w * 10)), max_fwd)
+    return bytes([SCMD_FLAG, 2, len(payload)]) + payload
 
 
-def make_relay_frame(sw: int, ind: int, cap: int, other: int = 213,
-                     ind_uh_raw: int = None, cap_pf_raw: int = None) -> bytes:
-    """Empirical RELAY layout: FF 05 LEN sw ind cap other [<H L*100> <H C>]"""
-    payload = bytes([sw, ind, cap, other])
-    if ind_uh_raw is not None:
-        payload += struct.pack('<H', ind_uh_raw) + struct.pack('<H', cap_pf_raw)
+def make_relay_frame(sw: int, ind: int, cap: int,
+                     ind_uh_raw: int = 470, cap_pf_raw: int = 790) -> bytes:
+    """Legal 10-byte RELAY frame: sw, ind, cap, <H L/100 µH>, <H C pF>."""
+    payload = bytes([sw, ind, cap]) + struct.pack('<HH', ind_uh_raw, cap_pf_raw)
     return bytes([SCMD_FLAG, SCMD_RELAY_STATUS, len(payload)]) + payload
 
 
-def make_tune_frame(tuning: int) -> bytes:
-    return bytes([SCMD_FLAG, 3, 1, tuning])
+def make_bypass_frame(in_line: int) -> bytes:
+    """0x03 TUNE_BYPASS: 1 = tuner in line, 0 = bypassed (through)."""
+    return bytes([SCMD_FLAG, 3, 1, in_line])
+
+
+def make_tune_mode_frame(mode: int, trigger: int = None) -> bytes:
+    """0x04 TUNE_MODE: mode [, trigger] — 4- or 5-byte reply."""
+    payload = bytes([mode]) if trigger is None else bytes([mode, trigger])
+    return bytes([SCMD_FLAG, 4, len(payload)]) + payload
 
 
 class FrameEncodeTests(unittest.TestCase):
@@ -74,7 +89,7 @@ class FrameParseTests(unittest.TestCase):
     def test_parse_frame_splits_cmd_and_payload(self):
         cmd, payload = ATR1000Client._parse_frame(make_meter_frame(150, 50))
         self.assertEqual(cmd, 2)
-        self.assertEqual(payload, bytes([0]) + struct.pack('<H', 150) + struct.pack('<H', 50))
+        self.assertEqual(payload, b"\x00" + struct.pack('<HHH', 150, 500, 0))
 
     def test_parse_frame_rejects_bad_flag(self):
         with self.assertRaises(ValueError):
@@ -84,44 +99,59 @@ class FrameParseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ATR1000Client._parse_frame(bytes([0xFF, 0x02]))
 
+    def test_parse_frame_rejects_the_old_eight_byte_meter_shape(self):
+        # LEN=7 with only two little-endian halves never was a legal frame.
+        legacy = bytes([0xFF, 2, 7, 0]) + struct.pack('<HH', 150, 50)
+        with self.assertRaises(ValueError):
+            ATR1000Client._parse_frame(legacy)
+
+    @staticmethod
+    def _meter_payload(swr_raw, power_w, max_fwd=0):
+        _, payload = ATR1000Client._parse_frame(
+            make_meter_frame(swr_raw, power_w, max_fwd))
+        return payload
+
     def test_meter_swr_scaled(self):
-        # raw 150 → 1.5
-        self.assertEqual(ATR1000Client._decode_meter(bytes([0, 150, 0, 50, 0])), (1.5, 50))
+        # raw 150 → 1.5, and 50 W arrives as 500 (documented fwd / 10)
+        self.assertEqual(
+            ATR1000Client._decode_meter(self._meter_payload(150, 50)), (1.5, 50.0))
 
     def test_meter_swr_integer(self):
         # raw 3 → 3.0 (integer SWR)
-        swr, power = ATR1000Client._decode_meter(bytes([0, 3, 0, 30, 0]))
+        decoded = ATR1000Client._decode_meter(self._meter_payload(3, 30))
+        assert decoded is not None
+        swr, power = decoded
         self.assertEqual(swr, 3.0)
-        self.assertEqual(power, 30)
+        self.assertEqual(power, 30.0)
 
     def test_meter_swr_zero_is_perfect_match(self):
-        # raw 0 → 1.0
-        swr, _ = ATR1000Client._decode_meter(bytes([0, 0, 0, 10, 0]))
-        self.assertEqual(swr, 1.0)
+        decoded = ATR1000Client._decode_meter(self._meter_payload(0, 1))
+        assert decoded is not None
+        self.assertEqual(decoded[0], 1.0)
 
-    def test_meter_power_little_endian(self):
-        _, power = ATR1000Client._decode_meter(bytes([0, 120, 0]) + struct.pack('<H', 513))
-        self.assertEqual(power, 513)
+    def test_meter_power_is_tenths_of_a_watt(self):
+        _, payload = ATR1000Client._parse_frame(make_meter_frame(120, 51.3))
+        decoded = ATR1000Client._decode_meter(payload)
+        assert decoded is not None
+        self.assertAlmostEqual(decoded[1], 51.3)
 
     def test_meter_too_short(self):
         self.assertIsNone(ATR1000Client._decode_meter(bytes([0, 150, 0, 50])))
 
     def test_relay_basic(self):
-        # 7-byte frame: no µH/pF fields
         _, payload = ATR1000Client._parse_frame(make_relay_frame(1, 47, 79))
         decoded = ATR1000Client._decode_relay(payload)
+        assert decoded is not None
         self.assertEqual(decoded["sw"], 1)
         self.assertEqual(decoded["ind"], 47)
         self.assertEqual(decoded["cap"], 79)
-        self.assertIsNone(decoded["ind_uh"])
-        self.assertIsNone(decoded["cap_pf"])
 
     def test_relay_with_uh_pf(self):
-        # 11-byte frame: ind 470 → 4.70 µH, cap raw 790 → 790 pF
-        _, payload = ATR1000Client._parse_frame(
-            make_relay_frame(0, 47, 79, ind_uh_raw=470, cap_pf_raw=790))
-        self.assertEqual(len(payload), 8)
+        # Frame offsets 6..7 = L/100 µH, 8..9 = C pF (payload 3..4, 5..6).
+        _, payload = ATR1000Client._parse_frame(make_relay_frame(0, 47, 79))
+        self.assertEqual(len(payload), 7)
         decoded = ATR1000Client._decode_relay(payload)
+        assert decoded is not None
         self.assertEqual(decoded["sw"], 0)
         self.assertEqual(decoded["ind"], 47)
         self.assertEqual(decoded["cap"], 79)
@@ -131,10 +161,10 @@ class FrameParseTests(unittest.TestCase):
     def test_relay_too_short(self):
         self.assertIsNone(ATR1000Client._decode_relay(bytes([1, 47, 79])))
 
-    def test_tune_status(self):
-        _, payload = ATR1000Client._parse_frame(make_tune_frame(1))
+    def test_tune_bypass_is_the_in_line_state(self):
+        _, payload = ATR1000Client._parse_frame(make_bypass_frame(1))
         self.assertTrue(ATR1000Client._decode_tune(payload))
-        _, payload = ATR1000Client._parse_frame(make_tune_frame(0))
+        _, payload = ATR1000Client._parse_frame(make_bypass_frame(0))
         self.assertFalse(ATR1000Client._decode_tune(payload))
 
     def test_tune_status_too_short(self):
@@ -358,45 +388,80 @@ class MeterLearningFlowTests(unittest.TestCase):
         self.assertEqual(len(self.storage.learned), 2)
 
 
-class TuningHeuristicTests(unittest.TestCase):
-    """Tuning-clear heuristics: same-relay confirm, TX stop."""
+class TuneSessionTests(unittest.TestCase):
+    """A tune is a session closed by relay motion — not by the 0x03 bit.
+
+    The protocol reports no "tuning in progress" field at all; ``0x03`` is
+    the in-line state.  These tests pin the replacement: motion + settle, no
+    motion, and the hard deadline.
+    """
 
     def setUp(self):
         self.client = ATR1000Client("127.0.0.1", 1234)
 
-    def test_tune_status_frame_sets_tuning(self):
-        self.client._handle_frame(make_tune_frame(1))
+    def _open_session(self, started_ago=1.0, mode=2):
+        self.client._tune_session = {
+            "mode": mode,
+            "started": time.monotonic() - started_ago,
+            "last_move": 0.0,
+            "moves": 0,
+            "origin": (1, 10, 20),
+        }
+        self.client._tuning = True
+
+    def test_bypass_frame_is_in_line_not_tuning(self):
+        self.client._handle_frame(make_bypass_frame(1))
+        state = self.client.read_state()
+        self.assertTrue(state["in_line"])
+        self.assertFalse(state["tuning"])
+
+        self.client._handle_frame(make_bypass_frame(0))
+        self.assertFalse(self.client.read_state()["in_line"])
+
+    def test_tune_mode_frame_carries_mode_and_trigger(self):
+        self.client._handle_frame(make_tune_mode_frame(2, 1))
+        state = self.client.read_state()
+        self.assertEqual(state["tune_mode"], 2)
+        self.assertEqual(state["tune_trigger"], 1)
+
+    def test_relay_motion_then_settle_closes_the_session(self):
+        self._open_session()
+        self.client._handle_frame(make_relay_frame(1, 40, 60))
+        self.assertEqual(self.client._tune_session["moves"], 1)
+
+        now = time.monotonic()
+        # Too early: the array may still be moving.
+        self.client._check_tune_session(now)
         self.assertTrue(self.client.read_state()["tuning"])
-        self.client._handle_frame(make_tune_frame(0))
+        # After the settle window with no further motion, it is over.
+        self.client._check_tune_session(now + TUNE_SETTLE_S + 0.1)
         self.assertFalse(self.client.read_state()["tuning"])
 
-    def test_same_relay_confirm_clears_tuning(self):
-        self.client._handle_frame(make_tune_frame(1))
-        # Two identical RELAY frames, second one >1.5s after stability started
-        self.client._handle_frame(make_relay_frame(1, 10, 20))
-        self.client._tuning_relay_stable_since = time.monotonic() - 2.0
-        self.client._handle_frame(make_relay_frame(1, 10, 20))
+    def test_no_relay_motion_closes_after_the_grace_period(self):
+        self._open_session(started_ago=0.1)
+        self.client._check_tune_session(time.monotonic())
+        self.assertTrue(self.client.read_state()["tuning"])
+        self.client._check_tune_session(time.monotonic() + TUNE_NO_MOVE_S)
         self.assertFalse(self.client.read_state()["tuning"])
 
-    def test_meter_clears_tuning_when_relay_stable_over_5s(self):
-        self.client._handle_frame(make_tune_frame(1))
-        self.client._handle_frame(make_relay_frame(1, 10, 20))
-        self.client._tuning_relay_stable_since = time.monotonic() - 6.0
-        self.client._handle_frame(make_meter_frame(120, 50))
+    def test_hard_timeout_closes_a_stuck_session(self):
+        self._open_session(started_ago=TUNE_HARD_TIMEOUT + 1)
+        self.client._tune_session["moves"] = 5
+        self.client._tune_session["last_move"] = time.monotonic()
+        self.client._check_tune_session(time.monotonic())
         self.assertFalse(self.client.read_state()["tuning"])
 
-    def test_tx_stop_clears_tuning(self):
-        self.client._handle_frame(make_tune_frame(1))
+    def test_tx_stop_does_not_close_the_session(self):
+        # The device keeps tuning while the operator unkeys.
+        self._open_session()
         self.client.notify_tx(True)
-        self.assertTrue(self.client.read_state()["tuning"])
         self.client.notify_tx(False)
-        self.assertFalse(self.client.read_state()["tuning"])
+        self.assertTrue(self.client.read_state()["tuning"])
 
     def test_tx_toggles_reset_learning_window(self):
         self.client._learning.samples = [(50.0, 1.2)] * 3
         self.client.notify_tx(True)
         self.assertEqual(self.client._learning.samples, [])
-
 
 class StateCallbackTests(unittest.TestCase):
     """read_state shape and on_change dispatch."""
@@ -405,8 +470,11 @@ class StateCallbackTests(unittest.TestCase):
         client = ATR1000Client("127.0.0.1", 1234)
         state = client.read_state()
         self.assertEqual(set(state), {
-            "connected", "power", "swr", "sw", "ind", "cap",
-            "ind_uh", "cap_pf", "tuning", "tx", "freq", "last_update",
+            "connected", "power", "power_raw", "swr", "rvs", "max_fwd",
+            "sw", "ind", "cap", "ind_uh", "cap_pf",
+            "in_line", "tune_mode", "tune_trigger", "tuning", "tx", "freq",
+            "memory_id", "version", "model", "hw_version", "radio_name",
+            "rejects", "last_update",
         })
         self.assertFalse(state["connected"])
         self.assertEqual(state["swr"], 1.0)
@@ -569,6 +637,15 @@ class AutoTuneCompletionTests(unittest.TestCase):
             self.client._auto_tune_compare_at = time.monotonic() - 0.001
         asyncio.run(self.client._flush_auto_tune(time.monotonic()))
 
+    def _close_tune(self, reason="relay settled"):
+        """Close an open tune session the way the worker tick does."""
+        self.client._tune_session = {
+            "mode": 2, "started": time.monotonic(), "last_move": 0.0,
+            "moves": 1, "origin": (1, 10, 20),
+        }
+        self.client._tuning = True
+        self.client._finish_tune(reason)
+
     def _pending(self, swr_before=2.4):
         """An auto tune that fired and waits for its tuning-clear (compare_at
         is armed by the clear path, exactly like production)."""
@@ -591,7 +668,7 @@ class AutoTuneCompletionTests(unittest.TestCase):
         # The tuner landed on better relays and the SWR improved.
         self.client._handle_frame(make_relay_frame(1, 40, 60))
         self.client._handle_frame(make_meter_frame(135, 50))   # SWR 1.35
-        self.client._clear_tuning("relay stable >5s")          # tuning finished
+        self._close_tune()                                     # tuning finished
         self._flush()
         self.assertEqual(self.storage.learned,
                          [(7_074_000, 1, 40, 60, 1.35, True)])
@@ -602,7 +679,7 @@ class AutoTuneCompletionTests(unittest.TestCase):
         self._pending()
         self.client._handle_frame(make_relay_frame(1, 40, 60))
         self.client._handle_frame(make_meter_frame(240, 50))   # still 2.40
-        self.client._clear_tuning("relay stable >5s")
+        self._close_tune()
         self._flush()
         self.assertEqual(self.storage.learned, [])
         self.assertEqual(self.events[-1]["phase"], "auto_no_improve")
@@ -613,31 +690,34 @@ class AutoTuneCompletionTests(unittest.TestCase):
         self._pending(swr_before=3.4)
         self.client._handle_frame(make_relay_frame(1, 40, 60))
         self.client._handle_frame(make_meter_frame(200, 50))   # SWR 2.00 > 1.8
-        self.client._clear_tuning("relay stable >5s")
+        self._close_tune()
         self._flush()
         self.assertEqual(self.storage.learned, [])
         self.assertEqual(self.events[-1]["phase"], "auto_no_improve")
 
     def test_hard_timeout_is_reported_as_timeout(self):
         self._pending()
+        self.client._tune_session = {
+            "mode": 2, "started": time.monotonic() - TUNE_HARD_TIMEOUT - 1,
+            "last_move": time.monotonic(), "moves": 3, "origin": (1, 10, 20),
+        }
         self.client._tuning = True
-        self.client._tuning_started_at = time.monotonic()
-        self.client._clear_tuning("45s hard timeout")
+        self.client._check_tune_session(time.monotonic())
         self.client._handle_frame(make_meter_frame(240, 50))
         self._flush()
         self.assertEqual(self.events[-1]["phase"], "auto_timeout")
 
-    def test_tune_status_zero_arms_the_comparison(self):
+    def test_relay_settle_arms_the_comparison(self):
         self._pending()
-        self.client._handle_frame(make_tune_frame(0))          # device says done
-        self.assertEqual(self.client._auto_tune["reason"], "tune status 0")
+        self._close_tune()                                     # relays settled
+        self.assertEqual(self.client._auto_tune["reason"], "relay settled")
         self.client._handle_frame(make_meter_frame(120, 50))   # SWR 1.20
         self._flush()
         self.assertEqual(self.events[-1]["phase"], "auto_success")
 
     def test_disconnect_aborts_a_pending_comparison(self):
         self._pending()
-        self.client._clear_tuning("relay stable >5s")
+        self._close_tune()
         self.client._abort_auto_tune("tuner disconnected")
         self.assertIsNone(self.client._auto_tune)
         self.assertEqual(self.client._auto_tune_compare_at, 0.0)

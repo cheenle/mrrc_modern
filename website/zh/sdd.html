@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">总览</a></li>
-          <li><a href="#updates">V3.36 更新</a></li>
+          <li><a href="#updates">V3.37 更新</a></li>
           <li><a href="#chapters">章节目录</a></li>
           <li><a href="#decisions">AD 索引</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.36 · 2026-12-12</span>
+          <span>SDD V3.37 · 2026-12-13</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient">软件设计说明书</span>
@@ -110,11 +110,11 @@
             </tr>
             <tr>
               <td>版本</td>
-              <td>V3.36</td>
+              <td>V3.37</td>
             </tr>
             <tr>
               <td>基线日期</td>
-              <td>2026-12-12</td>
+              <td>2026-12-13</td>
             </tr>
             <tr>
               <td>后端运行时</td>
@@ -143,6 +143,24 @@
           <h2 class="section-title">最新更新</h2>
         </div>
         <div class="features-grid">
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-wave-square"></i></div>
+            <h3>
+              ATR-1000 天调按自己的协议被重新读懂
+              <small>（V3.37）</small>
+            </h3>
+            <p>
+              线缆层抽成纯函数模块，逐字节照厂商协议浏览器转写：功率是「十分之一瓦」，
+              L/C 在文档写的偏移上，回包长度进白名单——截断的帧被丢弃，而不是被解码成
+              一个看似合理的读数。0x03 其实是「天调是否入路」，不是「调谐中」，于是
+              调谐成了由继电器运动收尾的会话。保活从 SYNC（七帧）换成 PING（3 字节），
+              继电器写入按 VFO 拖动防抖成一次，现场自检还能在不键控电台的前提下把
+              剩下的单位问题钉死。
+            </p>
+            <p class="feature-metric">
+              60 条命令 · 状态推送 ≤5 Hz · 一次调谐一次继电器写入
+            </p>
+          </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
             <h3>

@@ -17,11 +17,20 @@
     "size": 171415253
   },
   "boxLine": {
-    "version": "1.29.19",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.19.tar.gz",
-    "sha256": "d06b09b2f18e2b59b3e8f809cb54ecbeb82fc72ee7771ff66dfa27e41f01e784",
-    "size": 8811195,
-    "fixpack": "FP105",
-    "notes": "遥控器语音三处修正：capture 模式兜底判据（那支仿制遥控器只认 0C 01，实测 62 帧/秒）、单实例锁搬出会随服务器重启被删的 /run/mrrc、服务器在 systemd unit 活着时主动让位。含 1.29.17/18 的多遥控器架构与 PTT 修复。"
+    "version": "1.29.20",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.20.tar.gz",
+    "sha256": "21f177ce913cf6f709c996439f74624659d81e521659b989f1f791735b4e268e",
+    "size": 8838429,
+    "fixpack": "FP106",
+    "notes": "ATR-1000 天调按厂商协议重做：METER 功率改为 u16/10（旧解码整错十倍，真机 90–100 W 实测 raw 970–999）、RELAY 的 L/C 读回正确偏移（旧读法偏一字节）、0x03 是「是否入路」而非「调谐中」（调谐改为继电器运动收尾的会话）。保活改 PING、继电器写入按 VFO 防抖、状态推送合并到 5 Hz。",
+    "patch": {
+      "version": "1.29.20",
+      "fixpack": "FP106",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.20.tar.gz",
+      "sha256": "92963e73dfdf3c4aab7cf0baf126336d24d89f0ccdc2032aa8b8cf4ca970a5e0",
+      "size": 252434,
+      "requires": "1.29.19",
+      "notes": "只在 1.29.19 上用这个小包（252 KB）：ATR-1000 功率单位/RELAY 偏移/调谐会话，外加 G90 后端。其他版本走整包。"
+    }
   }
 }

@@ -1,4 +1,4 @@
-## [Unreleased] — 2026-12-14 — 远端 SWR SCAN 与 CW 解码：SQ9PD Mod V3.1 的两个核心新功能
+## [镜像线 v1.29.22 · FP108] — 2026-12-14 — 远端 SWR SCAN 与 CW 解码：SQ9PD Mod V3.1 的两个核心新功能
 
 - **SWR SCAN（远端天线扫频）**：☰ 菜单 → 瀑布上方覆盖面板。以活动 VFO 为中心
   （SPLIT 时取 TX VFO）**101 点**扫频：BW 50k / 100k / 500k / 1M / BAND（波段外

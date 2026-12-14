@@ -17,20 +17,20 @@
     "size": 171415253
   },
   "boxLine": {
-    "version": "1.29.21",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.21.tar.gz",
-    "sha256": "874fd1d686acb3ecd80b2d3133c960f562b4c05c308c482ba697ffb73e9365f5",
-    "size": 8840129,
-    "fixpack": "FP107",
-    "notes": "音频设备丢失不再打崩进程：PortAudio 重枚举到 0 个设备时不再拿失效下标去 open（现场 19:21:35 status=11/SEGV），设备不在时从 start_tx / RX 循环限频重枚举，USB 声卡回来自动恢复 RX 与 PTT，无需重启；另修正 TX 会话「almost no audio」假警报（按 written/上行帧判定）。",
+    "version": "1.29.22",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.22.tar.gz",
+    "sha256": "f3eb3d514703bcac910bd1e62429f93fe4b5b75d549443956dc871539734cbda",
+    "size": 8848726,
+    "fixpack": "FP108",
+    "notes": "远端 SWR SCAN 与 CW 解码（SQ9PD FT-710 Mod V3.1 的两个核心新功能）：☰ 菜单 SWR SCAN 面板——101 点扫频、TX2 短载波 + RM6/RM5、BW 50k–1M/BAND、PWR 5/10/20、TUNER THRU/ON、30 s 上限、结束恢复模式→频率→功率→天调→CLAR，扫描期间拒绝 PTT/TUNE/CQ；CW 解码——RX 音频 → 文本 / TONE Hz / WPM / DEC LVL 1–9，仅 CW 模式，监听会话也能用。",
     "patch": {
-      "version": "1.29.21",
-      "fixpack": "FP107",
-      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.21.tar.gz",
-      "sha256": "c852ea34af59ec9f0f427398961e4b3df1ebf83a6e23bcac505f177244b6667e",
-      "size": 187871,
-      "requires": "1.29.20",
-      "notes": "只在 1.29.20 上用这个小包（184 KB）：audio_handler.py + server.py —— 音频设备丢失的崩溃守卫与自愈（空设备表不再 open、设备回来 10 s 内自动重枚举恢复），以及 TX 会话假警报修正。其他版本走整包。"
+      "version": "1.29.22",
+      "fixpack": "FP108",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.22.tar.gz",
+      "sha256": "108546cbe5e3f4b96ed5c39642b588825b5c906f1b2c865b7b0caa2386877b3a",
+      "size": 273154,
+      "requires": "1.29.21",
+      "notes": "只在 1.29.21 上用这个小包（267 KB）：SWR SCAN 与 CW 解码（swr_scan.py、cw_decoder.py、server.py、poll_scheduler.py、backends/base.py、backends/ft710/backend.py、static 5 件）。其他版本走整包。"
     }
   }
 }

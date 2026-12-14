@@ -255,6 +255,36 @@ succeeded — get this version. Details: <a href="guide.html#macos-安装与初�
 </div>
 <div class="features-grid">
 <div class="feature-card animate">
+<div class="icon"><i class="fas fa-chart-line"></i></div>
+<h3>Remote SWR SCAN</h3>
+<p>
+              Sweeps 101 points around the active VFO (the TX VFO when SPLIT is
+              on) with a short low-power CW carrier per point, reads the SWR
+              meter and draws the curve — the SWR SCAN window of the SQ9PD
+              FT-710 Mod V3.1, brought to the remote UI (FT-710 over CAT).
+            </p>
+<ul>
+<li>BW 50k / 100k / 500k / 1M / whole band · PWR 5 / 10 / 20 W · tuner THRU or ON</li>
+<li>30 s cap; mode → frequency → power → tuner → clarifier restored</li>
+<li>PTT/TUNE/CQ refused while sweeping; a retune aborts and restores</li>
+</ul>
+</div>
+<div class="feature-card animate">
+<div class="icon"><i class="fas fa-wave-square"></i></div>
+<h3>Server-Side CW Decoder</h3>
+<p>
+              Turns the 48 kHz RX audio into Morse text in the browser — tone
+              Hz, WPM and a sensitivity level — the radio-display decoder of
+              Mod V3.1 for the remote operator. Works only in CW modes and
+              shares one text buffer across clients.
+            </p>
+<ul>
+<li>Adaptive threshold (DEC LVL 1–9) against the live noise floor</li>
+<li>Letters, digits, punctuation; SK → * · unknown codes → #</li>
+<li>WPM measured from the shortest element (5–60 WPM)</li>
+</ul>
+</div>
+<div class="feature-card animate">
 <div class="icon"><i class="fas fa-chart-bar"></i></div>
 <h3>Real Spectrum — FT4222 SPI &amp; CI-V</h3>
 <p>

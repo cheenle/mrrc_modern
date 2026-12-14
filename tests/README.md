@@ -6,7 +6,7 @@ Automated test suite covering the core backend modules for MRRC Web Control
 (FT-710, the Icom CI-V family, the Yaesu SDR profile family, Xiegu, the
 SunSDR2 DX native network backend and the FlexRadio SmartSDR backend). All tests run
 **without hardware** — no radio, no serial port, no USB audio device needed.
-4679 tests across 211 test modules (4618/209 from the last full `unittest discover` run on
+4735 tests across 211 test modules（2026-12-14 全量 `unittest discover` 实测；该日音频设备丢失恢复 +9：`test_audio.py` 的 `AudioDeviceGoneRecoveryTests`/`RxDownRecoveryLoopTests` 与 `test_server_ws_protocol.py` 的 `TXSessionRecordingTests` 增例。此前口径：4618/209 from the last full `unittest discover` run on
 2026-12-12 plus the 2026-12-13 ATR-1000 protocol lane, measured per module — `test_atr_frames`
 +39, `test_atr1000_diag` +19, `test_atr1000_client` +3; macOS, including the scope-pipe frame-channel guard, the support
 bundle's crash-vs-logged-exception triage, CQ PTT-watchdog release arbitration

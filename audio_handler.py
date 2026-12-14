@@ -107,6 +107,10 @@ TX_MAX_BUFFER_MS = 400        # drop oldest beyond this (~20 frames)
 TX_DRAIN_MS = 50              # bounded drain on PTT release (word-tail flush)
 RX_REOPEN_SETTLE_S = 0.02     # RX capture close→reopen settle; stop_tx already
                               # sleeps 20 ms, so 50 ms here doubled the dead air
+#: Minimum gap between two automatic PortAudio re-inits triggered by the
+#: missing-device recovery path (``start_tx`` / ``maybe_recover_audio``).
+#: A radio whose USB is unplugged must not turn into a Pa_Initialize storm.
+RECOVER_REINIT_MIN_GAP_S = 5.0
 TX_PREBUFFER_BYTES = TX_SAMPLE_RATE * TX_CHANNELS * 2 * TX_PREBUFFER_MS // 1000
 TX_MAX_BUFFER_BYTES = TX_SAMPLE_RATE * TX_CHANNELS * 2 * TX_MAX_BUFFER_MS // 1000
 
@@ -326,6 +330,77 @@ class AudioHandler:
             # handler (``_pa is None`` with a fresh stream index) and drive
             # PortAudio through it.
             self._init_pyaudio()
+
+    def _has_audio_device(self) -> bool:
+        """True when the current PortAudio context enumerates any device."""
+        pa = self._pa
+        if pa is None:
+            return False
+        try:
+            return pa.get_device_count() > 0
+        except Exception:
+            return False
+
+    def _device_index_valid(self, index, need_input: bool = False,
+                            need_output: bool = False) -> bool:
+        """True when ``index`` still exists (and suits the direction) after a
+        PortAudio re-init.  A vanished USB sound card must never be opened by
+        its stale index — ``pa.open(input_device_index=0)`` on a context with
+        zero devices SEGV'd the box on 2026-12-14 19:21:35 (status=11)."""
+        pa = self._pa
+        if pa is None or index is None:
+            return False
+        try:
+            if not (0 <= int(index) < pa.get_device_count()):
+                return False
+            info = pa.get_device_info_by_index(int(index))
+        except Exception:
+            return False
+        if need_input and info.get("maxInputChannels", 0) <= 0:
+            return False
+        if need_output and info.get("maxOutputChannels", 0) <= 0:
+            return False
+        return True
+
+    def _reinit_pyaudio_throttled(self,
+                                  min_gap: float = RECOVER_REINIT_MIN_GAP_S) -> bool:
+        """``_reinit_pyaudio`` at most once per ``min_gap`` seconds.
+
+        The missing-device retry runs from ``start_tx`` (every PTT while the
+        sound card is gone) and from the RX loop's recovery tick — both must
+        be cheap when the device stays absent.
+        """
+        now = time.monotonic()
+        last = getattr(self, "_recover_reinit_at", 0.0)
+        if last and now - last < min_gap:
+            return False
+        self._recover_reinit_at = now
+        self._reinit_pyaudio()
+        return True
+
+    def maybe_recover_audio(self) -> bool:
+        """Recovery entry point for a downed RX (device missing / re-enum).
+
+        Called off the event loop from the RX loop while ``_rx_running`` is
+        False.  PortAudio enumerates devices only at Pa_Initialize time: a
+        server that came up while the FT-710's USB hub was down had an empty
+        device table forever and unkeyed every PTT ("No audio output device
+        found for TX", 2026-12-14, bundle 20261214-201622-835d) until a
+        manual restart.  Re-initialise (throttled) when no device is present,
+        then start RX if one is.
+
+        Returns True when RX is (now) running.
+        """
+        if self._rx_running:
+            return True
+        if not self._has_audio_device():
+            self._reinit_pyaudio_throttled()
+        if not self._has_audio_device():
+            return False
+        ok = self.start_rx()
+        if ok:
+            logger.info("Audio device recovered after USB re-enumeration — RX capture restarted")
+        return ok
 
     # ── RX: Capture from sound card → Opus frames ──────────────────
 
@@ -634,12 +709,26 @@ class AudioHandler:
                     # Prefer a different host-API duplicate of the codec
                     # (V2.33: the WDM-KS twin of a working MME entry fails
                     # with -9999 on some Windows rigs); if none exists, keep
-                    # the original index — after a re-init it may simply
-                    # work again (the USB re-enumeration case above).
+                    # the original index only when it is STILL IN the fresh
+                    # device table.
                     found = self._find_rx_device(exclude=excluded)
-                    dev = dev if found is None else found
-                    if found is None:
+                    if found is not None:
+                        dev = found
+                    elif self._device_index_valid(dev, need_input=True):
                         logger.info("RX retry keeps device [%d] (no other candidate)", dev)
+                    else:
+                        # The device that failed to open is gone from the
+                        # fresh enumeration — typically the FT-710's whole
+                        # USB hub dropped (audio + CAT + FT4222) and PortAudio
+                        # came back with zero devices.  Opening the stale
+                        # index is what SEGV'd the box on 2026-12-14 19:21:35
+                        # (status=11).  Stay down; the RX loop's recovery
+                        # tick restarts RX once a device is enumerated.
+                        logger.warning(
+                            "Audio device [%d] is gone after PortAudio re-init "
+                            "(no audio device present?) — RX stays down until "
+                            "a device appears", dev)
+                        return False
                 else:
                     logger.error("Failed to start RX audio: %s", e)
         return False
@@ -951,6 +1040,15 @@ class AudioHandler:
 
         dev = self._find_tx_device()
         if dev is None:
+            # PortAudio enumerates devices only at Pa_Initialize time.  A
+            # device that was absent then (server started with the radio
+            # unplugged) or returned after a USB re-enumeration is invisible
+            # until the context is rebuilt — one throttled re-init + rescan
+            # picks it up without a restart (field 2026-12-14: 33 minutes of
+            # "No audio output device found for TX" on every PTT).
+            if self._reinit_pyaudio_throttled():
+                dev = self._find_tx_device()
+        if dev is None:
             logger.warning("No audio output device found for TX")
             return False
 
@@ -1060,12 +1158,18 @@ class AudioHandler:
                 # Prefer a different host-API duplicate of the codec (V2.33:
                 # the WDM-KS twin of a working MME entry fails with -9999 on
                 # some Windows rigs); if none exists, keep the original
-                # index — after a re-init it may simply work again (the USB
-                # re-enumeration case above).
+                # index only when it is still in the fresh device table.
                 found = self._find_tx_device(exclude=excluded)
-                dev = dev if found is None else found
-                if found is None:
+                if found is not None:
+                    dev = found
+                elif self._device_index_valid(dev, need_output=True):
                     logger.info("TX retry keeps device [%d] (no other candidate)", dev)
+                else:
+                    logger.warning(
+                        "Audio device [%d] is gone after PortAudio re-init "
+                        "(no audio device present?) — TX unavailable until a "
+                        "device appears", dev)
+                    break
 
         logger.error("Failed to start TX audio after %d attempts: %s",
                      START_TX_RETRIES * 2, last_error)

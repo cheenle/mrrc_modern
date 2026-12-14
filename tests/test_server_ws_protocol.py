@@ -1026,6 +1026,36 @@ class TXSessionRecordingTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("carried almost no audio" in line for line in logs.output),
                         logs.output)
 
+    async def test_a_remote_mic_session_that_wrote_audio_is_not_called_silent(self):
+        """The real AudioHandler.tx_stats() has no 'frames' key.
+
+        Field 2026-12-14 (bundle 20261214-201622-835d, box MRRC-BG1SB): the
+        warning tested `st.get('frames', 0) < 10`, which was **always 0** for a
+        real handler — so every transmission logged 'carried almost no audio /
+        microphone silent?' even a remote-mic session with written=147,
+        peak=100%.  The verdict must come from audio that actually reached the
+        DAC (or the WS uplink), not a key the stats dict never had.
+        """
+        audio = _FakeTXAudio(stats={"written": 147, "write_err": 0,
+                                    "queue_drops": 0, "peak": 32768})
+        ws = _fake_ws()
+        await self._press(ws, audio)
+        with self.assertLogs("mrrc", level="INFO") as logs:
+            await self.server._execute_set_command("ptt", False, ws)
+        self.assertFalse(
+            any("carried almost no audio" in line for line in logs.output),
+            logs.output)
+
+    async def test_a_session_that_wrote_nothing_still_warns(self):
+        audio = _FakeTXAudio(stats={"written": 0, "write_err": 0,
+                                    "queue_drops": 0, "peak": 0})
+        ws = _fake_ws()
+        await self._press(ws, audio)
+        with self.assertLogs("mrrc", level="WARNING") as logs:
+            await self.server._execute_set_command("ptt", False, ws)
+        self.assertTrue(any("carried almost no audio" in line for line in logs.output),
+                        logs.output)
+
     async def test_an_exception_in_the_record_still_unkeys(self):
         audio = _FakeTXAudio(raise_in_stats=True)
         ws = _fake_ws()

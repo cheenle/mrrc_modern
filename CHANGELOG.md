@@ -1,3 +1,38 @@
+## [Unreleased] — 2026-12-14 — 音频设备丢失：打崩进程的空设备表被挡住，设备回来自己能恢复
+
+- **现场**（盒子 `MRRC-BG1SB`，包 `20261214-201622-835d`，1.29.20）：「小米遥控器
+  PTT/语音不太正常」——日志里没有任何遥控器错误，真正的原因是服务端**没有音频
+  设备**：每次 PTT 都是 `No audio output device found for TX` → `PTT: TX audio
+  stream failed — unkeying radio`（30 次）；遥控器取麦一直在正常出帧
+  （`Microphone PCM client connected … frames=117 peak=32768`）。
+- **时间线**：19:21:32 FT-710 整条 USB 掉线（声卡 + CAT + FT4222），RX stall 看门狗
+  19:21:35 触发 `restart_rx()` → ALSA −9993 → `_reinit_pyaudio()` 枚举到 **0 个设备**
+  → 旧代码仍带着失效的 `dev=0` 去 `pa.open()` → 原生崩溃（systemd：`Main process
+  exited, code=killed, status=11/SEGV`）→ 19:21:41 被 `Restart=on-failure` 拉起；
+  重启时电台 USB 还没回来（`No audio input device found`，PortAudio 设备表 = 0），
+  19:22:23 电台 USB 回来了（CAT/FT4222 恢复）但 PyAudio 的设备表是 `Pa_Initialize`
+  时的快照，**此后再无任何枚举** → 直到 19:55 手动重启才恢复（19:56 语音
+  `written=147 peak=100%` 正常）。
+- **崩溃守卫**（`audio_handler._start_rx_locked` / `start_tx` 的 re-init 重试）：
+  `_reinit_pyaudio()` 后先确认设备仍在（新的 `_device_index_valid()`：下标存在且
+  方向匹配）才重试 open；设备表为空/原下标消失就直接记
+  `Audio device [N] is gone after PortAudio re-init … RX stays down until a device
+  appears` 并返回失败，不再拿旧下标去打 PortAudio。
+- **设备回来自愈**：`AudioHandler._reinit_pyaudio_throttled()`（≥5 s 一次）+
+  `maybe_recover_audio()`；`start_tx()` 找不到设备时做一次限频重枚举再找；RX 循环
+  在 RX 掉线时每 `RX_RECOVER_INTERVAL_S`（10 s，`asyncio.to_thread`，不堵事件
+  循环）调 `maybe_recover_audio()`，设备回来就 `start_rx()`（日志 `Audio device
+  recovered after USB re-enumeration — RX capture restarted`）。
+- **修掉假警报**：`TX session carried almost no audio: frames=0 … (microphone
+  silent?)` 的判据用 `st.get("frames", 0) < 10`，而 `AudioHandler.tx_stats()` 根本
+  没有 `frames` 这个键 —— 于是**每一次**发射都打这条假警报（包括远端麦克风
+  `written=147 peak=100%` 的正常会话，19:52–19:55 的 30 条假警报把真正的失败
+  盖住了）。现在按真正到 DAC 的 `written` 或上行帧数判定，打印
+  `uplink_frames=/written=/peak=`。
+- **测试**：`test_audio.py` 新增 `AudioDeviceGoneRecoveryTests`（6）+
+  `RxDownRecoveryLoopTests`（1），`test_server_ws_protocol.py` 的
+  `TXSessionRecordingTests` 增 2 例；套件 4735（211 模块）。
+
 ## [Unreleased] — 2026-12-12 — 协谷 G90：data 模式与开关型衰减器，两个 wire form
 
 - **新机型 `g90`**（协谷 G90，20 W HF，内置天调）。没有真机，按 G7250 那一轮的

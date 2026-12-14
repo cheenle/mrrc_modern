@@ -2020,6 +2020,212 @@ class PortAudioReinitTests(unittest.TestCase):
             self._restore_devices()
 
 
+class _EmptyOpenIsFatalPyAudio(_FakePyAudioOpen):
+    """A PyAudio whose device table is empty: any open() is recorded, not run.
+
+    The real call segfaulted the box on 2026-12-14 19:21:35
+    (`status=11/SEGV`): after `_reinit_pyaudio()` enumerated **zero** devices,
+    the RX retry path kept the stale `dev` index and called `pa.open()`.
+    """
+
+    def open(self, **kwargs):
+        self.open_calls.append(kwargs)
+        if not self._devices:
+            raise OSError("[Errno -9999] no audio device present (fake)")
+        return _FakeTxStream()
+
+
+class AudioDeviceGoneRecoveryTests(unittest.TestCase):
+    """2026-12-14 field (bundle 20261214-201622-835d, box MRRC-BG1SB).
+
+    The FT-710's USB hub dropped at 19:21:32 and the sound card vanished from
+    PortAudio's enumeration.  The RX reopen path re-initialised PortAudio, got
+    **zero devices**, then called `pa.open(input_device_index=0)` with the
+    stale index -> native SEGV (`status=11/SEGV`), systemd restarted the server
+    3 s later while the device was still absent (0 devices), and nothing ever
+    re-enumerated it afterwards: every PTT for 33 minutes was keyed and
+    instantly unkeyed ("No audio output device found for TX" /
+    "PTT: TX audio stream failed - unkeying radio") until a manual restart.
+
+    These tests pin the three missing guards: never open on an empty device
+    table after a re-init, a throttled re-enumerate when a device is missing
+    (start_tx + the RX-loop recovery entry point).
+    """
+
+    def _patch_devices_empty(self):
+        import config
+        self._old_rx, self._old_tx = config.AUDIO_RX_DEVICE, config.AUDIO_TX_DEVICE
+        config.AUDIO_RX_DEVICE = ""
+        config.AUDIO_TX_DEVICE = ""
+
+    def _restore_devices(self):
+        import config
+        config.AUDIO_RX_DEVICE, config.AUDIO_TX_DEVICE = self._old_rx, self._old_tx
+
+    def _make_handler(self, pa):
+        import threading
+        from collections import deque
+        from audio_handler import AudioHandler
+        h = AudioHandler.__new__(AudioHandler)
+        h._pa = pa
+        h.rx_device = None
+        h.tx_device = None
+        h._tx_stream = None
+        h._tx_queue = deque()
+        h._tx_queued_bytes = 0
+        h._tx_primed = False
+        h._tx_lock = threading.Lock()
+        h._tx_write_lock = threading.Lock()
+        h._rx_stream = None
+        h._rx_running = False
+        return h
+
+    def test_start_rx_never_opens_when_reinit_found_no_device(self):
+        self._patch_devices_empty()
+        try:
+            bad = _FailingOpenPyAudio([_dev("USB Audio Device", inputs=1, outputs=2)])
+            empty = _EmptyOpenIsFatalPyAudio([])
+            h = self._make_handler(bad)
+            h._reinit_pyaudio = lambda: setattr(h, "_pa", empty)
+            self.assertFalse(h.start_rx())
+            self.assertEqual(
+                empty.open_calls, [],
+                "pa.open() was called on a PortAudio with zero devices — the "
+                "2026-12-14 status=11/SEGV path")
+            self.assertFalse(h._rx_running)
+        finally:
+            self._restore_devices()
+
+    def test_start_tx_recovers_a_device_that_reappeared_after_startup(self):
+        self._patch_devices_empty()
+        try:
+            empty = _EmptyOpenIsFatalPyAudio([])
+            good = _FakePyAudioOpen([_dev("USB Audio Device", inputs=1, outputs=2)])
+            h = self._make_handler(empty)
+            reinits = []
+
+            def fake_reinit():
+                reinits.append(1)
+                h._pa = good
+
+            h._reinit_pyaudio = fake_reinit
+            self.assertTrue(h.start_tx())
+            self.assertEqual(len(reinits), 1)
+            self.assertEqual(good.open_calls[0]["output_device_index"], 0)
+        finally:
+            self._restore_devices()
+
+    def test_start_tx_throttles_the_recovery_reinit(self):
+        self._patch_devices_empty()
+        try:
+            empty = _EmptyOpenIsFatalPyAudio([])
+            h = self._make_handler(empty)
+            reinits = []
+            h._reinit_pyaudio = lambda: reinits.append(1)
+            self.assertFalse(h.start_tx())
+            self.assertFalse(h.start_tx())
+            self.assertEqual(len(reinits), 1,
+                             "re-init storm — the missing-device retry must be throttled")
+            self.assertEqual(empty.open_calls, [])
+        finally:
+            self._restore_devices()
+
+    def test_maybe_recover_audio_restarts_rx_when_the_device_appears(self):
+        self._patch_devices_empty()
+        try:
+            empty = _EmptyOpenIsFatalPyAudio([])
+            good = _FakePyAudioOpen([_dev("USB Audio Device", inputs=1, outputs=2)])
+            h = self._make_handler(empty)
+            h._reinit_pyaudio = lambda: setattr(h, "_pa", good)
+            self.assertTrue(h.maybe_recover_audio())
+            self.assertTrue(h._rx_running)
+            self.assertEqual(len(good.open_calls), 1)
+        finally:
+            self._restore_devices()
+
+    def test_maybe_recover_audio_is_quiet_when_rx_is_healthy(self):
+        pa = _FakePyAudioOpen([_dev("USB Audio Device", inputs=1, outputs=2)])
+        h = self._make_handler(pa)
+        h._rx_running = True
+
+        def boom():
+            raise AssertionError("re-init while RX is healthy")
+
+        h._reinit_pyaudio = boom
+        self.assertTrue(h.maybe_recover_audio())
+        self.assertEqual(pa.open_calls, [])
+
+    def test_maybe_recover_audio_does_not_crash_or_loop_when_still_absent(self):
+        self._patch_devices_empty()
+        try:
+            empty = _EmptyOpenIsFatalPyAudio([])
+            h = self._make_handler(empty)
+            reinits = []
+            h._reinit_pyaudio = lambda: reinits.append(1)
+            self.assertFalse(h.maybe_recover_audio())
+            self.assertFalse(h.maybe_recover_audio())
+            self.assertEqual(len(reinits), 1)
+            self.assertEqual(empty.open_calls, [])
+        finally:
+            self._restore_devices()
+
+
+class RxDownRecoveryLoopTests(unittest.TestCase):
+    """The RX loop is the only thing that still ticks while no capture stream
+    runs; it must retry the audio device (throttled, off the loop) so a server
+    that came up with the radio unplugged heals without a restart."""
+
+    def test_the_rx_loop_calls_maybe_recover_audio_when_rx_is_down(self):
+        import asyncio
+        import contextlib
+        from unittest import mock
+
+        import server
+
+        class NoDeviceAudio:
+            _rx_running = False
+            _rx_last_peak = 0
+
+            def __init__(self):
+                self.recoveries = 0
+
+            def maybe_recover_audio(self):
+                self.recoveries += 1
+                return False
+
+        async def drive():
+            audio = NoDeviceAudio()
+            saved = (server.audio, server.radio, server.audio_rx_clients,
+                     server._audio_rx_profiles, server._pcm16_rx_encoder,
+                     server._rec_session, server._ft8_runtime,
+                     server._local_speaker)
+            server.audio = audio
+            server.radio = None
+            server.audio_rx_clients = set()
+            server._audio_rx_profiles = {}
+            server._pcm16_rx_encoder = None
+            server._rec_session = mock.Mock(active=False)
+            server._ft8_runtime = None
+            server._local_speaker = None
+            task = asyncio.create_task(server._audio_rx_loop())
+            try:
+                await asyncio.sleep(0.15)
+            finally:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+                (server.audio, server.radio, server.audio_rx_clients,
+                 server._audio_rx_profiles, server._pcm16_rx_encoder,
+                 server._rec_session, server._ft8_runtime,
+                 server._local_speaker) = saved
+            return audio
+
+        audio = asyncio.run(drive())
+        self.assertGreaterEqual(
+            audio.recoveries, 1,
+            "RX is down (device missing) and the loop never tried to recover it")
+
+
 class ParameterizedRateTests(unittest.TestCase):
     """Phase 4a: AudioHandler device rates come from backend capabilities.
     48000/48000 (IC-7300) must skip resampling entirely; 44100 (FT-710

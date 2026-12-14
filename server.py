@@ -809,6 +809,7 @@ _scope_broadcast_task: asyncio.Task | None = None
 _audio_rx_task: asyncio.Task | None = None
 _audio_tx_task: asyncio.Task | None = None
 _rx_restart_task: asyncio.Task | None = None
+_rx_recover_task: asyncio.Task | None = None
 
 # TX Opus decoder (browser mic → server)
 _opus_tx_decoder: TxOpusDecoder | None = None
@@ -836,6 +837,13 @@ RX_STALL_ALERT_S = 3.0                 # no PCM for this long, with a client lis
 #: cost the FT8 tap a wall-clock re-anchor on every start-up.
 RX_FIRST_PCM_GRACE_S = 8.0
 RX_STALL_RESTART_MIN_GAP_S = 20.0      # at most one watchdog-driven reopen per this window
+#: While RX is DOWN (no capture stream) retry the audio device this often —
+#: PortAudio enumerates at Pa_Initialize time only, so a sound card that was
+#: absent at startup (server restarted while the radio's USB was gone) or
+#: came back after a USB re-enumeration is invisible until the context is
+#: rebuilt.  Field 2026-12-14 (bundle 20261214-201622-835d): 33 minutes of
+#: "No audio output device found for TX" on every PTT until a manual restart.
+RX_RECOVER_INTERVAL_S = 10.0
 METER_BROADCAST_LOG_INTERVAL_SECONDS = 0.5
 
 # Auth: valid session tokens (server-side, cleared on restart)
@@ -2831,7 +2839,7 @@ async def _audio_rx_loop():
     of 20ms, cutting ~96% of wakeups.  On client arrival the next 20ms
     tick catches the small accumulated buffer with no perceptible delay.
     """
-    global audio, audio_rx_clients, _rx_restart_task
+    global audio, audio_rx_clients, _rx_restart_task, _rx_recover_task
     interval = 0.020       # 20 ms chunk interval (active)
     idle_interval = 0.500  # 500 ms deep-sleep when no listeners
     _first = True
@@ -2844,6 +2852,7 @@ async def _audio_rx_loop():
     # alert after the window instead of firing on the first idle tick.
     _rx_last_pcm = time.monotonic()
     _rx_stall_restart_at = 0.0
+    _audio_recover_at = 0.0
     _rx_was_running = False
     _rx_pcm_seen_this_stream = False
     # Did the previous tick skip the read because nobody needed the audio?
@@ -3136,6 +3145,22 @@ async def _audio_rx_loop():
                             _rx_restart_task = asyncio.create_task(
                                 asyncio.to_thread(audio.restart_rx),
                                 name="rx_restart_stall")
+            # RX-down recovery: while no capture stream is running nothing
+            # else re-enumerates PortAudio — the stall watchdog above only
+            # runs when RX IS running.  A server that came up with the radio
+            # unplugged (or whose device vanished and came back) stayed mute
+            # until a manual restart (2026-12-14 field).  Retry, throttled
+            # and off the event loop.
+            if audio is not None and not _rx_running_now:
+                _now_recover = time.monotonic()
+                if (_audio_recover_at == 0.0
+                        or _now_recover - _audio_recover_at >= RX_RECOVER_INTERVAL_S):
+                    recover = getattr(audio, "maybe_recover_audio", None)
+                    if callable(recover) and (_rx_recover_task is None
+                                              or _rx_recover_task.done()):
+                        _audio_recover_at = _now_recover
+                        _rx_recover_task = asyncio.create_task(
+                            asyncio.to_thread(recover), name="rx_recover")
             # Periodic health log
             if _loop_count % 250 == 0 and _idle_skipped == 0:  # Every ~5s when active
                 logger.debug("Audio loop: loops=%d pcm_chunks=%d sends=%d clients=%d running=%s peak=%d",
@@ -4408,15 +4433,26 @@ async def _execute_set_command(field: str, value, ws: WebSocket):
                         # is what says whether this is the same transmission.
                         if _tx_logged_seq != _tx_session_seq:
                             _tx_logged_seq = _tx_session_seq
-                            if st.get("frames", 0) < 10:
+                            # "Almost no audio" is judged on what actually
+                            # reached the DAC (written) or the WS uplink — NEVER
+                            # on st.get("frames"): AudioHandler.tx_stats() has no
+                            # such key, so the old check was `0 < 10` for every
+                            # session and logged "microphone silent?" even on a
+                            # remote-mic TX with written=147, peak=100%
+                            # (2026-12-14, bundle 20261214-201622-835d — 30
+                            # false alarms burying the real failures).
+                            if (int(st.get("written", 0) or 0) < 10
+                                    and _tx_session_frames < 10):
                                 # 200 ms is a tenth of a syllable: this is "the PTT
                                 # registered, the microphone did not", not a short
                                 # transmission — and without this line the two are
                                 # indistinguishable (2026-11-24).
                                 logger.warning(
-                                    "TX session carried almost no audio: frames=%d peak=%.0f%% "
+                                    "TX session carried almost no audio: uplink_frames=%d "
+                                    "written=%d peak=%.0f%% "
                                     "(press registered, microphone silent?)",
-                                    st.get("frames", 0), 100.0 * (st.get("peak", 0.0) or 0.0))
+                                    _tx_session_frames, int(st.get("written", 0) or 0),
+                                    100.0 * (st.get("peak", 0.0) or 0.0))
                             logger.info(
                                 "TX session: frames=%d fed=%d decode_fail=%d "
                                 "written=%d write_err=%d queue_drops=%d peak=%.0f%% "

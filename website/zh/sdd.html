@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">总览</a></li>
-          <li><a href="#updates">V3.37 更新</a></li>
+          <li><a href="#updates">V3.38 更新</a></li>
           <li><a href="#chapters">章节目录</a></li>
           <li><a href="#decisions">AD 索引</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.37 · 2026-12-13</span>
+          <span>SDD V3.38 · 2026-12-14</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient">软件设计说明书</span>
@@ -110,11 +110,11 @@
             </tr>
             <tr>
               <td>版本</td>
-              <td>V3.37</td>
+              <td>V3.38</td>
             </tr>
             <tr>
               <td>基线日期</td>
-              <td>2026-12-13</td>
+              <td>2026-12-14</td>
             </tr>
             <tr>
               <td>后端运行时</td>
@@ -143,6 +143,24 @@
           <h2 class="section-title">最新更新</h2>
         </div>
         <div class="features-grid">
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-shield-halved"></i></div>
+            <h3>
+              USB 声卡掉线不再打崩服务端
+              <small>（V3.38）</small>
+            </h3>
+            <p>
+              FT-710 的 USB 整条掉线时，RX 重试重初始化 PortAudio 后枚举到 0 个设备，
+              却还拿失效下标去 pa.open() —— 原生 SEGV（status=11）；被 systemd 拉起
+              的服务又带着空的设备表启动，此后再无任何枚举：33 分钟里每次 PTT 都被
+              自己的「No audio output device found for TX」立刻松键。现在失效下标
+              不再被打开，start_tx 与 RX 循环（10 s）限频重枚举，设备回来自动恢复，
+              TX 会话「almost no audio」告警也改按真正写入的帧数判定。
+            </p>
+            <p class="feature-metric">
+              崩溃守卫 · 10 s 设备自愈 · 9 项回归测试
+            </p>
+          </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-wave-square"></i></div>
             <h3>

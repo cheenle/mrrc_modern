@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">Overview</a></li>
-          <li><a href="#updates">V3.37</a></li>
+          <li><a href="#updates">V3.38</a></li>
           <li><a href="#chapters">Chapters</a></li>
           <li><a href="#decisions">AD Index</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.37 · 2026-12-13</span>
+          <span>SDD V3.38 · 2026-12-14</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient"
@@ -113,11 +113,11 @@
             </tr>
             <tr>
               <td>Version</td>
-              <td>V3.37</td>
+              <td>V3.38</td>
             </tr>
             <tr>
               <td>Baseline Date</td>
-              <td>2026-12-13</td>
+              <td>2026-12-14</td>
             </tr>
             <tr>
               <td>Runtime</td>
@@ -146,6 +146,28 @@
           <h2 class="section-title">What's New</h2>
         </div>
         <div class="features-grid">
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-shield-halved"></i></div>
+            <h3>
+              A Vanished USB Sound Card No Longer Kills the Server
+              <small>(V3.38)</small>
+            </h3>
+            <p>
+              When the FT-710's USB hub dropped, the RX retry re-initialised
+              PortAudio, saw zero devices and called pa.open() with the stale
+              index — a native SEGV (status=11), and the restarted server came
+              up with an empty device table that nothing ever re-enumerated:
+              33 minutes of every PTT unkeyed by its own &quot;No audio output
+              device found for TX&quot;. A stale index is never opened now, a
+              throttled re-init from start_tx and from the RX loop (10 s)
+              picks the device up again, and the TX-session &quot;almost no
+              audio&quot; warning uses written frames instead of a stats key
+              that never existed.
+            </p>
+            <p class="feature-metric">
+              SEGV guard · 10 s device recovery · 9 regression tests
+            </p>
+          </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-wave-square"></i></div>
             <h3>

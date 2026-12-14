@@ -17,20 +17,20 @@
     "size": 171415253
   },
   "boxLine": {
-    "version": "1.29.20",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.20.tar.gz",
-    "sha256": "21f177ce913cf6f709c996439f74624659d81e521659b989f1f791735b4e268e",
-    "size": 8838429,
-    "fixpack": "FP106",
-    "notes": "ATR-1000 天调按厂商协议重做：METER 功率改为 u16/10（旧解码整错十倍，真机 90–100 W 实测 raw 970–999）、RELAY 的 L/C 读回正确偏移（旧读法偏一字节）、0x03 是「是否入路」而非「调谐中」（调谐改为继电器运动收尾的会话）。保活改 PING、继电器写入按 VFO 防抖、状态推送合并到 5 Hz。",
+    "version": "1.29.21",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.21.tar.gz",
+    "sha256": "874fd1d686acb3ecd80b2d3133c960f562b4c05c308c482ba697ffb73e9365f5",
+    "size": 8840129,
+    "fixpack": "FP107",
+    "notes": "音频设备丢失不再打崩进程：PortAudio 重枚举到 0 个设备时不再拿失效下标去 open（现场 19:21:35 status=11/SEGV），设备不在时从 start_tx / RX 循环限频重枚举，USB 声卡回来自动恢复 RX 与 PTT，无需重启；另修正 TX 会话「almost no audio」假警报（按 written/上行帧判定）。",
     "patch": {
-      "version": "1.29.20",
-      "fixpack": "FP106",
-      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.20.tar.gz",
-      "sha256": "92963e73dfdf3c4aab7cf0baf126336d24d89f0ccdc2032aa8b8cf4ca970a5e0",
-      "size": 252434,
-      "requires": "1.29.19",
-      "notes": "只在 1.29.19 上用这个小包（252 KB）：ATR-1000 功率单位/RELAY 偏移/调谐会话，外加 G90 后端。其他版本走整包。"
+      "version": "1.29.21",
+      "fixpack": "FP107",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.21.tar.gz",
+      "sha256": "c852ea34af59ec9f0f427398961e4b3df1ebf83a6e23bcac505f177244b6667e",
+      "size": 187871,
+      "requires": "1.29.20",
+      "notes": "只在 1.29.20 上用这个小包（184 KB）：audio_handler.py + server.py —— 音频设备丢失的崩溃守卫与自愈（空设备表不再 open、设备回来 10 s 内自动重枚举恢复），以及 TX 会话假警报修正。其他版本走整包。"
     }
   }
 }

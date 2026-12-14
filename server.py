@@ -92,6 +92,7 @@ import net_wifi
 import passport_flash
 import watch_flash
 import cloud_hub
+import cw_decoder
 import help_session
 import net_tls
 import spectrum_profile
@@ -100,6 +101,7 @@ import audio_levels
 from sdr_hub import SdrCapacityError, SdrChannelFull, SdrHub
 import ssl_bootstrap
 import support_bundle
+import swr_scan
 import upgrade_core
 from backends.ft710.config_ft710 import (
     MODE_NAME_TO_NUM, BANDS,
@@ -2829,6 +2831,291 @@ def _drain_rx_chunks(read, limit: int = RX_DRAIN_MAX_CHUNKS,
     return first if len(chunks) == 1 else b"".join(chunks)
 
 
+# ── Remote SWR SCAN (Mod V3.1's SWR SCAN window, driven server-side) ──
+#: Fields refused while a sweep owns the carrier (one carrier, one source —
+#: the same rule CQ and FT8 follow).
+SWR_SCAN_BLOCK_FIELDS = frozenset({"ptt", "tune", "cq"})
+#: Fields that abort a running sweep (the mod: "the scan is stopped by
+#: turning the dial, changing VFO…").
+SWR_SCAN_ABORT_FIELDS = frozenset({
+    "freq", "vfo_a_freq", "vfo_b_freq", "mode", "band", "split",
+    "mem", "qsy", "rf_power",
+})
+_swr_scan: Optional[swr_scan.SwrScan] = None
+_swr_scan_task: Optional[asyncio.Task] = None
+
+
+def _swr_scan_supported() -> bool:
+    return bool(backend is not None
+                and getattr(backend.capabilities, "has_swr_scan", False)
+                and cat is not None and hasattr(cat, "get_meter"))
+
+
+def _swr_scan_active() -> bool:
+    return _swr_scan is not None and _swr_scan.active
+
+
+def _swr_scan_snapshot() -> Optional[dict]:
+    return _swr_scan.snapshot() if _swr_scan is not None else None
+
+
+async def _broadcast_swr_scan() -> None:
+    """Push the sweep snapshot to every control client (cqState pattern)."""
+    global ctrl_clients
+    if _swr_scan is None or not ctrl_clients:
+        return
+    payload = json.dumps({"type": "swrScan", "swrScan": _swr_scan.snapshot()})
+    dead = set()
+    for ws in list(ctrl_clients):
+        try:
+            await ws.send_text(payload)
+        except Exception:
+            dead.add(ws)
+    if dead:
+        ctrl_clients -= dead
+
+
+def _swr_scan_busy() -> bool:
+    """True when some *other* source is transmitting/tuning."""
+    if radio is not None and (radio.is_transmitting or radio.tx_status == 2):
+        return True
+    if _ft8_transmitting():
+        return True
+    if _cq_player is not None and _cq_player.is_calling:
+        return True
+    task = globals().get("_atr_tune_task")
+    if task is not None and not task.done():
+        return True
+    return False
+
+
+async def _swr_scan_runner(scan: "swr_scan.SwrScan", params: dict) -> None:
+    try:
+        await scan.run(params)
+    finally:
+        if scheduler is not None and hasattr(scheduler, "end_exclusive"):
+            scheduler.end_exclusive()
+        snap = scan.snapshot()
+        logger.info(
+            "SWR scan finished: status=%s message=%s points=%d min=%s",
+            snap["status"], snap["message"] or "-", len(snap["points"]),
+            snap["min"],
+        )
+
+
+async def _swr_scan_abort_if_client_gone(ws) -> None:
+    """A sweep belongs to the client that started it (CQ-owner rule)."""
+    if _swr_scan is None or not _swr_scan.active:
+        return
+    if _swr_scan.owner is ws:
+        logger.warning("SWR scan initiator disconnected — aborting the sweep")
+        _swr_scan.request_stop()
+
+
+async def _handle_swr_scan_message(ws, msg: dict) -> None:
+    global _swr_scan, _swr_scan_task
+    action = str(msg.get("action") or "").strip().lower()
+    if action in ("stop", "close"):
+        if _swr_scan is not None and _swr_scan.active:
+            _swr_scan.request_stop()
+        return
+    if action != "start":
+        return
+    if not _swr_scan_supported():
+        await ws.send_text(json.dumps({
+            "type": "error",
+            "message": "当前机型不支持 SWR 扫描（需要 CAT 表计与 TX2 载波）",
+        }))
+        return
+    if cat is None or not cat.connected:
+        await ws.send_text(json.dumps({"type": "error", "message": "Radio not connected"}))
+        return
+    if _swr_scan_active():
+        await ws.send_text(json.dumps({"type": "error", "message": "SWR 扫描进行中"}))
+        return
+    if backend is not None and backend.capabilities.tx_gated:
+        await ws.send_text(json.dumps({"type": "error", "message": _TX_GATE_MESSAGE}))
+        return
+    if _swr_scan_busy() or radio.tuner_status == 2:
+        await ws.send_text(json.dumps({
+            "type": "error",
+            "message": "电台正在发射或调谐——停止后再开始 SWR 扫描",
+        }))
+        return
+    # Center = the active VFO; with SPLIT on, the TX VFO (the mod's rule).
+    vfo = str(radio.active_vfo or "A").upper()
+    try:
+        st = await cat.query("ST", timeout=0.3)
+    except Exception:
+        st = None
+    if isinstance(st, str) and st.strip().endswith("1"):
+        vfo = "B" if vfo == "A" else "A"
+    center = radio.vfo_b_freq if vfo == "B" else radio.vfo_a_freq
+    try:
+        params = swr_scan.validate_params({
+            "bw": msg.get("bw", 100_000),
+            "power": msg.get("power", 5),
+            "tuner": msg.get("tuner", "thru"),
+            "center": int(center),
+            "vfo": vfo,
+        })
+    except (ValueError, TypeError) as exc:
+        await ws.send_text(json.dumps({
+            "type": "error", "message": f"SWR 扫描参数无效：{exc}",
+        }))
+        return
+    params["owner"] = ws
+    raw_to_swr = None
+    bands = ()
+    if backend is not None:
+        tables = backend.state_tables() if hasattr(backend, "state_tables") else {}
+        raw_to_swr = tables.get("raw_to_swr")
+        bands = backend.bands
+    scan = swr_scan.SwrScan(
+        cat, bands=bands, swr_from_raw=raw_to_swr,
+        on_update=lambda _snap: _broadcast_swr_scan(),
+        busy_check=_swr_scan_busy,
+        settle_s=swr_scan.SETTLE_S, key_hold_s=swr_scan.KEY_HOLD_S,
+        unkey_gap_s=swr_scan.UNKEY_GAP_S,
+    )
+    _swr_scan = scan
+    if scheduler is not None and hasattr(scheduler, "begin_exclusive"):
+        scheduler.begin_exclusive()
+    logger.info("SWR scan start: center=%d bw=%s power=%dW tuner=%s vfo=%s",
+                params["center"], params["bw"], params["power"],
+                params["tuner"], params["vfo"])
+    _swr_scan_task = asyncio.create_task(_swr_scan_runner(scan, params),
+                                         name="swr_scan")
+
+
+# ── Server-side CW decoder (Mod V3.1's CW decoder, on the RX audio bus) ──
+class _CwDecodeState:
+    """Shared, server-owned decoder state (all control clients see one text)."""
+
+    MAX_TEXT = 360
+
+    def __init__(self) -> None:
+        self.enabled = False
+        self.level = 5
+        self.text = ""
+        self.tone_hz = cw_decoder.DEFAULT_PITCH_HZ
+        self.wpm = 0.0
+        self.decoder: Optional[cw_decoder.CwDecoder] = None
+
+    def snapshot(self) -> dict:
+        return {
+            "enabled": self.enabled,
+            "level": self.level,
+            "text": self.text,
+            "toneHz": round(float(self.tone_hz), 1),
+            "wpm": round(float(self.wpm), 1),
+        }
+
+
+_cw_state = _CwDecodeState()
+
+
+def _cw_mode_ok() -> bool:
+    """The decoder only makes sense in CW-U / CW-L (the active VFO's mode)."""
+    if radio is None:
+        return False
+    try:
+        names = _mode_name_to_num()
+        cw = {num for name, num in names.items()
+              if str(name).upper().startswith("CW")}
+        return int(radio.mode) in cw
+    except Exception:
+        return False
+
+
+async def _broadcast_cw_decode() -> None:
+    global ctrl_clients
+    if not ctrl_clients:
+        return
+    payload = json.dumps({"type": "cwDecode", "cwDecode": _cw_state.snapshot()})
+    dead = set()
+    for ws in list(ctrl_clients):
+        try:
+            await ws.send_text(payload)
+        except Exception:
+            dead.add(ws)
+    if dead:
+        ctrl_clients -= dead
+
+
+def _cw_decode_feed(pcm: bytes) -> bool:
+    """Feed one 48 kHz RX block; True when the text changed."""
+    dec = _cw_state.decoder
+    if not _cw_state.enabled or dec is None:
+        return False
+    try:
+        chars = dec.feed(pcm)
+    except Exception:                                  # noqa: BLE001
+        return False
+    if not chars:
+        return False
+    text = _cw_state.text + chars
+    if len(text) > _CwDecodeState.MAX_TEXT:
+        text = text[-_CwDecodeState.MAX_TEXT:]
+    _cw_state.text = text
+    _cw_state.wpm = dec.wpm
+    _cw_state.tone_hz = dec.tone_hz
+    return True
+
+
+async def _handle_cw_decode_message(ws, msg: dict) -> None:
+    action = str(msg.get("action") or "").strip().lower()
+    if action == "on":
+        if not _cw_mode_ok():
+            await ws.send_text(json.dumps({
+                "type": "error", "message": "CW 解码只在 CW 模式（CW-U/CW-L）可用",
+            }))
+            return
+        pitch = float(cw_decoder.DEFAULT_PITCH_HZ)
+        if cat is not None and cat.connected:
+            try:
+                resp = await cat.query("KP", timeout=0.4)
+            except Exception:
+                resp = None
+            if isinstance(resp, str) and len(resp) >= 4:
+                try:
+                    # KP 00–75 → 300–1050 Hz in 10 Hz steps.
+                    pitch = 300.0 + 10.0 * int(resp[2:])
+                except ValueError:
+                    pass
+        _cw_state.decoder = cw_decoder.CwDecoder(pitch_hz=pitch,
+                                                  level=_cw_state.level)
+        _cw_state.tone_hz = pitch
+        _cw_state.wpm = 0.0
+        _cw_state.text = ""
+        _cw_state.enabled = True
+        logger.info("CW decoder enabled (pitch=%.0f Hz, level=%d)",
+                    pitch, _cw_state.level)
+        await _broadcast_cw_decode()
+    elif action == "off":
+        _cw_state.enabled = False
+        if _cw_state.decoder is not None:
+            _cw_state.decoder.reset()
+        await _broadcast_cw_decode()
+    elif action == "clear":
+        _cw_state.text = ""
+        await _broadcast_cw_decode()
+    elif action == "level":
+        try:
+            level = int(msg.get("level"))
+        except (TypeError, ValueError):
+            level = 0
+        if not 1 <= level <= 9:
+            await ws.send_text(json.dumps({
+                "type": "error", "message": "DEC LVL 必须是 1–9",
+            }))
+            return
+        _cw_state.level = level
+        if _cw_state.decoder is not None:
+            _cw_state.decoder.level = level
+        await _broadcast_cw_decode()
+
+
 async def _audio_rx_loop():
     """Capture RX audio from the sound card and broadcast to clients.
 
@@ -2867,6 +3154,7 @@ async def _audio_rx_loop():
     _shape_read_s = 0.0
     _shape_read_max_s = 0.0
     _shape_work_max_s = 0.0
+    _cw_last_push = 0.0
     # Wall-clock emitter debt (see `_drain_rx_chunks(budget_s=...)`): positive
     # means the loop has sent more audio than the clock has elapsed, negative
     # means it owes.  Without this the tick emitted whatever the 100 ms host
@@ -2905,8 +3193,10 @@ async def _audio_rx_loop():
                 # standing next to the box with a headset opens no browser, and
                 # the FT8 tap already taught this lesson once.
                 _speaker_live = _local_speaker is not None and _local_speaker.active
+                _cw_live = _cw_state.enabled and _cw_mode_ok()
                 if (not audio_rx_clients and not _rec_session.active
-                        and not _ft8_tap_live and not _speaker_live):
+                        and not _ft8_tap_live and not _speaker_live
+                        and not _cw_live):
                     _idle_skipped += 1
                     if _loop_count % 500 == 0 and _idle_skipped > 50:
                         logger.info(
@@ -2929,6 +3219,14 @@ async def _audio_rx_loop():
                     # arriving).
                     _rx_was_idle = False
                     _rx_last_pcm = time.monotonic()
+
+                # CW decoder: auto-off when the active mode leaves CW (the
+                # mod greys the button out; the server owns the state).
+                if _cw_state.enabled and not _cw_mode_ok():
+                    _cw_state.enabled = False
+                    if _cw_state.decoder is not None:
+                        _cw_state.decoder.reset()
+                    await _broadcast_cw_decode()
 
                 # Time the read itself.  It is a *blocking* PortAudio call that
                 # may be asked for four chunks (80 ms), so on Linux the loop's
@@ -2974,6 +3272,16 @@ async def _audio_rx_loop():
                     # told the recorder 44.1 kHz while handing it 48 kHz data,
                     # stretching every FT-710 recording by 8.8 %.
                     _rec_tap_rx(pcm, RX_RATE)
+                    # CW decoder tap: 48 kHz RX audio → Morse text (only while
+                    # enabled, in a CW mode and not transmitting; the radio's
+                    # own RX is muted during TX).
+                    if (_cw_state.enabled and _cw_mode_ok()
+                            and not (radio is not None and radio.is_transmitting)):
+                        if _cw_decode_feed(pcm):
+                            _cw_now = time.monotonic()
+                            if _cw_now - _cw_last_push >= 0.1:
+                                _cw_last_push = _cw_now
+                                await _broadcast_cw_decode()
                     # FT8 tap: same device-rate block, resampled to the
                     # decoder domain only while FT8 mode is running.
                     if _ft8_runtime is not None and _ft8_runtime.rx_tap is not None:
@@ -3757,7 +4065,8 @@ async def _handle_ws_message(ws: WebSocket, msg_str: str):
     # other mutation (PTT/TUNE/CQ/recording/settings/memory writes) is refused
     # here, server-side, regardless of what the client UI shows.
     if _ws_tokens.get(ws) in _listen_tokens:
-        allowed = msg_type in ("ping", "get", "memLoadAll", "memRecall") or (
+        allowed = msg_type in ("ping", "get", "memLoadAll", "memRecall",
+                               "cwDecode") or (
             msg_type == "set" and field in LISTEN_ALLOWED_SET_FIELDS
         )
         if not allowed:
@@ -3807,6 +4116,13 @@ async def _handle_ws_message(ws: WebSocket, msg_str: str):
                 "type": "error", "message": f"Unknown VFO: {vfo}",
             }))
             return
+        if _swr_scan_active():
+            _swr_scan.request_stop(swr_scan.ERR_TUNE)
+            await ws.send_text(json.dumps({
+                "type": "error",
+                "message": "已中止 SWR 扫描（调谐/切换）",
+            }))
+            return
         logger.info(
             "Memory recall: freq=%s mode=%s vfo=%s", msg.get("freq"), msg.get("mode"), vfo,
         )
@@ -3830,6 +4146,12 @@ async def _handle_ws_message(ws: WebSocket, msg_str: str):
             channels[index] = None
             _save_mem_channels(channels)
             await _broadcast_mem_channels()
+
+    elif msg_type == "swrScan":
+        await _handle_swr_scan_message(ws, msg)
+
+    elif msg_type == "cwDecode":
+        await _handle_cw_decode_message(ws, msg)
 
 
 # ── Radio power control (CAT PS) ───────────────────────────────────
@@ -4069,6 +4391,24 @@ async def _execute_set_command(field: str, value, ws: WebSocket):
     global _tx_session_frames, _tx_session_decoded, _tx_session_decode_fail, _tx_non_owner_drops
     global _tx_session_seq, _tx_logged_seq, _ptt_keyed_at
     global _ptt_key_ws, _ptt_foreign_releases
+
+    # Remote SWR SCAN owns the carrier (TX2) and the serial line while it
+    # runs: PTT/TUNE/CQ are refused, and an operator retune aborts the sweep
+    # (the mod: "the scan is stopped by turning the dial").
+    if _swr_scan_active():
+        if field in SWR_SCAN_BLOCK_FIELDS:
+            await ws.send_text(json.dumps({
+                "type": "error",
+                "message": "SWR 扫描进行中——先停止扫描",
+            }))
+            return
+        if field in SWR_SCAN_ABORT_FIELDS:
+            _swr_scan.request_stop(swr_scan.ERR_TUNE)
+            await ws.send_text(json.dumps({
+                "type": "error",
+                "message": "已中止 SWR 扫描（调谐/切换）",
+            }))
+            return
 
     # Recording is a server-side session over USB audio, not a radio
     # command: handled before the "radio not connected" guard so a working
@@ -6912,6 +7252,9 @@ def _full_state_message(data: dict, channels: list) -> dict:
         "work_mode": _work_mode_value(),
         "recording": _recording_state_payload(),
         "cq": _cq_state_payload(),
+        # Remote SWR SCAN snapshot + server-side CW decoder state.
+        "swrScan": _swr_scan_snapshot(),
+        "cwDecode": _cw_state.snapshot(),
         # Box-level audio gains (AD-032): a fresh page must render the sliders at
         # the box's values, not at 0 dB, or the first drag would fight it.
         "audioLevels": _audio_levels_state(),
@@ -7035,6 +7378,10 @@ async def ws_radio(ws: WebSocket):
             await _cq_abort_if_client_gone(ws)
         except Exception as e:
             logger.warning("CQ abort on disconnect failed: %s", e)
+        try:
+            await _swr_scan_abort_if_client_gone(ws)
+        except Exception as e:
+            logger.warning("SWR scan abort on disconnect failed: %s", e)
 
         # PTT safety: the client that keyed just vanished. Drop the carrier
         # even when other clients remain — they are not the keyer and their
@@ -7742,6 +8089,10 @@ async def _terminal_disconnect(ws: WebSocket, role: str, token: str) -> None:
         await _cq_abort_if_client_gone(ws)
     except Exception as e:
         logger.warning("CQ abort on disconnect failed: %s", e)
+    try:
+        await _swr_scan_abort_if_client_gone(ws)
+    except Exception as e:
+        logger.warning("SWR scan abort on disconnect failed: %s", e)
 
 
 @app.websocket("/WSterminal")

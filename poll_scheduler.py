@@ -127,6 +127,11 @@ class PollScheduler:
         self._tx_meter_first_logged: bool = False
         # Last low-speed pacing factor announced (see POLL_PACE_REFERENCE_BAUD)
         self._pace_logged: float = 1.0
+        # Exclusive pause: a long CAT-driven operation (remote SWR SCAN)
+        # owns the serial line and the radio's frequency/mode; background
+        # polls would both steal the lock and write stale values into the
+        # state.  Held until the operation ends.
+        self._exclusive: bool = False
 
     def _pace_factor(self) -> float:
         """How much to stretch every poll interval for the current link speed.
@@ -291,7 +296,16 @@ class PollScheduler:
         By pausing briefly after each user command, the next user command
         can grab the serial lock immediately.
         """
+        if self._exclusive:
+            return True
         return time.time() < self._last_user_command + self._user_command_pause
+
+    def begin_exclusive(self) -> None:
+        """Pause ALL polling until :meth:`end_exclusive` (SWR SCAN owns the rig)."""
+        self._exclusive = True
+
+    def end_exclusive(self) -> None:
+        self._exclusive = False
 
     def _polls_cancelled(self) -> bool:
         """True while the controller has a priority command (PTT/tune) queued.

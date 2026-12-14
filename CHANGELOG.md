@@ -1,3 +1,27 @@
+## [Unreleased] — 2026-12-14 — 远端 SWR SCAN 与 CW 解码：SQ9PD Mod V3.1 的两个核心新功能
+
+- **SWR SCAN（远端天线扫频）**：☰ 菜单 → 瀑布上方覆盖面板。以活动 VFO 为中心
+  （SPLIT 时取 TX VFO）**101 点**扫频：BW 50k / 100k / 500k / 1M / BAND（波段外
+  退 1M）、PWR 5 / 10 / 20 W（跨 41.5 MHz 功率组重设）、TUNER THRU / ON；
+  每点短促 **TX2** 载波读 `RM6` SWR（并读 `RM5` 判无功率），画曲线（1 / 1.5 / 2 /
+  3 / 5 刻度，<2 绿、2–3 橙、>3 红），标题行进度与最小 SWR，游标跟随当前频率。
+  30 s 上限；结束按「先等 TX 停 → 模式 → 频率 → 功率 → 天调 → CLAR」恢复；
+  扫描期间拒绝 PTT/TUNE/CQ（「SWR 扫描进行中」），调频/切模式/切 VFO/SPLIT/
+  记忆回放/改功率会中止扫描（`ERR TUNE`），发起人断线或外部发射也中止并恢复。
+- **CW 解码（RX 音频 → 文本）**：☰ 菜单 → 瀑布下方文本窗。48 kHz RX 音频混频到
+  CW 音调（启用时读 `KP`，300+10n Hz，缺省 700）→ 4 kHz 包络 → 自适应阈值
+  （**DEC LVL 1–9**）→ 键控计时 → 摩尔斯（A–Z、0–9、标点，SK→`*`，未知 `#`），
+  WPM 由最短元素自适应；面板显示 TONE Hz / WPM / 文本（末尾自动滚动），CLR / OFF。
+  **仅 CW-U/CW-L 可用**（模式切走自动关），监听角色可开关（纯接收）；解码器计入
+  RX 环的音频消费者（没有浏览器也在喂）。
+- **代码**：新模块 `swr_scan.py`（纯逻辑状态机：注入 rig / clock / sleep）与
+  `cw_decoder.py`（纯 NumPy）；`server.py` 新增 `swrScan` / `cwDecode` 消息、全量
+  状态字段、冲突门与 RX 环喂音频；`poll_scheduler.begin_exclusive()/end_exclusive()`
+  在扫描期间暂停全部轮询；`RadioCapabilities.has_swr_scan` 只在 FT-710 为真。
+- **测试**：`test_cw_decoder.py`（10）、`test_swr_scan.py`（19）、
+  `test_swr_scan_server.py`（9）、`test_cw_decode_server.py`（10）；静态资源版本
+  47/57/28/v69 → 48/58/29/v70 并更新钉值；套件 4783 / 215 模块。
+
 ## [镜像线 v1.29.21 · FP107] — 2026-12-14 — 音频设备丢失：打崩进程的空设备表被挡住，设备回来自己能恢复
 
 - **现场**（盒子 `MRRC-BG1SB`，包 `20261214-201622-835d`，1.29.20）：「小米遥控器

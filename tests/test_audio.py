@@ -150,7 +150,7 @@ class TxFrontendContractTests(unittest.TestCase):
         self.assertIn("tx_opus_worker.js?v=tx-audio-4", main_source)
         self.assertIn("tx_capture_worklet.js?v=tx-audio-4", main_source)
         self.assertIn("opus_codec.js?v=tx-audio-4", worker_source)
-        self.assertIn("mrrc-v69", sw_source)
+        self.assertIn("mrrc-v70", sw_source)
 
     def test_tx_debug_tone_bypasses_microphone_capture(self):
         main_source = (REPO_ROOT / "static" / "ft710_main.js").read_text(encoding="utf-8")
@@ -443,7 +443,9 @@ class RXBackpressureTests(unittest.TestCase):
         # The local speaker (AD-028) is a listener with no browser client too,
         # so it joins the FT8 tap in the idle gate.
         self.assertIn("_speaker_live = _local_speaker is not None and _local_speaker.active", source)
-        self.assertIn("and not _ft8_tap_live and not _speaker_live)", source)
+        self.assertIn("and not _ft8_tap_live and not _speaker_live", source)
+        # The CW decoder tap is the third listener with no browser client.
+        self.assertIn("_cw_live = _cw_state.enabled and _cw_mode_ok()", source)
 
         self.assertIn("await asyncio.sleep(idle_interval)", source)
         self.assertIn("continue", source)

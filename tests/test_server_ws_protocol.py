@@ -352,14 +352,14 @@ class StateBroadcastLogicTests(unittest.TestCase):
 
     def test_static_assets_are_cache_busted_after_ui_changes(self):
         index_source = Path("static/index.html").read_text(encoding="utf-8")
-        self.assertIn('ft710.css?v=28', index_source)
-        self.assertIn('ft710_main.js?v=47', index_source)
-        self.assertIn('ft710_ui.js?v=57', index_source)
+        self.assertIn('ft710.css?v=29', index_source)
+        self.assertIn('ft710_main.js?v=48', index_source)
+        self.assertIn('ft710_ui.js?v=58', index_source)
 
         sw_source = Path("static/sw.js").read_text(encoding="utf-8")
-        self.assertIn("const CACHE = 'mrrc-v69'", sw_source)
-        self.assertIn("'/ft710_main.js?v=47'", sw_source)
-        self.assertIn("'/ft710_ui.js?v=57'", sw_source)
+        self.assertIn("const CACHE = 'mrrc-v70'", sw_source)
+        self.assertIn("'/ft710_main.js?v=48'", sw_source)
+        self.assertIn("'/ft710_ui.js?v=58'", sw_source)
 
 
 class FrontendNewModelContractTests(unittest.TestCase):
@@ -1769,9 +1769,9 @@ class RecordingsPanelContractTests(unittest.TestCase):
     #: Every asset the service worker precaches, pinned by **content**: a version
     #: is only a cache key if it changes when the file does.
     CACHED_ASSETS = {
-    "ft710.css": (28, "d403d1d9a628"),
-    "ft710_main.js": (47, "08886eec29eb"),
-    "ft710_ui.js": (57, "b2f77950b2ea"),
+    "ft710.css": (29, "d5b02bf7c965"),
+    "ft710_main.js": (48, "8ac9be110ac4"),
+    "ft710_ui.js": (58, "4317c4166594"),
     "modules/ptt_manager.js": (17, "b9724baf1479"),
     "modules/settings_manager.js": (16, "49b5ad76278f"),
     "modules/atr1000.js": (5, "4228cc3ffa17"),

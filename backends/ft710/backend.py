@@ -121,6 +121,7 @@ class FT710Backend(RadioBackend):
             has_atu=True,
             has_auto_notch=True,
             has_vd_id_meters=True,
+            has_swr_scan=True,
             vfo_b_direct=True,
             filter_model="width_table",
             att_steps=(0, 6, 12, 18),

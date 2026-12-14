@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">总览</a></li>
-          <li><a href="#updates">V3.38 更新</a></li>
+          <li><a href="#updates">V3.39 更新</a></li>
           <li><a href="#chapters">章节目录</a></li>
           <li><a href="#decisions">AD 索引</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.38 · 2026-12-14</span>
+          <span>SDD V3.39 · 2026-12-14</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient">软件设计说明书</span>
@@ -110,7 +110,7 @@
             </tr>
             <tr>
               <td>版本</td>
-              <td>V3.38</td>
+              <td>V3.39</td>
             </tr>
             <tr>
               <td>基线日期</td>
@@ -143,6 +143,23 @@
           <h2 class="section-title">最新更新</h2>
         </div>
         <div class="features-grid">
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-chart-line"></i></div>
+            <h3>
+              远端 SWR SCAN 与 CW 解码
+              <small>（V3.39）</small>
+            </h3>
+            <p>
+              SQ9PD FT-710 Mod V3.1 的两项新能力搬到远程界面：SWR SCAN 以活动 VFO
+              为中心 101 点扫频，每点短促 TX2 载波读 RM6/RM5 并画曲线（30 s 上限；
+              扫描结束按模式→频率→功率→天调→CLAR 恢复；期间拒绝 PTT/TUNE/CQ）；
+              CW 解码把 48 kHz RX 音频解成文本——音调 Hz、WPM、DEC LVL 1–9、五行
+              历史，仅 CW 模式可用。
+            </p>
+            <p class="feature-metric">
+              101 点 · 30 s 上限 · 48 kHz RX → 摩尔斯
+            </p>
+          </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-shield-halved"></i></div>
             <h3>

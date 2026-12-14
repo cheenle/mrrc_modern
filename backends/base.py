@@ -95,6 +95,7 @@ class RadioCapabilities:
     has_nb_level: bool = True
     has_monitor: bool = False             # TX monitor (radio-side, audible locally)
     has_vd_id_meters: bool = False        # drain voltage/current meters
+    has_swr_scan: bool = False            # remote SWR sweep (TX2 carrier + RM6/RM5 meters)
     vfo_b_direct: bool = False            # can address VFO-B directly (FB)
     filter_model: str = "width_table"     # "width_table" | "fil123"
     att_steps: tuple = ()                 # attenuator dB steps, e.g. (0, 6, 12, 18)

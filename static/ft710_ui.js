@@ -1334,6 +1334,8 @@ function initAudioLevelSliders() {
 function applyRadioCapabilities() {
     const c = _caps();
     _rebuildSpanTable(c);
+    const swrItem = document.getElementById('menu-swr-scan-item');
+    if (swrItem) swrItem.hidden = !(c && c.has_swr_scan === true);
     if (!c) return;
 
     // DSP toggles: hide every control the backend says it cannot act on.
@@ -1411,6 +1413,178 @@ function _rebuildSpanSelect(c) {
     }
 }
 
+// ── Remote SWR SCAN panel (Mod V3.1 SWR SCAN window, server-side) ────
+let swrBwChoice = 100000;
+let swrPowerChoice = 5;
+let swrTunerChoice = 'thru';
+const SWR_BW_CYCLE = [50000, 100000, 500000, 1000000, 'band'];
+
+function _swrBwLabel(bw) {
+    if (bw === 'band') return 'BW BAND';
+    return 'BW ' + (bw >= 1000000 ? (bw / 1000000) + 'M' : (bw / 1000) + 'k');
+}
+
+function openSwrScanPanel() {
+    const panel = document.getElementById('swr-scan-panel');
+    if (panel) panel.hidden = false;
+    renderSwrScan();
+}
+
+function renderSwrScan() {
+    const bwBtn = document.getElementById('swr-bw-btn');
+    if (bwBtn) bwBtn.textContent = _swrBwLabel(swrBwChoice);
+    const pwrBtn = document.getElementById('swr-pwr-btn');
+    if (pwrBtn) pwrBtn.textContent = 'PWR ' + swrPowerChoice + 'W';
+    const tunerBtn = document.getElementById('swr-tuner-btn');
+    if (tunerBtn) tunerBtn.textContent = 'TUNER ' + (swrTunerChoice === 'on' ? 'ON' : 'THRU');
+    const s = (typeof radioState !== 'undefined' && radioState.swrScan) || null;
+    const scanning = !!(s && s.status === 'scanning');
+    const startBtn = document.getElementById('swr-start-btn');
+    if (startBtn) startBtn.textContent = scanning ? 'STOP' : 'START';
+    const statusEl = document.getElementById('swr-scan-status');
+    if (statusEl) {
+        if (!s) {
+            statusEl.textContent = '';
+        } else if (scanning) {
+            const total = s.total || 101;
+            statusEl.textContent = 'SCAN ' + Math.round(((s.progress || 0) / total) * 100) + '%';
+        } else if (s.status === 'done') {
+            const mn = s.min
+                ? ('MIN SWR ' + Number(s.min.swr).toFixed(2) + ' @ ' + Math.round(s.min.freq / 1000) + ' kHz')
+                : '无有效点';
+            statusEl.textContent = (s.message ? s.message + ' · ' : '') + mn;
+        } else {
+            statusEl.textContent = (s.message ? s.message + ' · ' : '') + s.status;
+        }
+    }
+    renderSwrScanGraph(s);
+    renderSwrScanReadout(s);
+}
+
+function renderSwrScanReadout(s) {
+    const el = document.getElementById('swr-scan-readout');
+    if (!el) return;
+    if (!s || s.status === 'scanning' || !Array.isArray(s.points) || s.points.length < 2) {
+        el.textContent = 'SWR -.-';
+        return;
+    }
+    const freq = (radioState.active_vfo === 'B' ? radioState.vfo_b_freq : radioState.vfo_a_freq);
+    const pts = s.points;
+    const step = Math.abs(pts[1].freq - pts[0].freq) || 1;
+    let best = null;
+    for (const p of pts) {
+        if (p.swr == null) continue;
+        if (Math.abs(p.freq - freq) <= step * 0.75) {
+            if (!best || Math.abs(p.freq - freq) < Math.abs(best.freq - freq)) best = p;
+        }
+    }
+    if (!best) {
+        el.textContent = 'SWR -.- · ' + Math.round(freq / 1000) + ' kHz';
+    } else {
+        el.textContent = 'SWR ' + Number(best.swr).toFixed(2) + ' @ ' + Math.round(best.freq / 1000) + ' kHz';
+    }
+}
+
+function renderSwrScanGraph(s) {
+    const canvas = document.getElementById('swr-scan-canvas');
+    if (!canvas) return;
+    const w = canvas.clientWidth || 320;
+    const h = 140;
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, w, h);
+    const padL = 26, padR = 8, padT = 8, padB = 16;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+    const SWR_TOP = 5;
+    const yOf = (swr) => {
+        const v = Math.max(1, Math.min(SWR_TOP, swr));
+        return padT + (1 - (v - 1) / (SWR_TOP - 1)) * plotH;
+    };
+    ctx.strokeStyle = 'rgba(148,163,184,0.18)';
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '10px monospace';
+    [1, 1.5, 2, 3, 5].forEach((v) => {
+        const y = yOf(v);
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+        ctx.fillText(v === 5 ? '5+' : String(v), 4, y + 3);
+    });
+    if (!s || !Array.isArray(s.points) || !s.points.length) return;
+    const pts = s.points;
+    const freqs = pts.map((p) => p.freq);
+    const lo = Math.min.apply(null, freqs), hi = Math.max.apply(null, freqs);
+    const span = Math.max(1, hi - lo);
+    const xOf = (f) => padL + ((f - lo) / span) * plotW;
+    ctx.lineWidth = 1.5;
+    let prev = null;
+    pts.forEach((p) => {
+        if (p.swr == null) { prev = null; return; }
+        const x = xOf(p.freq), y = yOf(Number(p.swr));
+        if (prev) {
+            const color = p.swr > 3 ? '#ef4444' : (p.swr >= 2 ? '#f59e0b' : '#22c55e');
+            ctx.strokeStyle = color;
+            ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(x, y); ctx.stroke();
+        }
+        prev = { x: x, y: y };
+    });
+    const freq = (radioState.active_vfo === 'B' ? radioState.vfo_b_freq : radioState.vfo_a_freq);
+    if (freq >= lo && freq <= hi) {
+        const cx = xOf(freq);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, padT + plotH); ctx.stroke();
+        ctx.setLineDash([]);
+    }
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillText(Math.round(lo / 1000) + ' kHz', padL, h - 4);
+    const hiLabel = Math.round(hi / 1000) + ' kHz';
+    ctx.fillText(hiLabel, w - padR - ctx.measureText(hiLabel).width, h - 4);
+}
+
+// ── CW decoder panel (server-side, on the RX audio bus) ──────────────
+function _cwModeIsCw() {
+    return String(radioState.mode_name || '').toUpperCase().startsWith('CW');
+}
+
+function openCwPanel() {
+    const panel = document.getElementById('cw-panel');
+    if (!panel) return;
+    panel.hidden = false;
+    const st = radioState.cwDecode;
+    if (!_cwModeIsCw()) {
+        if (typeof showToast === 'function') showToast('CW 解码只在 CW 模式（CW-U/CW-L）可用', 3000);
+    } else if (!st || !st.enabled) {
+        sendCwDecode('on');
+    }
+    renderCwDecode();
+}
+
+function renderCwDecode() {
+    const panel = document.getElementById('cw-panel');
+    if (!panel || panel.hidden) return;
+    const st = radioState.cwDecode || null;
+    const enabled = !!(st && st.enabled);
+    const toneEl = document.getElementById('cw-tone');
+    if (toneEl) {
+        toneEl.textContent = enabled ? ('TONE ' + Math.round(st.toneHz || 0) + ' Hz') : 'TONE —';
+        toneEl.style.opacity = (enabled && (st.text || '').length) ? '1' : '0.6';
+    }
+    const wpmEl = document.getElementById('cw-wpm');
+    if (wpmEl) wpmEl.textContent = enabled ? (Math.round(st.wpm || 0) + ' WPM') : '— WPM';
+    const levelSel = document.getElementById('cw-level-select');
+    if (levelSel && st && typeof st.level === 'number') levelSel.value = String(st.level);
+    const textEl = document.getElementById('cw-text');
+    if (textEl) {
+        const text = (st && st.text) || '';
+        if (textEl.textContent !== text) {
+            textEl.textContent = text;
+            textEl.scrollTop = textEl.scrollHeight;
+        }
+    }
+}
+
 // ── Render All ──────────────────────────────────────────────────────
 function renderAll() {
     initWaterfall();
@@ -1425,6 +1599,8 @@ function renderAll() {
     renderVFOButtons();
     renderMemoryChannels();
     renderPTTState();
+    renderSwrScan();
+    renderCwDecode();
 }
 
 // ── Render Updates (partial, from dirty field list) ─────────────────
@@ -1468,11 +1644,13 @@ function renderUpdates(dirtyFields) {
     }
 
     if (needFreq) renderFrequency();
+    if (needFreq) renderSwrScan();
     if (needSMeter) renderSMeter();
     if (needMeters) renderMeters();
     if (needStatus) renderStatusBar();
     if (needButtons) renderButtonLabels();
     if (needToggles) renderToggles();
+    if (needButtons) renderCwDecode();
     if (needSliders) renderSliders();
     if (needScope || needFreq) renderScopeSettings();
     if (needVFO || needFreq) renderVFOButtons();
@@ -2055,6 +2233,61 @@ function wireDspBtn(id, field, cmd, onVal, offVal) {
     wireScopeQSY('waterfall-canvas');
     wireScopeQSY('fft-canvas');
 
+    // Remote SWR SCAN panel buttons (Mod V3.1 SWR SCAN, server-side sweep)
+    (function wireSwrScanPanel() {
+        const bwBtn = document.getElementById('swr-bw-btn');
+        if (bwBtn) bwBtn.addEventListener('click', () => {
+            const i = SWR_BW_CYCLE.indexOf(swrBwChoice);
+            swrBwChoice = SWR_BW_CYCLE[(i + 1) % SWR_BW_CYCLE.length];
+            renderSwrScan();
+        });
+        const pwrBtn = document.getElementById('swr-pwr-btn');
+        if (pwrBtn) pwrBtn.addEventListener('click', () => {
+            swrPowerChoice = swrPowerChoice === 5 ? 10 : (swrPowerChoice === 10 ? 20 : 5);
+            renderSwrScan();
+        });
+        const tunerBtn = document.getElementById('swr-tuner-btn');
+        if (tunerBtn) tunerBtn.addEventListener('click', () => {
+            swrTunerChoice = swrTunerChoice === 'on' ? 'thru' : 'on';
+            renderSwrScan();
+        });
+        const startBtn = document.getElementById('swr-start-btn');
+        if (startBtn) startBtn.addEventListener('click', () => {
+            const st = radioState.swrScan;
+            if (st && st.status === 'scanning') {
+                sendSwrScan('stop');
+            } else {
+                sendSwrScan('start', {
+                    bw: swrBwChoice, power: swrPowerChoice, tuner: swrTunerChoice,
+                });
+            }
+        });
+        const exitBtn = document.getElementById('swr-exit-btn');
+        if (exitBtn) exitBtn.addEventListener('click', () => {
+            const st = radioState.swrScan;
+            if (st && st.status === 'scanning') sendSwrScan('stop');
+            const panel = document.getElementById('swr-scan-panel');
+            if (panel) panel.hidden = true;
+        });
+    })();
+
+    // CW decoder panel buttons
+    (function wireCwPanel() {
+        const clearBtn = document.getElementById('cw-clear-btn');
+        if (clearBtn) clearBtn.addEventListener('click', () => sendCwDecode('clear'));
+        const offBtn = document.getElementById('cw-off-btn');
+        if (offBtn) offBtn.addEventListener('click', () => {
+            sendCwDecode('off');
+            const panel = document.getElementById('cw-panel');
+            if (panel) panel.hidden = true;
+        });
+        const levelSel = document.getElementById('cw-level-select');
+        if (levelSel) levelSel.addEventListener('change', () => {
+            const lvl = parseInt(levelSel.value, 10) || 5;
+            sendCwDecode('level', { level: lvl });
+        });
+    })();
+
     // Menu
     document.getElementById('menu-toggle').addEventListener('click', () => {
         document.getElementById('main-menu').classList.add('open');
@@ -2226,6 +2459,12 @@ function handleMenuAction(action) {
             break;
         case 'memory-manage':
             showMemoryManager();
+            break;
+        case 'swr-scan':
+            openSwrScanPanel();
+            break;
+        case 'cw-decode':
+            openCwPanel();
             break;
         case 'recordings':
             showRecordingsPanel();

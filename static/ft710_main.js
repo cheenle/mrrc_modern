@@ -362,6 +362,15 @@ function sendCommand(field, value) {
 	return sendMsg({ type: "set", field: field, value: value });
 }
 
+// Remote SWR SCAN + server-side CW decoder (dedicated message types).
+function sendSwrScan(action, extra) {
+	return sendMsg(Object.assign({ type: "swrScan", action: action }, extra || {}));
+}
+
+function sendCwDecode(action, extra) {
+	return sendMsg(Object.assign({ type: "cwDecode", action: action }, extra || {}));
+}
+
 // ── State ───────────────────────────────────────────────────────────
 const radioState = {
 	vfo_a_freq: 14200000,
@@ -402,6 +411,8 @@ const radioState = {
 	squelch: 0,
 	mic_gain: 50,
 	split: false,
+	swrScan: null,
+	cwDecode: null,
 	scope_span: 6,
 	scope_speed: 2,
 	scope_mode: 0,
@@ -498,6 +509,8 @@ function handleMessage(msg) {
 				// rendered from the fullState snapshot.
 				radioState.cq = msg.cq;
 			}
+			radioState.swrScan = msg.swrScan || null;
+			radioState.cwDecode = msg.cwDecode || null;
 			radioState.ws_connected = true;
 			// Hide controls the radio lacks / rebuild model-specific selects
 			// BEFORE the first render pass so labels come up correct.
@@ -594,6 +607,19 @@ function handleMessage(msg) {
 			// a call resumes rendering it rather than inventing a local timer.
 			radioState.cq = msg.cq || { state: "idle" };
 			if (typeof renderCqState === "function") renderCqState();
+			break;
+
+		case "swrScan":
+			// Remote SWR SCAN (SQ9PD Mod V3.1 SWR SCAN window, server-side):
+			// the sweep runs on the box and every client renders the same graph.
+			radioState.swrScan = msg.swrScan || null;
+			if (typeof renderSwrScan === "function") renderSwrScan();
+			break;
+
+		case "cwDecode":
+			// Server-side CW decoder: one text buffer for every client.
+			radioState.cwDecode = msg.cwDecode || null;
+			if (typeof renderCwDecode === "function") renderCwDecode();
 			break;
 
 		case "recordingState":

@@ -470,7 +470,7 @@ class SourceGuardTests(unittest.TestCase):
         sw = Path("static/sw.js").read_text(encoding="utf-8")
         self.assertIn("modules/ptt_manager.js?v=17", index)
         self.assertIn("'/modules/ptt_manager.js?v=17'", sw)
-        self.assertIn("const CACHE = 'mrrc-v69'", sw)
+        self.assertIn("const CACHE = 'mrrc-v70'", sw)
 
 
 if __name__ == "__main__":

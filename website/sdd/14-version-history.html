@@ -123,6 +123,12 @@
 </thead>
 <tbody>
 <tr>
+<td>SDD V3.39</td>
+<td>2026-12-14</td>
+<td>pi</td>
+<td><strong>远端 SWR SCAN 与 CW 解码：SQ9PD FT-710 Mod V3.1 的两项核心新能力搬到服务端/Web（未发版，源码改动）。</strong> ① <strong>SWR SCAN</strong>（<code class="scope-code">swr_scan.py</code> + WS <code class="scope-code">swrScan</code>）：101 点以活动 VFO 为中心（SPLIT 时 TX VFO），BW 50k/100k/500k/1M/BAND（波段外退 1M）、PWR 5/10/20 W（跨 41.5 MHz 功率组重设）、TUNER THRU/ON；每点 TX2 短载波读 RM6/RM5（无功率 → ERR NO PWR 留空），30 s 上限；结束时先等 TX 真停、按模式→频率→功率→天调→CLAR 恢复；扫描期间 <code class="scope-code">begin_exclusive()</code> 暂停全部轮询，PTT/TUNE/CQ 被拒（「SWR 扫描进行中」），调频/切模式/切 VFO/SPLIT/记忆回放/功率改动中止扫描（ERR TUNE），发起人断线或外部发射（FT8/CQ/ATR 调谐/PTT）也中止并恢复；<code class="scope-code">has_swr_scan</code> 能力位只在 FT-710 为真。② <strong>CW 解码</strong>（<code class="scope-code">cw_decoder.py</code> + WS <code class="scope-code">cwDecode</code>）：48 kHz RX 音频 → 混频 + 12 倍抽取到 4 kHz → 包络 + 自适应阈值（DEC LVL 1–9）+ 键控计时 → 摩尔斯（A–Z/0–9/标点、SK→*、未知 #），WPM 由最短元素自适应；<code class="scope-code">_audio_rx_loop</code> 喂音频并把解码器计入音频消费者（没有浏览器也喂）；仅 CW-U/CW-L 可用（模式切走自动关），启用时读 <code class="scope-code">KP</code>（300+10n Hz），监听角色允许开关（纯接收）；广播形状 <code class="scope-code">{enabled, level, text, toneHz, wpm}</code>。③ 前端：☰ 菜单 SWR SCAN 面板（瀑布上覆盖层：BW/PWR/TUNER/START/EXIT + 画布 1/1.5/2/3/5 刻度、&lt;2 绿 / 2–3 橙 / &gt;3 红、当前频率游标、最小 SWR 与读数）+ CW 面板（TONE/WPM/DEC LVL/CLR/OFF + 文本）。④ 测试：<code class="scope-code">test_cw_decoder.py</code> 10、<code class="scope-code">test_swr_scan.py</code> 19、<code class="scope-code">test_swr_scan_server.py</code> 9、<code class="scope-code">test_cw_decode_server.py</code> 10；套件 4783/215。</td>
+</tr>
+<tr>
 <td>SDD V3.38</td>
 <td>2026-12-14</td>
 <td>pi</td>
@@ -1325,7 +1331,7 @@ SDD V2.15 | 2026-07-31 | Codex | <strong>Windows TX end-to-end audit and diagnos
 <footer class="scope-footer" style="margin-top: 0;">
     <div class="container">
         <div class="footer-bottom">
-            <p>&copy; 2026 MRRC Modern Project · V3.38 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
+            <p>&copy; 2026 MRRC Modern Project · V3.39 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
         </div>
     </div>
 </footer>

@@ -99,6 +99,7 @@ class _FakeCat:
 
     async def set_ptt(self, on):
         self.calls.append(("set_ptt", on))
+        self.tune_on = bool(on)
         return True
 
 

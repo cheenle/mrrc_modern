@@ -2,7 +2,7 @@
 
 Pure logic (stdlib only, injectable rig / clock / sleep), mirroring the
 SWR SCAN window of the SQ9PD FT-710 Mod V3.1: 101 points across the chosen
-bandwidth around the active VFO, a short low-power CW carrier (``TX2``)
+bandwidth around the active VFO, a short low-power CW carrier (``TX1`` in CW mode)
 at each point, SWR read from the RM6 meter (and RM5 to catch "no power"),
 then mode → frequency → power → tuner → clarifier restored in that order.
 
@@ -33,9 +33,10 @@ FREQ_MAX_HZ = 75_000_000
 #: Mode register for a clean CW carrier (FT-710: CW-U = 0x03).
 CW_MODE_NUM = 0x03
 #: Per-point timings (seconds) — field-tunable; total stays inside 30 s.
-SETTLE_S = 0.05
-KEY_HOLD_S = 0.15
-UNKEY_GAP_S = 0.04
+#: 101 points x ~0.25 s (sleeps + the CAT write/query pacing) = ~25 s.
+SETTLE_S = 0.015
+KEY_HOLD_S = 0.08
+UNKEY_GAP_S = 0.02
 #: RM5 raw below this means no RF power at the measurement point
 #: (FT-710 power calibration: raw 0 / 27 = 0.0 W).
 MIN_POWER_RAW = 30
@@ -267,13 +268,17 @@ class SwrScan:
                 if await ring.set_frequency(hz, vfo) is False:
                     raise SweepError(ERR_RANGE)
                 await self._sleep(self.settle_s)
-                if await ring.set_tune(True) is False:
+                # TX1 (CAT TX on) in CW mode is the carrier: TX2 — what the
+                # TUNE path sends — is Answer-only in the FT-710 CAT manual
+                # and does NOT key the radio (2026-12-14 field: a sweep with
+                # TX2 produced zero RF on every point, RM5 stayed 0).
+                if await ring.set_ptt(True) is False:
                     raise SweepError(ERR_NO_TX)
                 carrier = True
                 await self._sleep(self.key_hold_s)
                 swr_raw = await ring.get_meter("RM6")
                 pwr_raw = await ring.get_meter("RM5")
-                await ring.set_tune(False)
+                await ring.set_ptt(False)
                 carrier = False
                 await self._sleep(self.unkey_gap_s)
                 swr = None
@@ -294,7 +299,7 @@ class SwrScan:
         finally:
             if carrier:
                 try:
-                    await ring.set_tune(False)
+                    await ring.set_ptt(False)
                 except Exception:                         # noqa: BLE001
                     pass
             try:
@@ -327,7 +332,7 @@ class SwrScan:
             if tx is None or not str(tx).strip().endswith(("1", "2")):
                 break
             try:
-                await ring.set_tune(False)
+                await ring.set_ptt(False)
             except Exception:                             # noqa: BLE001
                 pass
             await self._sleep(1.0)

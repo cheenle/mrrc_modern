@@ -21,19 +21,19 @@ class FakeRig:
     """The slice of CatController SwrScan drives, with a call log."""
 
     def __init__(self, swr_raw=100, pwr_raw=80, tuner="AC000",
-                 fail_freq=False, fail_tune=False):
+                 fail_freq=False, fail_ptt=False):
         self.calls = []
         self.freq_a = 7_050_000
         self.freq_b = 7_100_000
         self.mode = 0x01              # LSB
         self.power = 100
-        self.tune_on = False
+        self.ptt_on = False
         self.tuner_state = 0
         self.swr_raw = swr_raw
         self.pwr_raw = pwr_raw
         self.tuner_answer = tuner
         self.fail_freq = fail_freq
-        self.fail_tune = fail_tune
+        self.fail_ptt = fail_ptt
         self.sets = []
 
     async def query(self, cmd, timeout=None):
@@ -47,7 +47,7 @@ class FakeRig:
         if cmd == "CF001":
             return "CF001+0000"
         if cmd == "TX":
-            return "TX2" if self.tune_on else "TX0"
+            return "TX2" if self.ptt_on else "TX0"
         return None
 
     async def get_frequency(self, vfo="A", timeout=None):
@@ -77,11 +77,11 @@ class FakeRig:
         self.power = w
         return True
 
-    async def set_tune(self, on):
-        self.calls.append(("set_tune", on))
-        if on and self.fail_tune:
+    async def set_ptt(self, on):
+        self.calls.append(("set_ptt", on))
+        if on and self.fail_ptt:
             return False
-        self.tune_on = bool(on)
+        self.ptt_on = bool(on)
         return True
 
     async def set_tuner(self, v):
@@ -194,10 +194,10 @@ class SweepHappyPathTests(unittest.TestCase):
         self.assertEqual(snap["message"], "")
         self.assertTrue(all(p["swr"] == 2.0 for p in snap["points"]))
         # every point keyed the carrier and released it
-        keys = [c for c in rig.calls if c[0] == "set_tune"]
+        keys = [c for c in rig.calls if c[0] == "set_ptt"]
         self.assertEqual(len([c for c in keys if c[1] is True]), POINTS)
         self.assertEqual(len([c for c in keys if c[1] is False]), POINTS)
-        self.assertFalse(rig.tune_on)
+        self.assertFalse(rig.ptt_on)
         # mode restored before frequency (the ~700 Hz shift lesson from the mod)
         self.assertEqual(rig.mode, 0x01)
         self.assertEqual(rig.freq_a, 7_050_000)
@@ -271,7 +271,7 @@ class SweepErrorTests(unittest.TestCase):
         self.assertEqual(scan.status, "error")
         self.assertEqual(scan.message, "ERR TIME")
         self.assertLess(len(scan.points), POINTS)
-        self.assertFalse(rig.tune_on)
+        self.assertFalse(rig.ptt_on)
         self.assertEqual(rig.freq_a, 7_050_000)
         self.assertEqual(rig.mode, 0x01)
 
@@ -280,10 +280,10 @@ class SweepErrorTests(unittest.TestCase):
         _run(scan, _params())
         self.assertEqual(scan.status, "error")
         self.assertEqual(scan.message, "ERR RANGE")
-        self.assertFalse(rig.tune_on)
+        self.assertFalse(rig.ptt_on)
 
     def test_radio_refusing_the_carrier_is_err_no_tx(self):
-        scan, rig = self._scan(rig=FakeRig(fail_tune=True))
+        scan, rig = self._scan(rig=FakeRig(fail_ptt=True))
         _run(scan, _params())
         self.assertEqual(scan.status, "error")
         self.assertEqual(scan.message, "ERR NO TX")
@@ -311,7 +311,7 @@ class SweepErrorTests(unittest.TestCase):
         self.assertEqual(scan.status, "error")
         self.assertEqual(scan.message, "ERR TX")
         self.assertGreaterEqual(len(scan.points), 3)
-        self.assertFalse(rig.tune_on)
+        self.assertFalse(rig.ptt_on)
         self.assertEqual(rig.freq_a, 7_050_000)
 
 
@@ -331,7 +331,7 @@ class SweepStopTests(unittest.TestCase):
         asyncio.run(drive())
         self.assertEqual(scan.status, "aborted")
         self.assertLess(len(scan.points), POINTS)
-        self.assertFalse(rig.tune_on)
+        self.assertFalse(rig.ptt_on)
         self.assertEqual(rig.mode, 0x01)
         self.assertEqual(rig.freq_a, 7_050_000)
         self.assertEqual(rig.power, 100)

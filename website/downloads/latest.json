@@ -17,20 +17,20 @@
     "size": 171415253
   },
   "boxLine": {
-    "version": "1.29.22",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.22.tar.gz",
-    "sha256": "f3eb3d514703bcac910bd1e62429f93fe4b5b75d549443956dc871539734cbda",
-    "size": 8848726,
-    "fixpack": "FP108",
-    "notes": "远端 SWR SCAN 与 CW 解码（SQ9PD FT-710 Mod V3.1 的两个核心新功能）：☰ 菜单 SWR SCAN 面板——101 点扫频、TX2 短载波 + RM6/RM5、BW 50k–1M/BAND、PWR 5/10/20、TUNER THRU/ON、30 s 上限、结束恢复模式→频率→功率→天调→CLAR，扫描期间拒绝 PTT/TUNE/CQ；CW 解码——RX 音频 → 文本 / TONE Hz / WPM / DEC LVL 1–9，仅 CW 模式，监听会话也能用。",
+    "version": "1.29.23",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.23.tar.gz",
+    "sha256": "0453888aafde37e4d84ba20ba2c7c832925839135dd6d927209fcc2cb94186fb",
+    "size": 8848932,
+    "fixpack": "FP109",
+    "notes": "SWR SCAN 修复：载波改用 TX1（CW 模式下是等幅载波；TX2 在 FT-710 CAT 手册里是只读 Answer，写它不发射——上次 0 射频 / ERR TIME），单点时序压紧（101 点约 25 s，30 s 上限内）。只改 swr_scan.py。",
     "patch": {
-      "version": "1.29.22",
-      "fixpack": "FP108",
-      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.22.tar.gz",
-      "sha256": "108546cbe5e3f4b96ed5c39642b588825b5c906f1b2c865b7b0caa2386877b3a",
-      "size": 273154,
-      "requires": "1.29.21",
-      "notes": "只在 1.29.21 上用这个小包（267 KB）：SWR SCAN 与 CW 解码（swr_scan.py、cw_decoder.py、server.py、poll_scheduler.py、backends/base.py、backends/ft710/backend.py、static 5 件）。其他版本走整包。"
+      "version": "1.29.23",
+      "fixpack": "FP109",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.23.tar.gz",
+      "sha256": "932b13c9809378c1aa1ac78c5eb5f9bda3f40186f4cc1f3cc0614d0bdbd89e56",
+      "size": 4922,
+      "requires": "1.29.22",
+      "notes": "只在 1.29.22 上用这个 ~5 KB 小包：swr_scan.py（TX1 载波 + 时序压紧）。其他版本走整包。"
     }
   }
 }

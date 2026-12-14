@@ -1,3 +1,20 @@
+## [镜像线 v1.29.23 · FP109] — 2026-12-14 — SWR SCAN：载波改用 TX1（TX2 在 FT-710 上不发射），时序压进 30 s
+
+- **现场**（盒子 MRRC-BG1SB，FP108，22:14 首次扫描）：`SWR scan finished: status=error
+  message=ERR TIME points=75 min=None` —— 75 点、0 个有效 SWR。日志里只有
+  `AC000 / MD03 / PC005 / FA…`，**没有射频**：TUNE 路径用的 `TX2` 在 FT-710 CAT
+  手册里是 `2: RADIO TX ON, CAT TX OFF (Answer)` —— 只读回答值，写它不键控发射；
+  同时 0.395 s/点（sleeps 0.24 + CAT 写/查询节拍 ~0.15）把 101 点撑不进 30 s。
+- **真机探针**（同一盒子，经 Cloud Hub `/WSradio`）：CW-U + 5 W + 7.05 MHz 下
+  `TX1`（CAT TX on，即 PTT 命令）确实起载波 —— 状态推送 `power_meter=47`
+  （RM5，≈7 W）、松键归零；与 mod 手册「切 CW，发射一小段低功率 CW 载波」一致。
+- **修复**（`swr_scan.py`）：载波从 `set_tune`（TX2/TX0）改为 `set_ptt`
+  （TX1/TX0，CW 模式下 = 等幅载波）；`_restore` 的「TX 还在发」复查与 finally
+  释放改 `set_ptt(False)`。单点时序 `SETTLE_S` 0.05→0.015、`KEY_HOLD_S`
+  0.15→0.08、`UNKEY_GAP_S` 0.04→0.02 → 101 点约 25 s（旧配置实测 0.395 s/点）。
+- **测试**：`test_swr_scan.py` FakeRig 改 `set_ptt`（`ptt_on` 断言）、
+  `test_swr_scan_server.py` 的 `_FakeCat.set_ptt` 记状态；30 例全绿。
+
 ## [镜像线 v1.29.22 · FP108] — 2026-12-14 — 远端 SWR SCAN 与 CW 解码：SQ9PD Mod V3.1 的两个核心新功能
 
 - **SWR SCAN（远端天线扫频）**：☰ 菜单 → 瀑布上方覆盖面板。以活动 VFO 为中心

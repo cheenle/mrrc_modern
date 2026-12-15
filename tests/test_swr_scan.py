@@ -263,6 +263,41 @@ class SweepErrorTests(unittest.TestCase):
         self.assertIsNone(scan.min)
         self.assertEqual(scan.message, "ERR NO PWR")
 
+    def test_a_transient_low_power_read_is_retried_while_still_keyed(self):
+        class FlakyRig(FakeRig):
+            def __init__(self):
+                super().__init__(pwr_raw=50)
+                self.rm5 = 0
+
+            async def get_meter(self, meter, timeout=None):
+                if meter == "RM5":
+                    self.rm5 += 1
+                    if self.rm5 == 1:
+                        # first read of the sweep: meter still shows pre-key 0
+                        self.calls.append(("get_meter", meter))
+                        return 0
+                return await super().get_meter(meter, timeout)
+
+        rig = FlakyRig()
+        scan, _ = self._scan(rig=rig)
+        _run(scan, _params())
+        self.assertEqual(scan.status, "done")
+        self.assertEqual(scan.message, "")
+        self.assertTrue(all(p["swr"] == 2.0 for p in scan.points))
+        # the retry happened inside the same key-down: no extra carrier
+        keys = [c for c in rig.calls if c[0] == "set_ptt"]
+        self.assertEqual(len([c for c in keys if c[1] is True]), POINTS)
+        self.assertEqual(len([c for c in keys if c[1] is False]), POINTS)
+
+    def test_a_point_that_stays_below_the_power_floor_is_read_only_three_times(self):
+        scan, rig = self._scan(rig=FakeRig(pwr_raw=10))
+        _run(scan, _params())
+        self.assertEqual(scan.status, "done")
+        self.assertTrue(all(p["swr"] is None for p in scan.points))
+        self.assertEqual(scan.message, "ERR NO PWR")
+        reads = [c for c in rig.calls if c == ("get_meter", "RM5")]
+        self.assertEqual(len(reads), swr_scan.READ_ATTEMPTS * POINTS)
+
     def test_time_limit_aborts_and_still_restores(self):
         rig = FakeRig()
         scan = SwrScan(rig, swr_from_raw=lambda r: r / 50.0, on_update=None,

@@ -17,20 +17,20 @@
     "size": 171415253
   },
   "boxLine": {
-    "version": "1.29.23",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.23.tar.gz",
-    "sha256": "0453888aafde37e4d84ba20ba2c7c832925839135dd6d927209fcc2cb94186fb",
-    "size": 8848932,
-    "fixpack": "FP109",
-    "notes": "SWR SCAN 修复：载波改用 TX1（CW 模式下是等幅载波；TX2 在 FT-710 CAT 手册里是只读 Answer，写它不发射——上次 0 射频 / ERR TIME），单点时序压紧（101 点约 25 s，30 s 上限内）。只改 swr_scan.py。",
+    "version": "1.29.24",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.24.tar.gz",
+    "sha256": "9f403169ec4eed08b119392126d72a27ce27660a10cd5b0db6ebbac4bc4f144b",
+    "size": 8849353,
+    "fixpack": "FP110",
+    "notes": "SWR SCAN 修曲线断点：FT-710 表计 ~100 ms 才更新，单次读 RM5 偶尔仍是发射前的 0；现在载波保持期间最多重读 3 次（间隔 40 ms），仍不合格的点才留空。",
     "patch": {
-      "version": "1.29.23",
-      "fixpack": "FP109",
-      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.23.tar.gz",
-      "sha256": "932b13c9809378c1aa1ac78c5eb5f9bda3f40186f4cc1f3cc0614d0bdbd89e56",
-      "size": 4922,
-      "requires": "1.29.22",
-      "notes": "只在 1.29.22 上用这个 ~5 KB 小包：swr_scan.py（TX1 载波 + 时序压紧）。其他版本走整包。"
+      "version": "1.29.24",
+      "fixpack": "FP110",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.24.tar.gz",
+      "sha256": "d1e12272cae14f05cc032b7f403f8c7c193bb85e9e5d7ea3410389bb90aa6684",
+      "size": 5199,
+      "requires": "1.29.23",
+      "notes": "只在 1.29.23 上用这个 ~5 KB 小包：swr_scan.py（RM5/RM6 读数重试 + MAX_SECONDS 35 s）。其他版本走整包。"
     }
   }
 }

@@ -20,8 +20,9 @@ from typing import Any, Awaitable, Callable, Iterable, Optional
 
 #: 101 points, like the radio-side SWR SCAN window.
 POINTS = 101
-#: Hard ceiling for one sweep (the mod's 30 s limit).
-MAX_SECONDS = 30.0
+#: Hard ceiling for one sweep (the mod's 30 s limit, +5 s headroom for the
+#: meter-read retries below — a clean field sweep is ~28 s).
+MAX_SECONDS = 35.0
 #: BW button choices (Hz); "band" scans the whole amateur band.
 BW_CHOICES: tuple = (50_000, 100_000, 500_000, 1_000_000)
 POWERS: tuple = (5, 10, 20)
@@ -37,6 +38,12 @@ CW_MODE_NUM = 0x03
 SETTLE_S = 0.015
 KEY_HOLD_S = 0.08
 UNKEY_GAP_S = 0.02
+#: Meter reads per point while the carrier stays keyed.  The FT-710 updates
+#: its TX meters on a ~100 ms cadence, so a single RM5 read right after TX1
+#: sometimes still returns the pre-key value (0): 2026-12-15 field, a 5 W
+#: sweep left 10/101 gaps scattered at random (even at SWR 1.02).
+READ_ATTEMPTS = 3
+READ_RETRY_GAP_S = 0.04
 #: RM5 raw below this means no RF power at the measurement point
 #: (FT-710 power calibration: raw 0 / 27 = 0.0 W).
 MIN_POWER_RAW = 30
@@ -276,13 +283,20 @@ class SwrScan:
                     raise SweepError(ERR_NO_TX)
                 carrier = True
                 await self._sleep(self.key_hold_s)
-                swr_raw = await ring.get_meter("RM6")
-                pwr_raw = await ring.get_meter("RM5")
+                swr_raw = pwr_raw = None
+                for attempt in range(READ_ATTEMPTS):
+                    pwr_raw = await ring.get_meter("RM5")
+                    if pwr_raw is not None and pwr_raw >= MIN_POWER_RAW:
+                        swr_raw = await ring.get_meter("RM6")
+                        if swr_raw is not None:
+                            break
+                    if attempt + 1 < READ_ATTEMPTS:
+                        await self._sleep(READ_RETRY_GAP_S)
                 await ring.set_ptt(False)
                 carrier = False
                 await self._sleep(self.unkey_gap_s)
                 swr = None
-                if pwr_raw is not None and pwr_raw < MIN_POWER_RAW:
+                if pwr_raw is None or pwr_raw < MIN_POWER_RAW:
                     message = message or ERR_NO_PWR
                 elif swr_raw is not None:
                     swr = self._swr(swr_raw)

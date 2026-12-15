@@ -166,7 +166,18 @@ class CivModelProfile:
 
     @property
     def transceive_cmd(self) -> bytes:
-        """Full CI-V 'CI-V Transceive ON' command for this model."""
+        """Full CI-V 'CI-V Transceive ON' command for this model.
+
+        An empty ``transceive_item`` means **send nothing**, not "send
+        ``1A 05 01``": the connect path checks this value for truthiness
+        precisely so a radio whose item number nobody published (the Xiegu
+        G7250/G90 profiles carry ``b""``) is polled instead of being written a
+        guessed ``1A 05`` payload that could set an unrelated parameter.
+        Returning a short frame here silently undid that guard — caught by the
+        simulated-G90 byte-pipe test on 2026-12-12.
+        """
+        if not self.transceive_item:
+            return b""
         return bytes((0x1A, 0x05)) + bytes(self.transceive_item) + b"\x01"
 
     def attenuator_labels(self) -> dict:

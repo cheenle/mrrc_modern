@@ -478,8 +478,13 @@ class G90Backend(AddressDiscoveryMixin, IC7300Backend):
             has_split=False,
             # No CI-V 0x27 waveform on this radio: the waterfall is the S-meter
             # synthesiser, exactly like the Yaesu ASCII-CAT family without a
-            # scope (`set_scope_*` must not send anything).
+            # scope (`set_scope_*` must not send anything).  The span table goes
+            # with it — advertising the IC-7300's eight spans on a radio that
+            # has no scope is data the UI would be right to trust and wrong to
+            # draw (the FT-891's capabilities ship `{}` for the same reason).
             scope_type="none",
+            scope_spans={},
+            scope_speeds=(),
         )
 
     def settings_poll_items(self) -> list:

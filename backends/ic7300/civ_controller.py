@@ -862,7 +862,7 @@ class CivController:
     async def _probe_mode_with_data(self) -> Optional[bool]:
         """Ask the radio once whether it understands 0x26; cache the answer.
 
-        A radio that refuses keeps working through 0x06 — it just cannot be put
+        A radio that refuses keeps working through 0x01 — it just cannot be put
         into a data mode from here, which on a G90 means the ACC line input may
         stay unselected while transmitting.  That is said out loud once instead
         of being discovered as "carrier, no audio".
@@ -886,7 +886,7 @@ class CivController:
         if not ok:
             logger.warning(
                 "%s does not answer CI-V 0x26 (mode + data) — this firmware "
-                "predates it. Falling back to 0x06: mode changes work, but a "
+                "predates it. Falling back to 0x01: mode changes work, but a "
                 "data mode (USB-D/LSB-D) cannot be selected from here, and the "
                 "radio only routes its ACC input while in a data mode.",
                 self._model)

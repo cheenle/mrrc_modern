@@ -296,6 +296,226 @@ class G90AddressProbeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(_attempted(), [0x88])
 
 
+class _FakeG90Radio:
+    """Simulated G90: the documented CI-V subset, in memory.
+
+    Every reply shape comes from the vendor manual's CAT tables (0x03/0x04
+    frequency+mode, 0x15 02/11/12 meters, 0x11 attenuator switch, 0x16 02
+    preamp, 0x26 mode+data+filter, 0x1C 00 PTT / 0x1C 01 ATU).  The point of
+    the exercise is the wire, not the simulation: driving the real
+    ``CivController`` through a byte pipe is what catches "the probe asked the
+    wrong thing" or "the reply key never matched".
+    """
+
+    ADDR = 0x70
+
+    def __init__(self, *, supports_26=True):
+        from backends.ic7300.civ_codec import build_frame, encode_freq_bcd
+        self._build = build_frame
+        self._encode_freq = encode_freq_bcd
+        self.supports_26 = supports_26
+        self.freq = 7_074_000
+        self.mode = 0x01
+        self.data_mode = 0x00
+        self.fil = 1
+        self.att = 0
+        self.preamp = 0
+        self.ptt = 0
+        self.tuner = 0
+        self.s_meter_raw = 120          # → "S9" on the X108G curve
+        self.po_raw = 50
+        self.swr_raw = 12
+        #: Every frame the radio received, as (command, data).
+        self.writes: list = []
+
+    # ── Wire ───────────────────────────────────────────────────────
+    def _bcd(self, value: int) -> bytes:
+        if value < 100:
+            return bytes((int(f"{value:02d}", 16),))
+        return bytes((value // 100, int(f"{value % 100:02d}", 16)))
+
+    def handle(self, frame: bytes) -> list:
+        body = frame[2:]            # preamble is 2 bytes: then to, from, cmd
+        cmd, data = body[2], body[3:-1]
+        self.writes.append((cmd, data))
+        reply = self._reply(cmd, data)
+        if reply is None:
+            return []
+        return [self._build(reply[0], reply[1], to=0xE0, from_addr=self.ADDR)]
+
+    def _reply(self, cmd: int, data: bytes):
+        if cmd == 0x03:
+            return 0x03, self._encode_freq(self.freq)
+        if cmd == 0x04:
+            return 0x04, bytes((self.mode, self.fil))
+        if cmd == 0x15 and data[:1] == b"\x02":
+            return 0x15, b"\x02" + self._bcd(self.s_meter_raw)
+        if cmd == 0x15 and data[:1] == b"\x11":
+            return 0x15, b"\x11" + self._bcd(self.po_raw)
+        if cmd == 0x15 and data[:1] == b"\x12":
+            return 0x15, b"\x12" + self._bcd(self.swr_raw)
+        if cmd == 0x14 and data[:1] == b"\x0a":
+            return 0x14, b"\x0a" + self._bcd(128)
+        if cmd == 0x11:
+            if len(data) == 0:
+                return 0x11, bytes((self.att,))
+            self.att = 1 if data[0] else 0
+            return None
+        if cmd == 0x16 and data[:1] == b"\x02":
+            if len(data) > 1:                       # set 16 02 <0/1>
+                self.preamp = data[1]
+                return None
+            return 0x16, b"\x02" + bytes((self.preamp,))
+        if cmd == 0x26:
+            if not self.supports_26:
+                return None
+            if len(data) == 1:                          # read: 26 <vfo>
+                return 0x26, bytes((data[0], self.mode, self.data_mode, self.fil))
+            self.mode, self.data_mode, self.fil = data[1], data[2], data[3]
+            return None
+        if cmd == 0x01:                                 # legacy mode set
+            self.mode, self.fil = data[0], data[1]
+            self.data_mode = 0x00
+            return None
+        if cmd == 0x1C and data[:1] == b"\x00":
+            self.ptt = data[1] if len(data) > 1 else self.ptt
+            return None
+        if cmd == 0x1C and data[:1] == b"\x01":
+            self.tuner = data[1] if len(data) > 1 else self.tuner
+            return None
+        return None
+
+
+class _LoopbackTransport:
+    """The serial-port shape ``CivController`` reads and writes."""
+
+    def __init__(self, radio: _FakeG90Radio):
+        import threading
+        self._radio = radio
+        self._out = bytearray()
+        self._lock = threading.Lock()
+
+    def open(self):
+        pass
+
+    @property
+    def is_open(self) -> bool:
+        return True
+
+    def flush(self):
+        pass
+
+    def reset_input_buffer(self):
+        with self._lock:
+            self._out.clear()
+
+    def write(self, data: bytes) -> int:
+        for reply in self._radio.handle(bytes(data)):
+            with self._lock:
+                self._out.extend(reply)
+        return len(data)
+
+    def read(self, n: int) -> bytes:
+        import time
+        deadline = time.monotonic() + 0.02
+        while time.monotonic() < deadline:
+            with self._lock:
+                if self._out:
+                    chunk = bytes(self._out[:n])
+                    del self._out[:n]
+                    return chunk
+            time.sleep(0.002)
+        return b""
+
+    def close(self):
+        pass
+
+
+class SimulatedRadioTests(unittest.IsolatedAsyncioTestCase):
+    """End-to-end over a byte pipe: the whole G90 path, offline."""
+
+    async def _connected(self, *, supports_26=True, timeout=0.3):
+        from backends.ic7300.civ_profiles import PROFILES as _  # noqa: F401
+        radio = _FakeG90Radio(supports_26=supports_26)
+        transport = _LoopbackTransport(radio)
+        profile = xiegu_profiles.get_profile("g90")
+        civ = CivController("sim", 19200, civ_addr=_FakeG90Radio.ADDR,
+                            transceive_cmd=profile.transceive_cmd,
+                            profile=profile, att_steps=profile.att_steps,
+                            query_timeout=timeout, transport=transport)
+        self.assertTrue(await civ.connect())
+        return radio, civ
+
+    async def test_connect_sends_no_guessed_transceive_item(self):
+        """`transceive_item=b""` 的意思是「不发」，不是「发 1A 05 01」。"""
+        radio, civ = await self._connected()
+        try:
+            self.assertEqual([w for w in radio.writes if w[0] == 0x1A], [])
+        finally:
+            await civ.disconnect()
+
+    async def test_the_probe_asks_the_right_question(self):
+        radio, civ = await self._connected()
+        try:
+            self.assertTrue(civ._mode_with_data_ok)
+            self.assertIn((0x26, b"\x00"), radio.writes)
+        finally:
+            await civ.disconnect()
+
+    async def test_mode_and_filter_keep_the_data_flag(self):
+        radio, civ = await self._connected()
+        try:
+            await civ.set_mode(0x01)
+            self.assertEqual(radio.writes[-1], (0x26, bytes((0x00, 0x01, 0x01, 1))))
+            self.assertEqual((radio.mode, radio.data_mode), (0x01, 0x01))
+            await civ.set_filter_width(2)
+            self.assertEqual(radio.writes[-1], (0x26, bytes((0x00, 0x01, 0x01, 2))))
+            self.assertEqual((radio.data_mode, radio.fil), (0x01, 2))
+            await civ.set_mode(0x03)                     # CW 不带 data 位
+            self.assertEqual(radio.writes[-1], (0x26, bytes((0x00, 0x03, 0x00, 2))))
+        finally:
+            await civ.disconnect()
+
+    async def test_attenuator_and_meters_round_trip(self):
+        radio, civ = await self._connected()
+        try:
+            await civ.set_attenuator(1)
+            self.assertEqual(radio.writes[-1], (0x11, b"\x01"))
+            self.assertEqual(await civ._get_attenuator(), 1)
+            await civ.set_attenuator(0)
+            self.assertEqual(await civ._get_attenuator(), 0)
+            self.assertEqual(await civ.get_s_meter(), 120)
+            self.assertEqual(await civ.get_meter("po"), 50)
+            self.assertEqual(await civ.get_meter("swr"), 12)
+        finally:
+            await civ.disconnect()
+
+    async def test_ptt_and_atu_go_through_the_gate(self):
+        radio, civ = await self._connected()
+        try:
+            backend = create_backend("g90", "/dev/null")
+            backend._civ = civ
+            with mock.patch.object(config, "ALLOW_UNVERIFIED_TX", False, create=True):
+                self.assertFalse(await backend.set_ptt(True))
+            self.assertNotIn((0x1C, b"\x00\x01"), radio.writes)
+            with mock.patch.object(config, "ALLOW_UNVERIFIED_TX", True, create=True):
+                self.assertTrue(await backend.set_ptt(True))
+            self.assertEqual(radio.writes[-1], (0x1C, b"\x00\x01"))
+            await civ.set_tune(True)
+            self.assertEqual(radio.writes[-1], (0x1C, b"\x01\x02"))
+        finally:
+            await civ.disconnect()
+
+    async def test_an_old_firmware_falls_back_to_the_legacy_mode_form(self):
+        radio, civ = await self._connected(supports_26=False)
+        try:
+            self.assertFalse(civ._mode_with_data_ok)
+            await civ.set_mode(0x01)
+            self.assertEqual(radio.writes[-1], (0x01, bytes((0x01, 1))))
+        finally:
+            await civ.disconnect()
+
+
 class RegistryTests(unittest.TestCase):
     def test_every_registered_ci_v_model_declares_its_own_addresses(self):
         """画像缺候选的机型会在 19200 上白试别人的地址。"""

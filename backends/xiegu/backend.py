@@ -58,6 +58,7 @@ from typing import Optional
 import config
 from backends.base import RadioCapabilities
 from backends.ic7300.backend import IC7300Backend
+from backends.ic7300.civ_codec import MODE_DATA_FLAG
 from backends.ic7300.civ_controller import CivController
 from backends.xiegu.base import AddressDiscoveryMixin
 from backends.xiegu.xiegu_profiles import (
@@ -407,6 +408,8 @@ class G90Backend(AddressDiscoveryMixin, IC7300Backend):
             raise ValueError(f"bad baud rate: {baud_rate!r}") from exc
         #: CI-V address that actually answered (None until connect succeeds).
         self.resolved_civ_addr = None
+        #: One warning per process for "plain SSB does not carry our audio".
+        self._plain_ssb_warned = False
         # The base class built a controller without the profile's reply
         # timeout; this radio needs the 1 s one (see the profile).
         self._civ = self._make_controller(self._profile.civ_addr)
@@ -517,7 +520,36 @@ class G90Backend(AddressDiscoveryMixin, IC7300Backend):
         return [(key, getter) for key, getter in super().slow_poll_items()
                 if key != "mic_gain"]
 
+    #: UI mode cycle.  LSB/USB and LSB-D/USB-D are separate choices: the
+    #: vendor manual lists all eight combinations, and the operator who wants
+    #: the hand mic (plain SSB) or the ACC line input (data mode) has to be
+    #: able to pick.  The data variants sit right after their plain sibling.
+    _UI_MODE_ORDER = ("LSB", "LSB-D", "USB", "USB-D", "CW-U", "CW-L", "AM", "FM")
+
     @property
     def ui_modes(self) -> list:
-        """Mode cycle: no RTTY on this radio (its list is SSB/CW/AM/FM)."""
-        return [m for m in super().ui_modes if m != "RTTY-L"]
+        """Mode cycle: no RTTY on this radio, plus the two data modes."""
+        names = self._profile.mode_name_to_num
+        return [m for m in self._UI_MODE_ORDER if m in names]
+
+    async def set_mode(self, mode_num: int) -> bool:
+        """Set the mode, and say once when plain SSB leaves the ACC path.
+
+        Only a *data* mode (USB-D/LSB-D) makes a G90 take ACC LINE IN as the
+        transmit audio input and mute the hand mic; in plain USB/LSB the radio
+        records from the microphone and the browser's audio never leaves the
+        sound card.  That is the operator's call to make, not a hidden state —
+        so choosing it gets one clear warning instead of a silent carrier.
+        """
+        register = mode_num & 0xFF
+        plain_ssb = not (mode_num & MODE_DATA_FLAG) and register in (0x00, 0x01)
+        if plain_ssb and not self._plain_ssb_warned:
+            self._plain_ssb_warned = True
+            logger.warning(
+                "Xiegu G90: selected plain %s — the radio only routes ACC LINE "
+                "IN (the sound card our transmit audio comes from) while in a "
+                "*data* mode. Use %s-D for computer audio; plain SSB is for "
+                "the hand mic.",
+                "LSB" if register == 0x00 else "USB",
+                "LSB" if register == 0x00 else "USB")
+        return await super().set_mode(mode_num)

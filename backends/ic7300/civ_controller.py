@@ -45,7 +45,7 @@ from backends.ic7300.civ_codec import (
     encode_freq_bcd, decode_freq_bcd,
     encode_level_bcd, decode_level_bcd,
     encode_bcd_byte, decode_bcd_byte,
-    is_echo, parse_scope_segment,
+    is_echo, parse_scope_segment, MODE_DATA_FLAG,
     CONTROLLER_ADDR, SCOPE_CMD, SCOPE_SUB_DATA,
 )
 from backends.ic7300.config_ic7300 import (
@@ -849,16 +849,21 @@ class CivController:
         mic while the ACC input carrying our audio is no longer selected.
         """
         p = self._profile
+        register = mode_num & 0xFF
+        wants_data = bool(mode_num & MODE_DATA_FLAG)
         if (p is not None and p.mode_set_with_data
                 and self._mode_with_data_ok is not False):
-            data_flag = 0x01 if (p.ssb_data_mode
-                                 and (mode_num & 0xFF) in SSB_MODE_REGS) else 0x00
+            # An explicit 0x100|reg asks for the data flag; ``ssb_data_mode``
+            # is the older "every SSB set carries it" switch, kept for profiles
+            # that do not enumerate the data variants as their own modes.
+            data_flag = 0x01 if (wants_data or (
+                p.ssb_data_mode and register in SSB_MODE_REGS)) else 0x00
             return await self.send_set_command(
                 bytes((CMD_VFO_MODE_DATA, MODE_WITH_DATA_VFO,
-                       mode_num & 0xFF, data_flag, fil)))
+                       register, data_flag, fil)))
         cmd = (p.fallback_mode_set_cmd if p is not None else CMD_SET_MODE)
         return await self.send_set_command(
-            bytes((cmd, mode_num & 0xFF, fil)))
+            bytes((cmd, register, fil)))
 
     async def _probe_mode_with_data(self) -> Optional[bool]:
         """Ask the radio once whether it understands 0x26; cache the answer.
@@ -893,7 +898,38 @@ class CivController:
                 self._model)
         return ok
 
+    @staticmethod
+    def _parse_mode_with_data(data: bytes) -> Optional[tuple]:
+        """Decode a ``26 <vfo>`` reply into ``(mode, data_flag, filter)``.
+
+        Two shapes are in the wild and both are accepted: the manual's
+        "3 chars" (mode, data, filter) and the Icom/Hamlib form that echoes
+        the VFO byte first (26 00 mode data filter — `icom_get_mode_x26`
+        reads `modebuf[2]`/`modebuf[4]`).  Length decides, so the ambiguity
+        of a leading 0x00 mode byte cannot bite.
+        """
+        if data is None:
+            return None
+        if len(data) >= 4 and data[0] == MODE_WITH_DATA_VFO:
+            return data[1], data[2], data[3]
+        if len(data) == 3:
+            return data[0], data[1], data[2]
+        return None
+
     async def get_mode(self, timeout: Optional[float] = None) -> Optional[int]:
+        p = self._profile
+        if (p is not None and p.mode_set_with_data
+                and self._mode_with_data_ok is not False):
+            # The data flag is only visible through 0x26 — `04` answers the
+            # same register for USB and USB-D (G90 manual Table 3 note).
+            raw = await self._query_data(CMD_VFO_MODE_DATA, MODE_WITH_DATA_VFO,
+                                         timeout=timeout)
+            parsed = self._parse_mode_with_data(raw)
+            if parsed is not None:
+                mode, data_flag, fil = parsed
+                if 1 <= fil <= 3:
+                    self._fil = fil
+                return (mode | MODE_DATA_FLAG) if data_flag else mode
         data = await self._query_data(CMD_READ_MODE, timeout=timeout)
         if data is None or not data:
             return None

@@ -126,7 +126,8 @@ class G90ProfileTests(unittest.TestCase):
         self.assertEqual(p.query_timeout_s, 1.0)
         self.assertTrue(p.att_is_on_off)
         self.assertTrue(p.mode_set_with_data)
-        self.assertTrue(p.ssb_data_mode)
+        # data 位现在由模式号自己带（0x100|reg），不再全局强开
+        self.assertFalse(p.ssb_data_mode)
         # 没有文档的 1A 05 项：空载荷让控制器跳过 Transceive，而不是猜一个。
         self.assertEqual(p.transceive_item, b"")
 
@@ -138,7 +139,17 @@ class G90ProfileTests(unittest.TestCase):
         for absent in ("6m", "4m", "2m", "70cm"):
             self.assertNotIn(absent, names)
         self.assertEqual(set(p.mode_num_to_name.values()),
-                         {"LSB", "USB", "AM", "CW-U", "CW-L", "FM"})
+                         {"LSB", "USB", "LSB-D", "USB-D", "AM", "CW-U", "CW-L", "FM"})
+        # 手册 Table 3 的八行：0x00/0x01 配 data=0 是普通 SSB，配 data=1 是 -D
+        from backends.ic7300.civ_codec import MODE_DATA_FLAG
+        self.assertEqual(p.mode_name_to_num["LSB"], 0x00)
+        self.assertEqual(p.mode_name_to_num["LSB-D"], MODE_DATA_FLAG | 0x00)
+        self.assertEqual(p.mode_name_to_num["USB"], 0x01)
+        self.assertEqual(p.mode_name_to_num["USB-D"], MODE_DATA_FLAG | 0x01)
+        # -D 档也要有自己的滤波宽度，否则 UI 按名字查表会空
+        for name in ("LSB-D", "USB-D"):
+            self.assertEqual(p.fil_default_widths_hz[name],
+                             p.fil_default_widths_hz[name[:-2]])
 
     def test_rated_power_and_s_meter_curve(self):
         p = xiegu_profiles.get_profile("g90")
@@ -203,9 +214,10 @@ class G90CapabilityTests(unittest.TestCase):
         for present in ("filter_width", "attenuator", "preamp", "rf_power"):
             self.assertIn(present, fields)
 
-    def test_ui_modes_have_no_rtty(self):
+    def test_ui_modes_offer_plain_and_data_ssb(self):
+        """面板/网页都能选：USB、USB-D、LSB、LSB-D，且没有 RTTY。"""
         self.assertEqual(self._backend().ui_modes,
-                         ["LSB", "USB", "CW-U", "AM", "FM"])
+                         ["LSB", "LSB-D", "USB", "USB-D", "CW-U", "CW-L", "AM", "FM"])
 
     def test_unverified_model_is_tx_gated(self):
         backend = self._backend()
@@ -487,7 +499,9 @@ class SimulatedRadioTests(unittest.IsolatedAsyncioTestCase):
     async def test_mode_and_filter_keep_the_data_flag(self):
         radio, civ = await self._connected()
         try:
-            await civ.set_mode(0x01)
+            from backends.ic7300.civ_codec import MODE_DATA_FLAG
+            usb_d = MODE_DATA_FLAG | 0x01
+            await civ.set_mode(usb_d)
             self.assertEqual(radio.writes[-1], (0x26, bytes((0x00, 0x01, 0x01, 1))))
             self.assertEqual((radio.mode, radio.data_mode), (0x01, 0x01))
             await civ.set_filter_width(2)
@@ -495,6 +509,15 @@ class SimulatedRadioTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((radio.data_mode, radio.fil), (0x01, 2))
             await civ.set_mode(0x03)                     # CW 不带 data 位
             self.assertEqual(radio.writes[-1], (0x26, bytes((0x00, 0x03, 0x00, 2))))
+            # 普通 USB 现在也走得到：data=0，不是 -D
+            await civ.set_mode(0x01)
+            self.assertEqual(radio.writes[-1], (0x26, bytes((0x00, 0x01, 0x00, 2))))
+            self.assertEqual(radio.data_mode, 0x00)
+            # 读回带 data 位：USB-D 回来还是 USB-D
+            await civ.set_mode(usb_d)
+            self.assertEqual(await civ.get_mode(), usb_d)
+            await civ.set_mode(0x01)
+            self.assertEqual(await civ.get_mode(), 0x01)
         finally:
             await civ.disconnect()
 
@@ -532,11 +555,51 @@ class SimulatedRadioTests(unittest.IsolatedAsyncioTestCase):
         """回落是 06（手册说它会刷新面板显示），不是 Icom 家族的 01。"""
         radio, civ = await self._connected(supports_26=False)
         try:
+            from backends.ic7300.civ_codec import MODE_DATA_FLAG
             self.assertFalse(civ._mode_with_data_ok)
-            await civ.set_mode(0x01)
+            await civ.set_mode(MODE_DATA_FLAG | 0x01)   # USB-D 在旧固件上只能退成 USB
             self.assertEqual(radio.writes[-1], (0x06, bytes((0x01, 1))))
+            self.assertEqual(radio.data_mode, 0x00)
         finally:
             await civ.disconnect()
+
+
+class ModeReadbackTests(unittest.TestCase):
+    """0x26 的读回帧有两种在外的形状，两种都得认。"""
+
+    def test_icom_shape_with_vfo_echo(self):
+        parsed = CivController._parse_mode_with_data(
+            bytes((0x00, 0x01, 0x01, 0x02)))
+        self.assertEqual(parsed, (0x01, 0x01, 0x02))
+
+    def test_manual_shape_without_echo(self):
+        parsed = CivController._parse_mode_with_data(bytes((0x01, 0x01, 0x02)))
+        self.assertEqual(parsed, (0x01, 0x01, 0x02))
+
+    def test_short_garbage_is_ignored(self):
+        self.assertIsNone(CivController._parse_mode_with_data(b"\x01"))
+        self.assertIsNone(CivController._parse_mode_with_data(b""))
+
+
+class PlainSsbWarningTests(unittest.IsolatedAsyncioTestCase):
+    async def test_plain_ssb_warns_once_and_usb_d_does_not(self):
+        import logging
+        from backends.ic7300.civ_codec import MODE_DATA_FLAG
+        backend = create_backend("g90", "/dev/null")
+        sent = []
+        backend._civ.send_set_command = mock.AsyncMock(
+            side_effect=lambda cmd: sent.append(bytes(cmd)) or True)
+        with self.assertLogs("xiegu.backend", level="WARNING") as logs:
+            await backend.set_mode(0x01)                 # plain USB → 警告
+            await backend.set_mode(0x00)                 # 再来一次不重复
+        hits = [l for l in logs.output if "ACC LINE IN" in l]
+        self.assertEqual(len(hits), 1, logs.output)
+        self.assertEqual(sent[0], bytes((0x26, 0x00, 0x01, 0x00, backend._civ._fil)))
+        backend._plain_ssb_warned = False
+        logging.getLogger("xiegu.backend")
+        with self.assertNoLogs("xiegu.backend", level="WARNING"):
+            await backend.set_mode(MODE_DATA_FLAG | 0x01)
+        self.assertEqual(sent[-1], bytes((0x26, 0x00, 0x01, 0x01, backend._civ._fil)))
 
 
 class RegistryTests(unittest.TestCase):

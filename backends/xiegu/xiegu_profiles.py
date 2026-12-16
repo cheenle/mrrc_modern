@@ -37,6 +37,7 @@ the three unverified Icom models.
 """
 from __future__ import annotations
 
+from backends.ic7300.civ_codec import MODE_DATA_FLAG
 from backends.ic7300.civ_profiles import CivModelProfile, MeterCal
 from backends.ic7300.config_ic7300 import (
     BANDS as ICOM_BANDS,
@@ -147,16 +148,39 @@ _G90_S_METER_CAL = (
 
 # HF only: 0.5-30 MHz receive, HF + 60 m transmit.  **No 6 m** — a G90 on a
 # 50 MHz band button would transmit outside its front end.
-_G90_BANDS = tuple(dict(b) for b in ICOM_BANDS if b["name"] in {
+#
+# Each band names its default SSB **data mode** (LSB-D below 10 MHz, USB-D
+# above): a band change on this radio lands in plain USB/LSB otherwise, and
+# plain SSB does not route ACC LINE IN, so the operator's very next PTT would
+# be a carrier with no audio.  server.py's band handler reads ``band["mode"]``
+# first (the FT-710's 60 m row uses the same hook), so this is data, not a
+# model branch.
+def _g90_band(band: dict) -> dict:
+    out = dict(band)
+    out["mode"] = "LSB-D" if band["default_freq"] < 10_000_000 else "USB-D"
+    return out
+
+
+_G90_BANDS = tuple(_g90_band(b) for b in ICOM_BANDS if b["name"] in {
     "160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m",
 })
 
 # No RTTY and no WFM on this radio (Hamlib G90_ALL_RX_MODES).  CW-L stays
 # reachable by name — the radio can be put in CW-R on its panel — it is just
 # not in the UI cycle.
+#
+# **USB-D / LSB-D are their own entries** (``MODE_DATA_FLAG | register``), not
+# a hidden flag: the vendor extended manual's Table 3 lists eight combinations
+# — mode 0x00/0x01 with data 0x00 is plain LSB/USB, the same register with
+# data 0x01 is LSB-D/USB-D — and the operator has to be able to choose.  The
+# data mode is what routes ACC LINE IN to the transmitter (the hand mic is
+# muted there), so it is the *default* choice in the UI cycle, not the only
+# one.
 _G90_MODES = {
     0x00: "LSB",
+    MODE_DATA_FLAG | 0x00: "LSB-D",
     0x01: "USB",
+    MODE_DATA_FLAG | 0x01: "USB-D",
     0x02: "AM",
     0x03: "CW-U",
     0x05: "FM",
@@ -169,7 +193,9 @@ _G90_MODES = {
 # what the first hardware session has to answer — see the design's §7.
 _G90_FILTERS_HZ = {
     "LSB": (2400, 1800, 3000),
+    "LSB-D": (2400, 1800, 3000),
     "USB": (2400, 1800, 3000),
+    "USB-D": (2400, 1800, 3000),
     "CW-U": (500, 250, 1200),
     "CW-L": (500, 250, 1200),
     "AM": (6000, 3000, 9000),
@@ -263,8 +289,13 @@ PROFILES: dict[str, CivModelProfile] = {
         # G90 firmware v1.8 (2023-05-12) added 0x25/0x26.  Without 0x26 there is
         # no way to select a data mode from CAT — and only a data mode makes the
         # radio take ACC LINE IN as transmit audio (the hand mic is muted).
+        #
+        # ``ssb_data_mode`` stays OFF now that USB/USB-D are separate entries:
+        # the data bit comes from the mode number (MODE_DATA_FLAG) so a plain
+        # USB/LSB choice really sends data=0 — forcing the flag here would make
+        # the two entries indistinguishable on the wire.
         mode_set_with_data=True,
-        ssb_data_mode=True,
+        ssb_data_mode=False,
         # The G90 extended manual (v1.0.0, command 0x06): "Set active mode.
         # (06 preferred over 01 as it updates the displayed mode on the radio)"
         # — so the pre-v1.8 fallback uses 0x06, not the 0x01 the Icom family

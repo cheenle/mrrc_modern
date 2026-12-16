@@ -29,7 +29,7 @@ from typing import Optional
 from config import NARROW_MODES, _interp
 
 from backends.ic7300.civ_codec import (
-    SCOPE_AMPLITUDE_MAX, SCOPE_MAX_SEGMENTS, SCOPE_WAVEFORM_LEN,
+    MODE_DATA_FLAG, SCOPE_AMPLITUDE_MAX, SCOPE_MAX_SEGMENTS, SCOPE_WAVEFORM_LEN,
 )
 from backends.ic7300.config_ic7300 import (
     ALC_CAL, BANDS as IC7300_BANDS, COMP_CAL, CURRENT_CAL,

@@ -47,6 +47,13 @@ RADIO_ADDR = 0x94               # IC-7300 factory default CI-V address
 OK = 0xFB                       # command accepted (reply body)
 NG = 0xFA                       # command rejected (reply body)
 
+#: ``mode_num | MODE_DATA_FLAG`` means "this CI-V mode **with the data flag
+#: set**" — the G90's USB-D / LSB-D are not separate registers there, they are
+#: ``0x01`` / ``0x00`` with ``<data> = 1`` (vendor extended manual Table 3).
+#: Mode registers are 0x00-0x0F, so bit 8 cannot collide; the controller
+#: splits it back into ``<mode> <data>`` on the wire and re-joins it on read.
+MODE_DATA_FLAG = 0x100
+
 # Parser guard: a frame longer than this without FD is treated as garbage and
 # the parser resyncs on the next preamble.
 #

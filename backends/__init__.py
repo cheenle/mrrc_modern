@@ -57,6 +57,12 @@ _BACKENDS = {
     # so there is no per-model table to drift.  Unverified: TX gated behind
     # MRRC_ALLOW_UNVERIFIED_TX.
     "flex": ("backends.flex.backend", "FlexBackend"),
+    # Kenwood ASCII-CAT family (design 2026-12-16): TS-590S (USB virtual COM +
+    # built-in USB sound card, 115200 8N1) and TS-450SAT (6-pin TTL CAT via
+    # IF-232C-class converter, 4800 8N2 + RTS/CTS, external sound card).
+    # Unverified: TX gated behind MRRC_ALLOW_UNVERIFIED_TX.
+    "ts590": ("backends.kenwood.backend", "TS590Backend"),
+    "ts450": ("backends.kenwood.backend", "TS450Backend"),
 }
 
 
@@ -123,6 +129,7 @@ def model_verification() -> dict:
     from backends.ic7300.civ_profiles import get_profile as civ_profile
     from backends.yaesu.yaesu_profiles import get_profile as yaesu_profile
     from backends.xiegu.xiegu_profiles import get_profile as xiegu_profile
+    from backends.kenwood.kenwood_profiles import get_profile as kenwood_profile
 
     out = {}
     for key, (module, _cls) in _BACKENDS.items():
@@ -132,6 +139,8 @@ def model_verification() -> dict:
             profile = civ_profile(key)
         elif module == "backends.xiegu.backend":
             profile = xiegu_profile(key)
+        elif module == "backends.kenwood.backend":
+            profile = kenwood_profile(key)
         elif module in ("backends.sunsdr.backend", "backends.flex.backend"):
             # No profile module on the native backends — the module itself
             # carries the display name and the verification flag.

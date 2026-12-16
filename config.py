@@ -349,6 +349,12 @@ _DEFAULT_BAUD_BY_MODEL = {
     # FlexRadio (design 2026-11-15): TCP 4992 + UDP, no serial port.  The value
     # is inert; the entry exists because this table is registry-derived.
     "flex": 115200,
+    # Kenwood ASCII-CAT family (design 2026-12-16):
+    #   ts590: TS-590 菜单 62 出厂 115200 8N1 (USB 虚拟 COM; Hamlib ts590.c caps
+    #          4800-115200; 阶梯会自动试其余档位，4800 配 2 stop bits)
+    #   ts450: Hamlib ts450s.c serial_rate_max=4800 (1200/2400/4800 8N2 RTS/CTS)
+    "ts590": 115200,
+    "ts450": 4800,
 }
 DEFAULT_BAUD_RATE = _DEFAULT_BAUD_BY_MODEL.get(RADIO_MODEL, 38400)
 

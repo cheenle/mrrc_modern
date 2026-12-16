@@ -48,14 +48,17 @@ DEFAULT_UNIT = "mrrc-modern"
 
 
 def unverified_models() -> frozenset[str]:
-    """Registry keys whose tables have no hardware evidence (AD-019)."""
-    from backends.ic7300.civ_profiles import get_profile as icom_profile
-    from backends.ic7300.civ_profiles import known_models as icom_models
-    from backends.yaesu.yaesu_profiles import PROFILES as yaesu_profiles
+    """Registry keys whose tables have no hardware evidence (AD-019).
 
-    out = {m for m in icom_models() if not icom_profile(m).verified}
-    out |= {m for m, p in yaesu_profiles.items() if not p.verified}
-    return frozenset(out)
+    Derived from the single source (``backends.model_verification()``) rather
+    than re-reading each family's tables: the hand-written copy had already
+    missed the Xiegu G90, and a new family (Kenwood, 2026-12-16) would have
+    been missed the same way.
+    """
+    from backends import model_verification
+
+    return frozenset(m for m, info in model_verification().items()
+                     if not info.get("verified"))
 
 
 def _parse_env_text(text: str) -> dict[str, str]:

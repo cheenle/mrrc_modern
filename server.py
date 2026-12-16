@@ -5431,6 +5431,8 @@ def diag_tool_for(caps) -> str:
         return "_diag_sunsdr.py"
     if model == "flex":
         return "_diag_flex.py"
+    if model in ("ts590", "ts450"):
+        return "_diag_kenwood.py"
     if getattr(caps, "scope_type", "") in ("civ27", "lan_iq"):
         return "_diag_civ.py"
     if getattr(caps, "filter_model", "") == "fil123":

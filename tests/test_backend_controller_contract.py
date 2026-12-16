@@ -38,6 +38,7 @@ CONTROLLERS = (
     ("backends.ft710.cat_controller", "CatController"),
     ("backends.ic7300.civ_controller", "CivController"),
     ("backends.yaesu.cat_core", "YaesuCatController"),
+    ("backends.kenwood.cat_core", "KenwoodCatController"),
     ("backends.flex.backend", "FlexController"),
     ("backends.sunsdr.backend", "SunSDR2DXController"),
 )

@@ -186,7 +186,7 @@ class InstalledCopyTests(unittest.TestCase):
         self.assertEqual(mod.PROFILE_DIR, self.home / "profiles")
         # One profile per registry key (tests/test_box_profiles.py pins the
         # registry <-> profile bijection; this one pins the count).
-        self.assertEqual(len(list(mod.PROFILE_DIR.glob("*.env"))), 15)
+        self.assertEqual(len(list(mod.PROFILE_DIR.glob("*.env"))), 18)
 
     def test_the_installed_copy_reads_a_profile(self):
         mod = self._load()

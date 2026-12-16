@@ -122,6 +122,44 @@ def should_publish(analysis: dict) -> bool:
 # shape identical to a parsed analysis, plus `id`, `problem` (the card title) and `at`.
 KNOWN_ISSUES = (
     {
+        "id": "known-20261216-g90-ud",
+        "at": "2026-12-16",
+        "problem": "协谷 G90：软件里调 USB/LSB，电台面板显示 U-D / L-D（调不到普通 USB/LSB）",
+        "status": "answered",
+        "category": "电台",
+        "verdict": "1.29.24（FP110）的 G90 档案让每次设 SSB 都带 data 位，所以软件选 USB/LSB 时电台落在 "
+                   "U-D/L-D；1.29.25 · FP111 起 USB 与 USB-D、LSB 与 LSB-D 是四个独立选项，选 USB/LSB 时 "
+                   "发 data=0，电台面板显示 USB/LSB。",
+        "diagnosis": [
+            "诊断包 env.json 显示本机版本 1.29.24；日志里 `Radio model: g90`、"
+            "`Xiegu G90 answered on CI-V 0x70 (19200 baud)`，串口与地址探测都正常，不是链路问题。",
+            "G90 的 USB-D/LSB-D 不是独立寄存器：它们是同一模式寄存器加 data 位（26 00 <mode> <data> <filter>）。"
+            "1.29.24 的 G90 档案设了 ssb_data_mode=True，每次设 SSB 都发成 data=1，于是面板显示 U-D/L-D。",
+            "当时那样做是因为只有 data 模式才把 ACC LINE IN 当发射输入；代价是手咪档（普通 USB/LSB）"
+            "从模式环里消失了 —— 这是缺陷，已改。",
+            "已修在 1.29.25 · FP111（2026-12-16 发布）：模式环现在是 LSB / LSB-D / USB / USB-D / CW-U / CW-L / "
+            "AM / FM；选普通 USB/LSB 发 data=0，读回改走 26 00（04 对两种回同一码）；换波段默认仍落 -D 档。",
+        ],
+        "solution": [
+            "在盒子页面 ☰ → 软件更新里检查更新，装 1.29.25 · FP111：从 1.29.24 升只有 41 KB 的补丁包，装完重启即生效。",
+            "装完刷新页面：模式按钮循环里会多出 USB、USB-D、LSB、LSB-D —— 选 USB 或 LSB，电台面板就显示 USB / LSB。",
+            "要用电脑音频发射时选 USB-D / LSB-D（data 模式；固件 1.80+ 会自动把音频输入切到 ACC Line）。"
+            "用普通 USB/LSB 也想发电脑音频，需要在电台面板 FUNC→POW 把 Input 设成 Line（默认 Mic，走手咪）。",
+        ],
+        "evidence": [
+            "diagnostics/env.json: \"version\": \"1.29.24\"",
+            "logs/server.log: Radio model: g90 … @ 19200 baud",
+            "logs/server.log: Xiegu G90 answered on CI-V 0x70 (19200 baud), 7050000 Hz",
+            "problem.txt: 软件调到USB模式电台显示U-D模式，软件调到LSB模式电台端显示L-D模式",
+        ],
+        "keys": ["G90", "协谷", "USB", "LSB", "U-D", "L-D", "USB-D", "LSB-D", "边带", "模式",
+                 "26", "data 位", "Input", "Line", "Mic"],
+        "needs_code_change": True,
+        "code_hint": "backends/ic7300/civ_controller.py（_set_mode_and_filter 的 data 位）+ "
+                     "backends/xiegu/xiegu_profiles.py（_G90_MODES 的 MODE_DATA_FLAG 条目）+ "
+                     "backends/xiegu/backend.py（ui_modes）—— 修在 1.29.25 · FP111",
+    },
+    {
         "id": "known-20261016-win-cert",
         "at": "2026-10-16",
         "problem": "Windows 上接入云端报 certificate has expired（浏览器却打得开门户）",

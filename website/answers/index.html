@@ -38,6 +38,37 @@
   <input id="search" type="search" placeholder="编号 / 关键词（如 录音、-9996、CI-V）" autocomplete="off">
   <p class="muted" id="count"></p>
   <h2>已知问题（按现象查）</h2>
+    <article class="card" id="known-20261216-g90-ud">
+      <header>
+        <span class="id">known-20261216-g90-ud</span>
+        <span class="badge ok">已答复</span>
+        <span class="muted">电台 · 2026-12-16</span>
+      </header>
+      <h3>协谷 G90：软件里调 USB/LSB，电台面板显示 U-D / L-D（调不到普通 USB/LSB）</h3>
+      <p class="verdict">1.29.24（FP110）的 G90 档案让每次设 SSB 都带 data 位，所以软件选 USB/LSB 时电台落在 U-D/L-D；1.29.25 · FP111 起 USB 与 USB-D、LSB 与 LSB-D 是四个独立选项，选 USB/LSB 时 发 data=0，电台面板显示 USB/LSB。</p>
+      <h4>诊断</h4>
+      <ul>
+        <li>诊断包 env.json 显示本机版本 1.29.24；日志里 `Radio model: g90`、`Xiegu G90 answered on CI-V 0x70 (19200 baud)`，串口与地址探测都正常，不是链路问题。</li>
+        <li>G90 的 USB-D/LSB-D 不是独立寄存器：它们是同一模式寄存器加 data 位（26 00 &lt;mode&gt; &lt;data&gt; &lt;filter&gt;）。1.29.24 的 G90 档案设了 ssb_data_mode=True，每次设 SSB 都发成 data=1，于是面板显示 U-D/L-D。</li>
+        <li>当时那样做是因为只有 data 模式才把 ACC LINE IN 当发射输入；代价是手咪档（普通 USB/LSB）从模式环里消失了 —— 这是缺陷，已改。</li>
+        <li>已修在 1.29.25 · FP111（2026-12-16 发布）：模式环现在是 LSB / LSB-D / USB / USB-D / CW-U / CW-L / AM / FM；选普通 USB/LSB 发 data=0，读回改走 26 00（04 对两种回同一码）；换波段默认仍落 -D 档。</li>
+      </ul>
+      <h4>你要做的</h4>
+      <ul>
+        <li>在盒子页面 ☰ → 软件更新里检查更新，装 1.29.25 · FP111：从 1.29.24 升只有 41 KB 的补丁包，装完重启即生效。</li>
+        <li>装完刷新页面：模式按钮循环里会多出 USB、USB-D、LSB、LSB-D —— 选 USB 或 LSB，电台面板就显示 USB / LSB。</li>
+        <li>要用电脑音频发射时选 USB-D / LSB-D（data 模式；固件 1.80+ 会自动把音频输入切到 ACC Line）。用普通 USB/LSB 也想发电脑音频，需要在电台面板 FUNC→POW 把 Input 设成 Line（默认 Mic，走手咪）。</li>
+      </ul>
+      <details><summary>原始证据</summary>
+      <ul>
+        <li class="ev">diagnostics/env.json: &quot;version&quot;: &quot;1.29.24&quot;</li>
+        <li class="ev">logs/server.log: Radio model: g90 … @ 19200 baud</li>
+        <li class="ev">logs/server.log: Xiegu G90 answered on CI-V 0x70 (19200 baud), 7050000 Hz</li>
+        <li class="ev">problem.txt: 软件调到USB模式电台显示U-D模式，软件调到LSB模式电台端显示L-D模式</li>
+      </ul>
+      </details>
+      <p class="muted">相关代码：<code>backends/ic7300/civ_controller.py（_set_mode_and_filter 的 data 位）+ backends/xiegu/xiegu_profiles.py（_G90_MODES 的 MODE_DATA_FLAG 条目）+ backends/xiegu/backend.py（ui_modes）—— 修在 1.29.25 · FP111</code></p>
+    </article>
     <article class="card" id="known-20261016-win-cert">
       <header>
         <span class="id">known-20261016-win-cert</span>
@@ -128,6 +159,37 @@
       <p class="muted">相关代码：<code>macos/launcher.py:load_env（相对 FTDI 目录经 runtime_path 解析）</code></p>
     </article>
   <h2>按编号的答复</h2>
+    <article class="card" id="20261216-193432-9a27">
+      <header>
+        <span class="id">20261216-193432-9a27</span>
+        <span class="badge ok">已答复</span>
+        <span class="muted">电台 · 2026-12-16 19:52</span>
+      </header>
+      <h3>协谷G90设备 软件调到USB模式电台显示U-D模式，软件调到LSB模式电台端显示L-D模式，不能调到对应的边带模式。</h3>
+      <p class="verdict">已确认并按你的报告修复：1.29.24（FP110）的 G90 档案让每次设 SSB 都带 data 位，所以软件选 USB/LSB 时电台落在 U-D/L-D。1.29.25 · FP111（2026-12-16 发布）起 USB/LSB 与 USB-D/LSB-D 是四个独立模式，选 USB/LSB 时发 data=0，电台面板显示 USB/LSB。</p>
+      <h4>诊断</h4>
+      <ul>
+        <li>诊断包 env.json 显示本机版本 1.29.24；server.log 里 `Radio model: g90`、`Xiegu G90 answered on CI-V 0x70 (19200 baud), 7050000 Hz` —— 串口与地址探测都正常，不是链路问题。</li>
+        <li>G90 的 USB-D/LSB-D 不是独立寄存器：它们是同一模式寄存器加 data 位（26 00 &lt;mode&gt; &lt;data&gt; &lt;filter&gt;）。1.29.24 的 G90 档案设了 ssb_data_mode=True，每次设 SSB 都发成 data=1，于是面板显示 U-D/L-D。</li>
+        <li>当时那样做是因为只有 data 模式才把 ACC LINE IN 当发射输入；代价是手咪档（普通 USB/LSB）从模式环里消失了 —— 这是缺陷。</li>
+        <li>已在 1.29.25 · FP111 修复：模式环现在是 LSB / LSB-D / USB / USB-D / CW-U / CW-L / AM / FM；选普通 USB/LSB 发 data=0，读回改走 26 00（04 对两种回同一码）；换波段默认仍落 -D 档。</li>
+      </ul>
+      <h4>你要做的</h4>
+      <ul>
+        <li>在盒子页面 ☰ → 软件更新里检查更新，装 1.29.25 · FP111：从 1.29.24 升只有 41 KB 的补丁包，装完重启即生效。</li>
+        <li>装完刷新页面：模式按钮循环里会多出 USB、USB-D、LSB、LSB-D —— 选 USB 或 LSB，电台面板就显示 USB / LSB。</li>
+        <li>要用电脑音频发射时选 USB-D / LSB-D（data 模式；固件 1.80+ 会自动把音频输入切到 ACC Line）。用普通 USB/LSB 也想发电脑音频，需要在电台面板 FUNC→POW 把 Input 设成 Line（默认 Mic，走手咪）。</li>
+      </ul>
+      <details><summary>原始证据</summary>
+      <ul>
+        <li class="ev">diagnostics/env.json: &quot;version&quot;: &quot;1.29.24&quot;</li>
+        <li class="ev">logs/server.log: Radio model: g90, serial port … @ 19200 baud</li>
+        <li class="ev">logs/server.log: Xiegu G90 answered on CI-V 0x70 (19200 baud), 7050000 Hz</li>
+        <li class="ev">problem.txt: 协谷G90设备 软件调到USB模式电台显示U-D模式，软件调到LSB模式电台端显示L-D模式</li>
+      </ul>
+      </details>
+      <p class="muted">相关代码：<code>backends/ic7300/civ_controller.py + backends/xiegu/xiegu_profiles.py + backends/xiegu/backend.py —— 修在 1.29.25 · FP111</code></p>
+    </article>
     <article class="card" id="20261210-081114-7799">
       <header>
         <span class="id">20261210-081114-7799</span>
@@ -2726,7 +2788,7 @@
     </article>
   <p class="muted">工作流看板：<a href="../board/">FDE 看板</a>（bug/需求分类 · 排期 · 后台实施结果）</p>
 
-  <p class="muted">最后更新：2026-12-10 08:20（自动生成，勿手改）</p>
+  <p class="muted">最后更新：2026-12-16 19:52（自动生成，勿手改）</p>
 
 <script>
   var cards = Array.prototype.slice.call(document.querySelectorAll('.card'));

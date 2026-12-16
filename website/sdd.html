@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">Overview</a></li>
-          <li><a href="#updates">V3.39</a></li>
+          <li><a href="#updates">V3.40</a></li>
           <li><a href="#chapters">Chapters</a></li>
           <li><a href="#decisions">AD Index</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.39 · 2026-12-14</span>
+          <span>SDD V3.40 · 2026-12-16</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient"
@@ -113,11 +113,11 @@
             </tr>
             <tr>
               <td>Version</td>
-              <td>V3.39</td>
+              <td>V3.40</td>
             </tr>
             <tr>
               <td>Baseline Date</td>
-              <td>2026-12-14</td>
+              <td>2026-12-16</td>
             </tr>
             <tr>
               <td>Runtime</td>
@@ -146,6 +146,25 @@
           <h2 class="section-title">What's New</h2>
         </div>
         <div class="features-grid">
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
+            <h3>
+              Kenwood ASCII-CAT Family: TS-590S and TS-450SAT
+              <small>(V3.40)</small>
+            </h3>
+            <p>
+              A new profile-driven backend family for two Kenwood radios:
+              TS-590S (one USB cable — virtual COM 115200 8N1 plus the
+              built-in USB sound card, menu 63 must be USB for TX audio) and
+              TS-450SAT (6-pin CAT 4800 8N2 with RTS/CTS, external sound
+              card). All per-model differences are profile data, neither has
+              a scope stream (S-meter waterfall), and transmit stays gated
+              until real-radio acceptance.
+            </p>
+            <p class="feature-metric">
+              ts590 / ts450 · verified=False · 63 new tests
+            </p>
+          </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-chart-line"></i></div>
             <h3>
@@ -474,7 +493,7 @@
       <div class="container">
         <div class="section-header">
           <span class="section-label">Architecture Decisions</span>
-          <h2 class="section-title">AD-001 ... AD-044</h2>
+          <h2 class="section-title">AD-001 ... AD-045</h2>
         </div>
         <div class="tech-stack">
           <span class="tech-tag">AD-001 FastAPI/Uvicorn</span>
@@ -521,6 +540,7 @@
           <span class="tech-tag">AD-042 Terminal Queue Overflow Policy</span>
           <span class="tech-tag">AD-043 Box-Side Passport Flashing</span>
           <span class="tech-tag">AD-044 Box-Side Watch Flashing</span>
+          <span class="tech-tag">AD-045 Kenwood ASCII-CAT Family</span>
         </div>
       </div>
     </section>

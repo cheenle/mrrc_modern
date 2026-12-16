@@ -514,6 +514,7 @@ SDRReceiverService / NanoVNAService / BoxOperationsService
 </tr>
 </tbody>
 </table>
+<p>Kenwood ASCII-CAT (<code class="scope-code">ts590</code> / <code class="scope-code">ts450</code>) maps into the same field set with its own wire forms: <code class="scope-code">FA</code>/<code class="scope-code">FB</code> + 11 digits for frequency, <code class="scope-code">MD&lt;digit&gt;</code> for mode (1 LSB … 9 FSK-R; the TS-450 reads mode through <code class="scope-code">IF;</code>), <code class="scope-code">TX;</code>/<code class="scope-code">RX;</code> for PTT, <code class="scope-code">SM0</code> (TS-590) vs <code class="scope-code">SM</code> (TS-450) for the S-meter, <code class="scope-code">SH</code>/<code class="scope-code">FW</code> (TS-590) vs <code class="scope-code">FL</code> codes (TS-450) for filters, <code class="scope-code">AC100</code>/<code class="scope-code">AC110</code>/<code class="scope-code">AC111</code> for the TS-590 ATU, <code class="scope-code">FR0;FT1</code> for split. TS-590S (115200 8N1, built-in USB audio) and TS-450SAT (4800 8N2 + RTS/CTS, external sound card) differ only by profile data; neither has a scope stream, so both use the S-meter waterfall.</p>
 <h2 id="service-quality-targets">10.5 Service Quality Targets</h2>
 <table class="scope-table">
 <colgroup>
@@ -567,7 +568,7 @@ SDRReceiverService / NanoVNAService / BoxOperationsService
 <footer class="scope-footer" style="margin-top: 0;">
     <div class="container">
         <div class="footer-bottom">
-            <p>&copy; 2026 MRRC Modern Project · V3.39 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
+            <p>&copy; 2026 MRRC Modern Project · V3.40 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
         </div>
     </div>
 </footer>

@@ -272,15 +272,15 @@
 </tr>
 <tr>
 <td>SDD Version</td>
-<td>V3.39</td>
+<td>V3.40</td>
 </tr>
 <tr>
 <td>Baseline Date</td>
-<td>2026-12-14</td>
+<td>2026-12-16</td>
 </tr>
 <tr>
 <td>Status</td>
-<td>V3.39 brings two capabilities of the SQ9PD FT-710 Mod V3.1 to the remote UI: a server-side <strong>SWR SCAN</strong> (<code class="scope-code">swr_scan.py</code>, WS <code class="scope-code">swrScan</code> — 101 points, TX2 carrier, RM6/RM5, 30 s cap, restores mode→frequency→power→tuner→clarifier, refuses PTT/TUNE/CQ while running, operator retune aborts) and a <strong>CW decoder</strong> (<code class="scope-code">cw_decoder.py</code>, WS <code class="scope-code">cwDecode</code> — 48 kHz RX audio → Morse text with tone/WPM/DEC LVL 1–9 on the RX loop, CW modes only, listeners may toggle). V3.38 hardens the audio handler against a vanished USB sound card (box <code class="scope-code">MRRC-BG1SB</code>, bundle <code class="scope-code">20261214-201622-835d</code>): a PortAudio re-init that enumerates zero devices no longer retries <code class="scope-code">pa.open()</code> with the stale index (systemd had recorded <code class="scope-code">status=11/SEGV</code>), and a missing device is re-enumerated with a throttled re-init from <code class="scope-code">start_tx</code> and from the RX loop (<code class="scope-code">maybe_recover_audio</code>, 10 s) so RX/TX recover without a server restart; the false “almost no audio / microphone silent?” TX-session warning now uses <code class="scope-code">written</code>/uplink frames instead of a <code class="scope-code">frames</code> key <code class="scope-code">tx_stats()</code> never had. V3.36 adds the Xiegu G90 (offline specification, no unit in hand): a documented CI-V radio that needs two wire forms the profile did not have — the attenuator is a switch (<code class="scope-code">11 01</code>/<code class="scope-code">11 00</code>) and every mode set goes through <code class="scope-code">26 &lt;vfo&gt; &lt;mode&gt; &lt;data&gt; &lt;filter&gt;</code> because USB-D/LSB-D is a data flag and only a data mode routes ACC LINE IN to the transmitter. Both are profile data; the other nine CI-V models keep their bytes unchanged. The controller probes <code class="scope-code">26 00</code> once at connect (set commands are fire-and-forget, so a refusal has no return value), falls back to <code class="scope-code">01</code> and says what that costs. 19200 fixed, no CI-V <code class="scope-code">0x27</code> (S-meter waterfall), TX gated. V3.35 closed the SunSDR MCU 97 SSB network-TX chain: inner payloads start after the 18-byte header, current <code class="scope-code">0x0041</code> replies carry 1200-byte 24-bit I/Q, and every SSB key-up first clears latched CW keying with <code class="scope-code">0x0032=0</code>. The current vendor boot is the SEC default. With no temporary environment overrides, silence measured 0 W and CQ measured 84 W peak / 79.8 W mean with release to zero and successful re-keying. Subjective audio, FT8 and other modulation acceptance remain open; the AD-019 transmit gate is unchanged.</td>
+<td>V3.40 adds the Kenwood ASCII-CAT family (AD-045): <code class="scope-code">ts590</code> (TS-590S, USB virtual COM 115200 8N1 + built-in USB sound card) and <code class="scope-code">ts450</code> (TS-450SAT, 6-pin CAT 4800 8N2 + RTS/CTS, external sound card) in a new <code class="scope-code">backends/kenwood/</code> package — a shared <code class="scope-code">KenwoodCatController</code> with the Yaesu transport skeleton and Kenwood wire forms, every per-model difference as profile data, no scope stream (S-meter waterfall) and <code class="scope-code">verified=False</code> / TX gated until real-radio acceptance on the W103D box. V3.39 brings two capabilities of the SQ9PD FT-710 Mod V3.1 to the remote UI: a server-side <strong>SWR SCAN</strong> (<code class="scope-code">swr_scan.py</code>, WS <code class="scope-code">swrScan</code> — 101 points, TX2 carrier, RM6/RM5, 30 s cap, restores mode→frequency→power→tuner→clarifier, refuses PTT/TUNE/CQ while running, operator retune aborts) and a <strong>CW decoder</strong> (<code class="scope-code">cw_decoder.py</code>, WS <code class="scope-code">cwDecode</code> — 48 kHz RX audio → Morse text with tone/WPM/DEC LVL 1–9 on the RX loop, CW modes only, listeners may toggle). V3.38 hardens the audio handler against a vanished USB sound card (box <code class="scope-code">MRRC-BG1SB</code>, bundle <code class="scope-code">20261214-201622-835d</code>): a PortAudio re-init that enumerates zero devices no longer retries <code class="scope-code">pa.open()</code> with the stale index (systemd had recorded <code class="scope-code">status=11/SEGV</code>), and a missing device is re-enumerated with a throttled re-init from <code class="scope-code">start_tx</code> and from the RX loop (<code class="scope-code">maybe_recover_audio</code>, 10 s) so RX/TX recover without a server restart; the false “almost no audio / microphone silent?” TX-session warning now uses <code class="scope-code">written</code>/uplink frames instead of a <code class="scope-code">frames</code> key <code class="scope-code">tx_stats()</code> never had. V3.36 adds the Xiegu G90 (offline specification, no unit in hand): a documented CI-V radio that needs two wire forms the profile did not have — the attenuator is a switch (<code class="scope-code">11 01</code>/<code class="scope-code">11 00</code>) and every mode set goes through <code class="scope-code">26 &lt;vfo&gt; &lt;mode&gt; &lt;data&gt; &lt;filter&gt;</code> because USB-D/LSB-D is a data flag and only a data mode routes ACC LINE IN to the transmitter. Both are profile data; the other nine CI-V models keep their bytes unchanged. The controller probes <code class="scope-code">26 00</code> once at connect (set commands are fire-and-forget, so a refusal has no return value), falls back to <code class="scope-code">01</code> and says what that costs. 19200 fixed, no CI-V <code class="scope-code">0x27</code> (S-meter waterfall), TX gated. V3.35 closed the SunSDR MCU 97 SSB network-TX chain: inner payloads start after the 18-byte header, current <code class="scope-code">0x0041</code> replies carry 1200-byte 24-bit I/Q, and every SSB key-up first clears latched CW keying with <code class="scope-code">0x0032=0</code>. The current vendor boot is the SEC default. With no temporary environment overrides, silence measured 0 W and CQ measured 84 W peak / 79.8 W mean with release to zero and successful re-keying. Subjective audio, FT8 and other modulation acceptance remain open; the AD-019 transmit gate is unchanged.</td>
 </tr>
 <tr>
 <td>Verified Models</td>
@@ -288,11 +288,11 @@
 </tr>
 <tr>
 <td>TX-gated Models</td>
-<td>Icom IC-705 / IC-7610 / IC-7760; Yaesu FTDX10 / FTDX101D / FTDX101MP / FTX-1F / FT-891; Xiegu G7250 / G90; SunSDR2 DX; FlexRadio</td>
+<td>Icom IC-705 / IC-7610 / IC-7760; Yaesu FTDX10 / FTDX101D / FTDX101MP / FTX-1F / FT-891; Xiegu G7250 / G90; SunSDR2 DX; FlexRadio; Kenwood TS-590S / TS-450SAT</td>
 </tr>
 <tr>
 <td>Backend Selection</td>
-<td><code class="scope-code">MRRC_RADIO_MODEL=ft710\|ic7300\|ic7300mk2\|ic705\|ic7610\|ic7760\|ftdx10\|ftdx101d\|ftdx101mp\|ftx1\|ft891\|ft991a\|g7250\|sunsdr2dx\|flex</code></td>
+<td><code class="scope-code">MRRC_RADIO_MODEL=ft710\|ic7300\|ic7300mk2\|ic705\|ic7610\|ic7760\|ftdx10\|ftdx101d\|ftdx101mp\|ftx1\|ft891\|ft991a\|g7250\|g90\|sunsdr2dx\|flex\|ts590\|ts450</code></td>
 </tr>
 <tr>
 <td>Runtime</td>
@@ -334,6 +334,7 @@ Active backend selected by MRRC_RADIO_MODEL
   │    └─ G7250 optional RS-BA1 three-socket LAN transport
   ├─ Yaesu: profile-driven ASCII CAT + USB/external audio
   │    └─ optional SCU-LAN10 CAT + scope + dual-RX audio, TX refused
+  ├─ Kenwood: profile-driven ASCII CAT (TS-590S 115200 8N1 / TS-450SAT 4800 8N2 RTS/CTS)
   ├─ SunSDR2 DX: native UDP engine + DSP audio/FFT
   └─ FlexRadio: SmartSDR TCP + VITA UDP + owned pan/slice audio/FFT</code></pre>
 <h2 id="capability-summary">Capability Summary</h2>
@@ -419,7 +420,7 @@ Active backend selected by MRRC_RADIO_MODEL
 <footer class="scope-footer" style="margin-top: 0;">
     <div class="container">
         <div class="footer-bottom">
-            <p>&copy; 2026 MRRC Modern Project · V3.39 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
+            <p>&copy; 2026 MRRC Modern Project · V3.40 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
         </div>
     </div>
 </footer>

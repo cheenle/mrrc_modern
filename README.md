@@ -4,7 +4,7 @@
 浏览器 UI + 原生 iOS / Android 客户端。（旧文档里的 “MRRC Web Control” 是同一个项目；
 `server.py`、SDD 与本站页面均自称 *MRRC Modern*。）
 
-Web-based remote control for Yaesu FT-710/FT-991A and Icom IC-7300/MK2 (hardware-verified), additional Icom/Yaesu profiles, Xiegu G7250/G90, and Expert Electronics **SunSDR2 DX**. SunSDR2 DX is a native UDP backend: control, spectrum and 48 kHz RX/TX audio all use the network, with no serial port or USB sound card. On MCU 97, the SSB path uses the current vendor boot, 24-bit `0x0041` I/Q replies and an explicit `0x0032=0` before each key-up to clear latched CW keying. Experimental models keep transmit disabled until `MRRC_ALLOW_UNVERIFIED_TX=1`. All clients share Opus audio, waterfall, frequency/mode/filter control, telemetry, safe PTT, memories, recording and FT8.
+Web-based remote control for Yaesu FT-710/FT-991A and Icom IC-7300/MK2 (hardware-verified), additional Icom/Yaesu profiles, Xiegu G7250/G90, Kenwood TS-590S/TS-450SAT, and Expert Electronics **SunSDR2 DX**. SunSDR2 DX is a native UDP backend: control, spectrum and 48 kHz RX/TX audio all use the network, with no serial port or USB sound card. On MCU 97, the SSB path uses the current vendor boot, 24-bit `0x0041` I/Q replies and an explicit `0x0032=0` before each key-up to clear latched CW keying. Experimental models keep transmit disabled until `MRRC_ALLOW_UNVERIFIED_TX=1`. All clients share Opus audio, waterfall, frequency/mode/filter control, telemetry, safe PTT, memories, recording and FT8.
 
 Three client surfaces talk to the same server over the same authenticated WebSocket protocol:
 
@@ -192,6 +192,7 @@ Operator page (flashing, first boot, Cloud Hub, troubleshooting):
 | `MRRC_G7250_LAN_IP` | *(empty = off)* | Xiegu G7250 LAN IQ address (e.g. `192.168.3.199`); settable in the ☰ → connection dialog (“网口 IQ 地址”) or here. Set it to get the radio's real spectrum: the G7250 has no CI-V `0x27` scope, so its waterfall comes from a UDP IQ stream on port 50001 (the server sends 14-byte tune frames to 50002). Leave it unset and the model runs with the synthetic S-meter waterfall. Firewall must allow inbound **UDP 50001** |
 | `MRRC_G7250_CIV_ADDR` | *(empty = probe)* | Pins the G7250's CI-V address. Unset, the backend probes `0xA4` → `0x88` → `0x70` and keeps the one that answers |
 | `MRRC_G90_CIV_ADDR` | *(empty = probe)* | Pins the G90's CI-V address. Unset, the backend probes `0x70` (the vendor manual's default) → `0x88` (Hamlib's default) and keeps the one that answers |
+| `MRRC_TS450_RTSCTS` | `1` | TS-450SAT hardware flow control. The CAT manual specifies RTS/CTS at 4800 8N2; set `0` when the USB-TTL converter does not wire CTS |
 | `MRRC_SCU_LAN` | *(empty = off)* | **Yaesu over the customer's SCU-LAN10** (FTDX101MP/D, FTDX10, FT-710): one switch moves CAT, the spectrum and RX audio onto the unit's UDP 50000-50003, so the box needs neither serial port nor sound card. Transmit stays refused until the unit's TX audio frame is characterised. Needs `_HOST`/`_USER`/`_PASS`; the radio menu must have **CAT RATE 38400**, CAT TIMEOUT 10 ms, CAT RTS ON. Settable in **/settings → SCU-LAN10** (with a handshake-only “test connection”); see [docs/scu_lan.md](docs/scu_lan.md) |
 | `MRRC_SCU_LAN_HOST` | *(empty)* | The unit's IPv4 address (the protocol has no IPv6) |
 | `MRRC_SCU_LAN_USER` / `MRRC_SCU_LAN_PASS` | *(empty)* | Login set in the unit (factory `defaultuser`/`defaultuser`). A wrong credential is *silent* — the unit answers nothing |
@@ -376,13 +377,14 @@ mrrc_modern/
 ├── start.sh / stop.sh           # Start / stop the server in the background
 ├── _diag_*.py _probe_*.py       # One-off bench scripts (CI-V / FT4222 / audio probes); never imported by the server
 ├── backends/                    # Pluggable radio backends
-│   ├── __init__.py              # create_backend() + model/connection registry (15 models)
+│   ├── __init__.py              # create_backend() + model/connection registry (18 models)
 │   ├── base.py                  # RadioBackend ABC + capabilities + audio/scope hooks
 │   ├── ft710/                   # Yaesu FT-710: CAT, FT4222 SPI scope, 44.1 kHz
 │   ├── ic7300/                  # Shared Icom CI-V core + IC-7300 / MK2 / 705 / 7610 / 7760 profiles
 │   ├── yaesu/                   # Yaesu ASCII-CAT family: FTDX10 / 101D / 101MP / FTX-1F / FT-891 / FT-991A
 │   │   └── scu_lan/             # SCU-LAN10 network transport (CAT/scope/audio over UDP, MRRC_SCU_LAN=1)
 │   ├── xiegu/                   # Xiegu G7250 (LAN IQ) + G90 (serial only, 0x26 data mode): shared CI-V core
+│   ├── kenwood/                 # Kenwood ASCII-CAT family: TS-590S (USB) + TS-450SAT (4800 8N2 RTS/CTS)
 │   └── sunsdr/                  # SunSDR2 DX: native UDP control/IQ + 48 kHz DSP audio
 ├── static/                      # Browser UI (plain ES modules + PWA, no build step)
 │   ├── index.html               # Main SPA shell (mobile-first responsive)
@@ -723,6 +725,8 @@ All fourteen entries below are registered in `backends/__init__.py`; that regist
 | Xiegu G7250 | `g7250` | Icom CI-V, 115200 8N1, address auto-probed (`0xA4`/`0x88`/`0x70`) | LAN IQ stream (UDP 50001, ±24 kHz) when `MRRC_G7250_LAN_IP` is set, else S-meter fallback | 48 kHz (built-in USB sound card) | experimental |
 | Xiegu G90 | `g90` | Icom CI-V, **19200 8N1 fixed**, address auto-probed (`0x70`/`0x88`/`0xA4`, all attested); attenuator is a switch (`11 01/00`), mode sets go through `26` because USB-D/LSB-D is a data flag; **no power meter** (`15 11` returns 255/000 per the vendor manual) | none — S-meter fallback (no CI-V `0x27`) | **none** — USB is CAT only; an external interface into the ACC port is required | experimental |
 | Expert Electronics SunSDR2 DX | `sunsdr2dx` | Native UDP 50001 | LAN IQ, four spans up to ±156.25 kHz | **none** — 48 kHz network DSP audio | experimental |
+| Kenwood TS-590S | `ts590` | Kenwood ASCII CAT, 115200 8N1 over the radio's USB (menu 62; 4800 pairs with 2 stop bits); `SM0`, mode read `SF0`, filters `SH`/`FW`, ATU `AC100`/`AC110`/`AC111` | none — S-meter fallback (no scope output) | 48 kHz built-in USB sound card (`USB AUDIO CODEC`; **menu 63 must be USB** for TX audio) | experimental |
+| Kenwood TS-450SAT | `ts450` | Kenwood ASCII CAT, **4800 8N2 + RTS/CTS** on the 6-pin CAT port (`MRRC_TS450_RTSCTS=0` if CTS is not wired); `SM`, mode read via `IF;`, filters via `FL` codes; no `PS`, no ATU over CAT | none — S-meter fallback (no scope output) | **none** — external USB sound card required | experimental |
 
 **experimental** means the model has not completed hardware acceptance: transmit is refused until `MRRC_ALLOW_UNVERIFIED_TX=1`, and unproven meter calibration is listed in `unverified_meters`. FT-891 needs an external audio interface and has no internal ATU. SunSDR2 DX has no serial/USB-audio setup, no internal ATU and no reverse-power telemetry, so it never invents SWR.
 

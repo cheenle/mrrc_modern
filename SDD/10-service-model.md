@@ -104,6 +104,8 @@ The WebSocket field set is backend-neutral; the following CAT strings are **FT-7
 | `scope_span`, `scope_speed`, `scope_mode` | Backend/UI range | `SS…`, CI-V 0x27, pan/network settings | No-scope serial backends may treat these as UI-axis state without sending fake CAT |
 | `recording`, `cq` | Boolean/state | Server-side services | Share state/PTT/media infrastructure and broadcast progress |
 
+Kenwood ASCII-CAT (`ts590` / `ts450`) maps into the same field set with its own wire forms: `FA`/`FB` + 11 digits for frequency, `MD<digit>` for mode (1 LSB … 9 FSK-R; the TS-450 reads mode through `IF;`), `TX;`/`RX;` for PTT, `SM0` (TS-590) vs `SM` (TS-450) for the S-meter, `SH`/`FW` (TS-590) vs `FL` codes (TS-450) for filters, `AC100`/`AC110`/`AC111` for the TS-590 ATU, `FR0;FT1` for split. TS-590S (115200 8N1, built-in USB audio) and TS-450SAT (4800 8N2 + RTS/CTS, external sound card) differ only by profile data; neither has a scope stream, so both use the S-meter waterfall.
+
 ## 10.5 Service Quality Targets
 
 | Service | Quality Target |

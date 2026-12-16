@@ -864,6 +864,11 @@
 <td>The same flashing station serves MRRC Watch: one shared plan/flash/read-back framework (<code class="scope-code">watch_flash</code> reuses <code class="scope-code">passport_flash</code>), but 16 MB/DOUT, an NVS page at <code class="scope-code">0x9000</code> whose namespace is <code class="scope-code">mrrc</code> and which additionally carries the box’s current public TLS certificate plus mic/volume/backlight gains; wrong chip, wrong SHA, illegal certificate or parameter, and read-back mismatch all fail rather than report success</td>
 <td>Implemented offline (2026-11-29); real-board acceptance pending</td>
 </tr>
+<tr>
+<td>AD-045</td>
+<td>Kenwood ASCII-CAT family (<code class="scope-code">ts590</code> TS-590S / <code class="scope-code">ts450</code> TS-450SAT): a new <code class="scope-code">backends/kenwood/</code> package with a shared <code class="scope-code">KenwoodCatController</code> whose transport skeleton is ported from the Yaesu core while every wire form is Kenwood’s (<code class="scope-code">FA/FB</code> 11 digits, <code class="scope-code">MD&lt;digit&gt;</code>, <code class="scope-code">TX;/RX;</code>, <code class="scope-code">?;</code> = rejected); all per-model differences are profile data (serial shape incl. per-baud stop bits and RTS/CTS, <code class="scope-code">SM0</code> vs <code class="scope-code">SM</code>, mode read <code class="scope-code">SF0</code> vs <code class="scope-code">IF</code>, <code class="scope-code">SH</code>/<code class="scope-code">FW</code> vs <code class="scope-code">FL</code> filters, S-meter curve, capabilities); TS-590S USB audio needs menu 63 = USB, TS-450SAT is 4800 8N2 + RTS/CTS with an external sound card; both have no scope stream (<code class="scope-code">scope_type="none"</code>); initial <code class="scope-code">verified=False</code> / <code class="scope-code">tx_gated=True</code></td>
+<td>Implemented offline (2026-12-16); real-radio acceptance on the W103D box pending</td>
+</tr>
 </tbody>
 </table>
 <h2 id="ad-018-yaesu-多机型走-profile-驱动的共享-ascii-cat-核心ft-710-验证路径保持独立">AD-018: Yaesu 多机型走 profile 驱动的共享 ASCII-CAT 核心（FT-710 验证路径保持独立）</h2>
@@ -1853,13 +1858,48 @@
 </tr>
 </tbody>
 </table>
+<h2 id="ad-045-kenwood-ascii-cat-家族ts-590s-ts-450sat-画像数据化方言目录边界协议族">AD-045: Kenwood ASCII-CAT 家族（TS-590S / TS-450SAT）—— 画像数据化方言，目录边界＝协议族</h2>
+<table class="scope-table">
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr>
+<th>Attribute</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Type</td>
+<td>Backend / Protocol</td>
+</tr>
+<tr>
+<td>Status</td>
+<td>Implemented offline（2026-12-16）；真机验收待做（W103D 盒子）</td>
+</tr>
+<tr>
+<td>Decision</td>
+<td>①新增 <code class="scope-code">backends/kenwood/</code>（<code class="scope-code">kenwood_profiles.py</code> + <code class="scope-code">cat_core.py</code> + <code class="scope-code">backend.py</code>），两个注册键 <code class="scope-code">ts590</code>（TS-590S）与 <code class="scope-code">ts450</code>（TS-450SAT），共享 <code class="scope-code">KenwoodCatController</code>：传输骨架照搬 Yaesu <code class="scope-code">cat_core.py</code>（单锁 / <code class="scope-code">asyncio.to_thread</code> / 优先级抢占 / ENXIO 分类 / 重连），wire form 全为 Kenwood（<code class="scope-code">FA/FB&lt;11d&gt;</code>、<code class="scope-code">MD&lt;digit&gt;</code>、<code class="scope-code">TX;/RX;</code>、<code class="scope-code">?;</code> 拒收）；②两台的全部差异是画像数据（串口参数、stop bits 按波特率、RTS/CTS、读超时、波特率阶梯、<code class="scope-code">SM0</code> vs <code class="scope-code">SM</code>、模式读法 <code class="scope-code">SF0</code> vs <code class="scope-code">IF</code>、滤波 <code class="scope-code">SH/FW</code> vs <code class="scope-code">FL</code> 码、S 表曲线、能力位、天调命令）而不是机型分支；③TS-590S 内置 USB 声卡（48000，<code class="scope-code">USB AUDIO CODEC</code>），<strong>菜单 63 必须 = USB</strong>（否则按键有载波没声音，<code class="scope-code">_diag_kenwood.py</code> 读 <code class="scope-code">EX063/064/065</code> 点名）；TS-450SAT 6-pin CAT <strong>4800 8N2 + RTS/CTS</strong>（<code class="scope-code">MRRC_TS450_RTSCTS=0</code> 逃生口），外置声卡；④两机都无频谱 → <code class="scope-code">scope_type="none"</code>，瀑布走 S 表合成；⑤初始 <code class="scope-code">verified=False</code> / <code class="scope-code">tx_gated=True</code>（AD-019），能力位照 Hamlib caps 保守起步。</td>
+</tr>
+<tr>
+<td>Alternatives</td>
+<td>①把 Kenwood 塞进 Yaesu 现有 <code class="scope-code">cat_core.py</code> 改「通用 ASCII CAT」⇒ Yaesu 核每条字节都是 Yaesu 的（9 位 FA、TX1/TX0、SH00、PC1nnn），改通用就是把 FT-710 的现场验证路径重搅一遍；②单个 <code class="scope-code">kenwood</code> key + <code class="scope-code">ID;</code> 自探测 ⇒ 两机串口参数根本不同（115200 8N1 vs 4800 8N2 流控），探测前就得先猜串口参数，且与「一机型一 key」的现有约定冲突；③沿用 38400/4800 惯用默认值 ⇒ TS-590S 出厂是 115200，默认连不上。</td>
+</tr>
+<tr>
+<td>Consequences</td>
+<td>①<code class="scope-code">backends/__init__.py</code>、<code class="scope-code">config._DEFAULT_BAUD_BY_MODEL</code>、<code class="scope-code">static/index.html</code> 机型下拉、<code class="scope-code">packaging/common/profiles/{ts590,ts450}.env</code>、PyInstaller hiddenimports、<code class="scope-code">server.diag_tool_for</code> 与 <code class="scope-code">linux/mrrc_radio.py::unverified_models()</code>（改从 <code class="scope-code">model_verification()</code> 派生，顺手补上漏掉的 <code class="scope-code">g90</code>）同步；②<code class="scope-code">_diag_kenwood.py</code> 只读探针填 <code class="scope-code">TODO(hw-verify)</code>（TS-450 的 AG/RG/SQ/MG/GT/KS/KP/PC 与 <code class="scope-code">IF</code> 帧长度、TS-590 采样率与 <code class="scope-code">DA1</code>）；③验证门：<code class="scope-code">tests/test_kenwood_{profiles,cat_core,wiring,diag}.py</code> 63 项 + 契约表 <code class="scope-code">CONTROLLERS</code>；套件 4862（219 模块）；④设计 <code class="scope-code">docs/superpowers/specs/2026-12-16-kenwood-ts590-ts450-design.md</code>，计划 <code class="scope-code">docs/superpowers/plans/2026-12-16-kenwood-ts590-ts450.md</code>。</td>
+</tr>
+</tbody>
+</table>
     </main>
 </div>
 
 <footer class="scope-footer" style="margin-top: 0;">
     <div class="container">
         <div class="footer-bottom">
-            <p>&copy; 2026 MRRC Modern Project · V3.39 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
+            <p>&copy; 2026 MRRC Modern Project · V3.40 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
         </div>
     </div>
 </footer>

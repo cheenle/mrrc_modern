@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">总览</a></li>
-          <li><a href="#updates">V3.39 更新</a></li>
+          <li><a href="#updates">V3.40 更新</a></li>
           <li><a href="#chapters">章节目录</a></li>
           <li><a href="#decisions">AD 索引</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.39 · 2026-12-14</span>
+          <span>SDD V3.40 · 2026-12-16</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient">软件设计说明书</span>
@@ -110,11 +110,11 @@
             </tr>
             <tr>
               <td>版本</td>
-              <td>V3.39</td>
+              <td>V3.40</td>
             </tr>
             <tr>
               <td>基线日期</td>
-              <td>2026-12-14</td>
+              <td>2026-12-16</td>
             </tr>
             <tr>
               <td>后端运行时</td>
@@ -143,6 +143,22 @@
           <h2 class="section-title">最新更新</h2>
         </div>
         <div class="features-grid">
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
+            <h3>
+              Kenwood ASCII-CAT 家族：TS-590S 与 TS-450SAT
+              <small>（V3.40）</small>
+            </h3>
+            <p>
+              新增一个 profile 驱动的后端家族，覆盖两台 Kenwood 电台：TS-590S（一根
+              USB 线——虚拟 COM 115200 8N1 + 内置 USB 声卡，发射音频需菜单 63 = USB）
+              与 TS-450SAT（6-pin CAT 4800 8N2 + RTS/CTS，外置声卡）。两机差异全部是画像
+              数据，都没有频谱流（S 表合成瀑布），真机验收前发射默认闸门关。
+            </p>
+            <p class="feature-metric">
+              ts590 / ts450 · verified=False · 新增 63 项测试
+            </p>
+          </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-chart-line"></i></div>
             <h3>
@@ -421,7 +437,7 @@
       <div class="container">
         <div class="section-header">
           <span class="section-label">架构决策</span>
-          <h2 class="section-title">AD-001 ... AD-044</h2>
+          <h2 class="section-title">AD-001 ... AD-045</h2>
         </div>
         <div class="tech-stack">
           <span class="tech-tag">AD-001 FastAPI/Uvicorn</span>
@@ -468,6 +484,7 @@
           <span class="tech-tag">AD-042 终端队列溢出策略</span>
           <span class="tech-tag">AD-043 盒子代刷 Passport</span>
           <span class="tech-tag">AD-044 盒子代刷 Watch</span>
+          <span class="tech-tag">AD-045 Kenwood ASCII-CAT 家族</span>
         </div>
       </div>
     </section>

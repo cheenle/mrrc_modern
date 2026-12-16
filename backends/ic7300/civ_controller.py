@@ -946,6 +946,14 @@ class CivController:
         # transmits a carrier and tunes itself), 1C 01 00 switches the
         # tuner off.  Per the Icom CI-V reference, cmd 1C sub 01.
         # TODO(hw-verify): confirm the rig keys its own carrier on 02.
+        if (not tune and self._profile is not None
+                and self._profile.tuner_write_toggles):
+            # "Turn tuner off" is a toggle on these radios: sending it while
+            # the tuner is already off turns it ON.  Read the state and only
+            # write when it would actually go off.
+            state = await self._get_tuner()
+            if state == 0:
+                return True
         return await self.send_priority_set_command(
             bytes((CMD_TX, SUB_TX_TUNER, 0x02 if tune else 0x00)))
 
@@ -1058,6 +1066,14 @@ class CivController:
         # 0=off, 1=on, 2=start tuning (1C 01 data 00/01/02).
         if value not in (0, 1, 2):
             return False
+        if (value in (0, 1) and self._profile is not None
+                and self._profile.tuner_write_toggles):
+            # Toggle semantics (G90 manual cmd 0x1C): a write is only safe
+            # when it changes the state; writing "off" to an off tuner turns
+            # it on.
+            state = await self._get_tuner()
+            if state == value:
+                return True
         return await self.send_set_command(bytes((CMD_TX, SUB_TX_TUNER, value)))
 
     async def set_vfo(self, vfo: str) -> bool:

@@ -356,6 +356,7 @@ class _FakeG90Radio:
         self.preamp = 0
         self.ptt = 0
         self.tuner = 0
+        self.toggle_tuner_quirk = True
         self.s_meter_raw = 120          # → "S9" on the X108G curve
         self.po_raw = 50
         self.swr_raw = 12
@@ -415,7 +416,14 @@ class _FakeG90Radio:
             self.ptt = data[1] if len(data) > 1 else self.ptt
             return None
         if cmd == 0x1C and data[:1] == b"\x01":
-            self.tuner = data[1] if len(data) > 1 else self.tuner
+            if len(data) == 1:                          # read: 1C 01
+                return 0x1C, bytes((0x01, self.tuner))
+            # The G90 manual: a write TOGGLES the ATU state when the value
+            # already matches ("otherwise this will toggle the state").
+            if self.tuner == 2 or not self.toggle_tuner_quirk:
+                self.tuner = data[1]
+            else:
+                self.tuner = 1 - self.tuner
             return None
         return None
 
@@ -551,6 +559,35 @@ class SimulatedRadioTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await civ.disconnect()
 
+    async def test_tuner_off_does_not_toggle_it_on(self):
+        """G90 的 1C 01 00/01 是 toggle：ATU 已关时再发 00 会把它打开。
+
+        手册原话：Should only be issued after ATU state is checked as being
+        on, otherwise this will toggle the state. 所以写之前先读一次状态。
+        """
+        radio, civ = await self._connected()
+        try:
+            self.assertEqual(radio.tuner, 0)
+            await civ.set_tune(False)                    # 已关 → 不该发
+            self.assertEqual(radio.tuner, 0)
+            self.assertNotIn((0x1C, b"\x01\x00"), radio.writes)
+            await civ.set_tune(True)                     # 02：开始调谐
+            self.assertEqual(radio.writes[-1], (0x1C, b"\x01\x02"))
+            radio.tuner = 1                              # 调谐结束 ATU 是开
+            await civ.set_tune(False)
+            self.assertEqual(radio.writes[-1], (0x1C, b"\x01\x00"))
+            self.assertEqual(radio.tuner, 0)
+            # set_tuner(0) 在已经关的时候同样不发；set_tuner(1) 才发
+            before = len(radio.writes)
+            await civ.set_tuner(0)
+            # 读状态本身会发一帧 1C 01，但「关」的写不能出现
+            self.assertNotIn((0x1C, b"\x01\x00"), radio.writes[before:])
+            await civ.set_tuner(1)
+            self.assertEqual(radio.writes[-1], (0x1C, b"\x01\x01"))
+            self.assertEqual(radio.tuner, 1)
+        finally:
+            await civ.disconnect()
+
     async def test_an_old_firmware_falls_back_to_the_manual_preferred_06(self):
         """回落是 06（手册说它会刷新面板显示），不是 Icom 家族的 01。"""
         radio, civ = await self._connected(supports_26=False)
@@ -592,7 +629,7 @@ class PlainSsbWarningTests(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs("xiegu.backend", level="WARNING") as logs:
             await backend.set_mode(0x01)                 # plain USB → 警告
             await backend.set_mode(0x00)                 # 再来一次不重复
-        hits = [l for l in logs.output if "ACC LINE IN" in l]
+        hits = [l for l in logs.output if "Input setting is" in l]
         self.assertEqual(len(hits), 1, logs.output)
         self.assertEqual(sent[0], bytes((0x26, 0x00, 0x01, 0x00, backend._civ._fil)))
         backend._plain_ssb_warned = False

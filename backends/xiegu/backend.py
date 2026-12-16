@@ -533,23 +533,27 @@ class G90Backend(AddressDiscoveryMixin, IC7300Backend):
         return [m for m in self._UI_MODE_ORDER if m in names]
 
     async def set_mode(self, mode_num: int) -> bool:
-        """Set the mode, and say once when plain SSB leaves the ACC path.
+        """Set the mode, and say once what plain SSB decides about audio.
 
-        Only a *data* mode (USB-D/LSB-D) makes a G90 take ACC LINE IN as the
-        transmit audio input and mute the hand mic; in plain USB/LSB the radio
-        records from the microphone and the browser's audio never leaves the
-        sound card.  That is the operator's call to make, not a hidden state —
-        so choosing it gets one clear warning instead of a silent carrier.
+        The G90 has an **Input** setting of its own (FUNC → POW on the panel):
+        ``Mic`` or ``Line`` (the ACC socket).  Selecting a data mode
+        (USB-D/LSB-D) makes the radio pick ``Line`` and mute the hand mic by
+        itself on firmware 1.80+ (extended manual p.116); *plain* USB/LSB never
+        touches the setting, so whether the browser's audio goes out depends on
+        what the panel says.  Choosing plain SSB is the operator's call — one
+        warning names the switch instead of a silent carrier.
         """
         register = mode_num & 0xFF
         plain_ssb = not (mode_num & MODE_DATA_FLAG) and register in (0x00, 0x01)
         if plain_ssb and not self._plain_ssb_warned:
             self._plain_ssb_warned = True
             logger.warning(
-                "Xiegu G90: selected plain %s — the radio only routes ACC LINE "
-                "IN (the sound card our transmit audio comes from) while in a "
-                "*data* mode. Use %s-D for computer audio; plain SSB is for "
-                "the hand mic.",
+                "Xiegu G90: selected plain %s. The radio feeds transmit audio "
+                "from the ACC socket only while its Input setting is 'Line' "
+                "(FUNC → POW on the panel); data modes switch to Line by "
+                "themselves on firmware 1.80+, plain SSB never does. Pick "
+                "%s-D for computer audio, or set Input=Line on the radio and "
+                "either mode works.",
                 "LSB" if register == 0x00 else "USB",
                 "LSB" if register == 0x00 else "USB")
         return await super().set_mode(mode_num)

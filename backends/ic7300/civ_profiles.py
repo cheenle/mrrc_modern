@@ -156,6 +156,13 @@ class CivModelProfile:
     mode_set_with_data: bool = False
     #: LSB/USB sets carry the data flag when True (radio displays USB-D/LSB-D).
     ssb_data_mode: bool = False
+    #: ``1C 01 00/01`` is a **toggle** on this radio, not a set: the G90 manual
+    #: (v1.0.0, cmd 0x1C) says "Turn internal ATU off. Should only be issued
+    #: after ATU state is checked as being on, otherwise this will toggle the
+    #: state."  The controller reads 1C 01 first and skips a write that would
+    #: flip the tuner the wrong way.  Icom's own 1C 01 is a set, so the default
+    #: stays False and those radios keep their exact bytes.
+    tuner_write_toggles: bool = False
     #: The plain mode-set command used when ``mode_set_with_data`` is off or the
     #: radio refused 0x26.  ``0x01`` is the Icom "send mode data" byte every
     #: other CI-V model here uses; the G90 manual says to prefer ``0x06``

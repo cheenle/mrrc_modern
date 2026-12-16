@@ -296,6 +296,10 @@ PROFILES: dict[str, CivModelProfile] = {
         # the two entries indistinguishable on the wire.
         mode_set_with_data=True,
         ssb_data_mode=False,
+        # 1C 01 00/01 is a **toggle** on the G90 (manual: "Should only be
+        # issued after ATU state is checked as being on, otherwise this will
+        # toggle the state"), so the controller reads 1C 01 before writing.
+        tuner_write_toggles=True,
         # The G90 extended manual (v1.0.0, command 0x06): "Set active mode.
         # (06 preferred over 01 as it updates the displayed mode on the radio)"
         # — so the pre-v1.8 fallback uses 0x06, not the 0x01 the Icom family

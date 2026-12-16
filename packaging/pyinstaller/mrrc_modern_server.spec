@@ -192,6 +192,11 @@ a = Analysis(
         "backends.xiegu.base",
         "backends.xiegu.lan_iq",
         "backends.xiegu.xiegu_profiles",
+        # Kenwood ASCII-CAT family (design 2026-12-16; TS-590S / TS-450SAT).
+        "backends.kenwood",
+        "backends.kenwood.backend",
+        "backends.kenwood.cat_core",
+        "backends.kenwood.kenwood_profiles",
         "backends.yaesu",
         "backends.yaesu.backend",
         "backends.yaesu.cat_core",

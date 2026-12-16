@@ -241,12 +241,16 @@ PROFILES: dict[str, CivModelProfile] = {
         model_key="g90",
         display_name="Xiegu G90",
         source=_G90_SOURCE,
-        # The vendor manual calls 0x70 the default; Hamlib ships 0x88 as its
-        # default because that is what the units its users own answer on.  Both
-        # are real, so we probe the documented one first ("answer the manual,
-        # then the field") and log whichever answered.
+        # Three addresses are attested for this radio and they disagree:
+        #   * 0x70 — what a measured unit answered (Hamlib's users, and the
+        #     Digirig G90 notes call it the default);
+        #   * 0x88 — Hamlib's shipped default ("stock G90");
+        #   * 0xA4 — the Radioddity extended manual's own preamble is
+        #     `FE FE A4 00`, and Hamlib's comment records units answering it.
+        # We probe in that order (field → wrapper default → vendor document)
+        # and log whichever answered; a pin (`MRRC_G90_CIV_ADDR`) skips this.
         civ_addr=0x70,
-        civ_addr_candidates=(0x70, 0x88),
+        civ_addr_candidates=(0x70, 0x88, 0xA4),
         # No published 1A 05 item for this radio either: an empty payload makes
         # CivController skip the transceive step instead of guessing one that
         # might set an unrelated parameter.
@@ -261,6 +265,11 @@ PROFILES: dict[str, CivModelProfile] = {
         # radio take ACC LINE IN as transmit audio (the hand mic is muted).
         mode_set_with_data=True,
         ssb_data_mode=True,
+        # The G90 extended manual (v1.0.0, command 0x06): "Set active mode.
+        # (06 preferred over 01 as it updates the displayed mode on the radio)"
+        # — so the pre-v1.8 fallback uses 0x06, not the 0x01 the Icom family
+        # keeps.
+        fallback_mode_set_cmd=0x06,
         bands=_G90_BANDS,
         mode_num_to_name=dict(_G90_MODES),
         mode_name_to_num={v: k for k, v in _G90_MODES.items()},
@@ -283,9 +292,13 @@ PROFILES: dict[str, CivModelProfile] = {
         dual_rx=False,
         mainsub_vfo=False,
         verified=False,
-        # 15 02 / 15 11 / 15 12 answer (manual Table 1) but no curve has met a
-        # real unit yet; the presence of ALC/COMP/Vd/Id is not claimed at all.
-        unverified_meters=("s_meter", "power", "swr"),
+        # S-meter (15 02) and SWR (15 12) answer but no curve has met a real
+        # unit yet.  **Power is not listed at all**: the extended manual's
+        # command table says 15 11 "Always returns 255 or 000 in BCD format" —
+        # 255 through the 20 W curve is a constant 20.0 W on the display, a
+        # fabricated reading rather than an uncalibrated one.  ALC/COMP/Vd/Id
+        # are not claimed either (Hamlib's G90_LEVELS lists none of them).
+        unverified_meters=("s_meter", "swr"),
         model_id_bytes=None,
     ),
 }

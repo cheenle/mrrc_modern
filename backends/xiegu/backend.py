@@ -491,6 +491,32 @@ class G90Backend(AddressDiscoveryMixin, IC7300Backend):
         return [(field, getter) for field, getter in super().settings_poll_items()
                 if field not in self._UNSUPPORTED_POLLS]
 
+    def tx_meter_items(self) -> list:
+        """Only SWR is readable on this radio.
+
+        The vendor extended manual's command table (v1.0.0) says the output
+        power meter ``15 11`` "Always returns 255 or 000 in BCD format" — 255
+        through the 20 W curve would pin the PWR meter at **20.0 W** for as
+        long as the key is down, which is a fabricated reading, not an
+        uncalibrated one.  ALC (``15 13``) and COMP (``15 14``) are not in the
+        manual's list at all, and Hamlib's ``G90_LEVELS`` lists neither.  SWR
+        (``15 12``) *is* in Hamlib's G90 levels and is read back with the
+        2-byte BCD form ``g90_get_swr`` expects.
+        """
+        civ = self._civ
+        return [("SWR", "swr_meter", lambda t: civ.get_meter("swr", timeout=t))]
+
+    def slow_poll_items(self) -> list:
+        """Squelch yes, mic gain no.
+
+        ``14 0B`` (mic gain) falls under the manual's "anything else returns
+        255" row for command 0x14 — polled, it would report 100 % forever on a
+        radio that has no CAT mic gain (``capabilities.has_mic_gain`` is
+        False for the same reason).
+        """
+        return [(key, getter) for key, getter in super().slow_poll_items()
+                if key != "mic_gain"]
+
     @property
     def ui_modes(self) -> list:
         """Mode cycle: no RTTY on this radio (its list is SSB/CW/AM/FM)."""

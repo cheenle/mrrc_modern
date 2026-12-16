@@ -856,8 +856,9 @@ class CivController:
             return await self.send_set_command(
                 bytes((CMD_VFO_MODE_DATA, MODE_WITH_DATA_VFO,
                        mode_num & 0xFF, data_flag, fil)))
+        cmd = (p.fallback_mode_set_cmd if p is not None else CMD_SET_MODE)
         return await self.send_set_command(
-            bytes((CMD_SET_MODE, mode_num & 0xFF, fil)))
+            bytes((cmd, mode_num & 0xFF, fil)))
 
     async def _probe_mode_with_data(self) -> Optional[bool]:
         """Ask the radio once whether it understands 0x26; cache the answer.

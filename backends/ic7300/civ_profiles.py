@@ -156,6 +156,12 @@ class CivModelProfile:
     mode_set_with_data: bool = False
     #: LSB/USB sets carry the data flag when True (radio displays USB-D/LSB-D).
     ssb_data_mode: bool = False
+    #: The plain mode-set command used when ``mode_set_with_data`` is off or the
+    #: radio refused 0x26.  ``0x01`` is the Icom "send mode data" byte every
+    #: other CI-V model here uses; the G90 manual says to prefer ``0x06``
+    #: ("06 preferred over 01 as it updates the displayed mode on the radio"),
+    #: so that radio overrides it.
+    fallback_mode_set_cmd: int = 0x01
 
     # ── Derived helpers (kept derived so they cannot drift) ────────
 

@@ -121,7 +121,8 @@ class G90ProfileTests(unittest.TestCase):
     def test_wire_facts(self):
         p = xiegu_profiles.get_profile("g90")
         self.assertEqual(p.civ_addr, 0x70)
-        self.assertEqual(p.civ_addr_candidates, (0x70, 0x88))
+        # 三个都有出处：0x70 实测、0x88 Hamlib 默认、0xA4 手册自己的前导码
+        self.assertEqual(p.civ_addr_candidates, (0x70, 0x88, 0xA4))
         self.assertEqual(p.query_timeout_s, 1.0)
         self.assertTrue(p.att_is_on_off)
         self.assertTrue(p.mode_set_with_data)
@@ -145,6 +146,20 @@ class G90ProfileTests(unittest.TestCase):
         # Hamlib 给这台机器的是 X108G 那条 14 点曲线，不是 IC-7300 的 7 点表。
         self.assertEqual(len(p.meter_cal.s_meter), 14)
         self.assertEqual(p.meter_cal.s_meter[0], (0, -54.0))
+
+    def test_the_fallback_mode_form_is_the_manual_preferred_06(self):
+        """G90 扩展手册 0x06 行：「06 preferred over 01 as it updates the
+        displayed mode on the radio」—— 老固件回落要用 06，不是 Icom 家族的 01。"""
+        p = xiegu_profiles.get_profile("g90")
+        self.assertEqual(p.fallback_mode_set_cmd, 0x06)
+        from backends.ic7300.civ_profiles import PROFILES as IC
+        self.assertEqual(IC["ic7300"].fallback_mode_set_cmd, 0x01)
+
+    def test_power_is_not_a_meter_this_radio_has(self):
+        """手册：15 11 恒回 255/000 —— 经 20 W 曲线就是恒定的 20.0 W 假读数。"""
+        p = xiegu_profiles.get_profile("g90")
+        self.assertNotIn("power", p.unverified_meters)
+        self.assertIn("swr", p.unverified_meters)
 
     def test_default_baud_is_19200(self):
         self.assertEqual(config.default_baud_for("g90"), 19200)
@@ -173,6 +188,13 @@ class G90CapabilityTests(unittest.TestCase):
         self.assertEqual(caps.tune_via, "atu")
         self.assertEqual(caps.att_steps, (0, 12))
         self.assertEqual(tuple(caps.preamp_steps), ("OFF", "AMP"))
+
+    def test_only_swr_is_a_tx_meter(self):
+        fields = [f for _label, f, _g in self._backend().tx_meter_items()]
+        self.assertEqual(fields, ["swr_meter"])
+        slow = [k for k, _g in self._backend().slow_poll_items()]
+        self.assertNotIn("mic_gain", slow)
+        self.assertIn("squelch", slow)
 
     def test_unsupported_commands_are_not_polled(self):
         fields = [f for f, _ in self._backend().settings_poll_items()]
@@ -373,7 +395,7 @@ class _FakeG90Radio:
                 return 0x26, bytes((data[0], self.mode, self.data_mode, self.fil))
             self.mode, self.data_mode, self.fil = data[1], data[2], data[3]
             return None
-        if cmd == 0x01:                                 # legacy mode set
+        if cmd in (0x01, 0x06):                         # plain mode set
             self.mode, self.fil = data[0], data[1]
             self.data_mode = 0x00
             return None
@@ -506,12 +528,13 @@ class SimulatedRadioTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await civ.disconnect()
 
-    async def test_an_old_firmware_falls_back_to_the_legacy_mode_form(self):
+    async def test_an_old_firmware_falls_back_to_the_manual_preferred_06(self):
+        """回落是 06（手册说它会刷新面板显示），不是 Icom 家族的 01。"""
         radio, civ = await self._connected(supports_26=False)
         try:
             self.assertFalse(civ._mode_with_data_ok)
             await civ.set_mode(0x01)
-            self.assertEqual(radio.writes[-1], (0x01, bytes((0x01, 1))))
+            self.assertEqual(radio.writes[-1], (0x06, bytes((0x01, 1))))
         finally:
             await civ.disconnect()
 

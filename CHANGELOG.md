@@ -1,3 +1,29 @@
+## [镜像线 v1.29.25 · FP111] — 2026-12-16 — 协谷 G90 收尾：四个 SSB 档、地址/回落/功率表按手册校对
+
+G90 机型本身在 FP110 已随源码包上车（`g90` 注册、画像、后端、`0x26` 与衰减器开关
+两个 wire form）。这一包是拿 Hamlib 源码 + 官方扩展手册（v1.0.0）逐条校对后补的偏差：
+
+- **USB/LSB 与 USB-D/LSB-D 四个模式都能选**：原先 `ssb_data_mode` 让每次设 SSB 都带
+  data 位，等于把普通 USB/LSB 从界面里删掉（面板永远 U-D/L-D、手咪档不可达）。
+  现在 data 档用伪寄存器 `MODE_DATA_FLAG|reg`，设模式拆回 `<mode> <data>` 发 `26`、
+  读回走 `26 00` 再合回去（`04` 对两种回同一码），两种读回帧形都认；换波段默认落 `-D` 档。
+- **发射音频的入口由电台 Input 设置决定**（面板 `FUNC`→`POW`：Mic/Line，CAT 里没有
+  这条命令）；data 模式在固件 1.80+ 自动切 Line 并屏蔽手咪，**1.79b03 及更早不自动切**；
+  普通 USB/LSB 在 Input=Line 时同样能发电脑音频。切到普通 SSB 时日志警告一次。
+- **CI-V 地址候选 +`0xA4`**（官方扩展手册前导码 `FE FE A4 00`）→ `0x70 → 0x88 → 0xA4`。
+- **老固件回落发 `06` 不是 `01`**（手册：「06 preferred over 01 as it updates the
+  displayed mode on the radio」；Icom 家族仍发 01，字节不变）。
+- **功率表 `15 11` 恒回 255/000**（手册原话）→ 不再读 PWR/ALC/COMP，只留 SWR；
+  `mic_gain`（`14 0B`，手册「其余恒回 255」）从慢轮询删掉 —— 否则 PWR 会被钉在 20.0 W。
+- **ATU 写命令是 toggle**（手册：「Should only be issued after ATU state is checked as
+  being on, otherwise this will toggle the state」）→ `set_tune(False)`/`set_tuner(0)` 先读
+  `1C 01` 再决定写不写；原先 ATU 已关时收尾那一发 `00` 会把它打开。
+- **空 `transceive_item` 真的不发 `1A 05`**：`CivModelProfile.transceive_cmd` 曾拼出
+  `1A 05 01`，G7250 与 G90 每次连接都在写一条没人发布过的负载；现在空项返回 `b""`。
+- **无频谱机型不再继承 IC-7300 的 `scope_spans`/`scope_speeds`**（改 `{}`/`()`，与 FT-891 一致）。
+
+测试：`tests/test_xiegu_g90.py` 40 项（含 7 项离线模拟电台整链路）；全量 `unittest` 4797。
+
 ## [镜像线 v1.29.24 · FP110] — 2026-12-15 — SWR SCAN：每点功率读数重试（修曲线断点）
 
 - **现场**（盒子 MRRC-BG1SB，FP109，13:36 三连扫）：扫描已能走完 101 点（~27.8 s，

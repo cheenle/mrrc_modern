@@ -17,20 +17,20 @@
     "size": 171415253
   },
   "boxLine": {
-    "version": "1.29.24",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.24.tar.gz",
-    "sha256": "9f403169ec4eed08b119392126d72a27ce27660a10cd5b0db6ebbac4bc4f144b",
-    "size": 8849353,
-    "fixpack": "FP110",
-    "notes": "SWR SCAN 修曲线断点：FT-710 表计 ~100 ms 才更新，单次读 RM5 偶尔仍是发射前的 0；现在载波保持期间最多重读 3 次（间隔 40 ms），仍不合格的点才留空。",
+    "version": "1.29.25",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.25.tar.gz",
+    "sha256": "16aabfe23d72b8264a6c7f87201c623a17793a6bc94f7ecfca7dfc9678ad57cf",
+    "size": 8663978,
+    "fixpack": "FP111",
+    "notes": "协谷 G90 收尾：USB/LSB 与 USB-D/LSB-D 四个模式都能选（原先只有 -D）；发射音频入口由电台 Input（Mic/Line）决定，data 模式在 1.80+ 自动切 Line；地址候选 0x70/0x88/0xA4；老固件回落 06；功率表 15 11 恒回 255/000 故不读，只留 SWR；ATU 写是 toggle 先读后写；空 transceive_item 不再发 1A 05。",
     "patch": {
-      "version": "1.29.24",
-      "fixpack": "FP110",
-      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.24.tar.gz",
-      "sha256": "d1e12272cae14f05cc032b7f403f8c7c193bb85e9e5d7ea3410389bb90aa6684",
-      "size": 5199,
-      "requires": "1.29.23",
-      "notes": "只在 1.29.23 上用这个 ~5 KB 小包：swr_scan.py（RM5/RM6 读数重试 + MAX_SECONDS 35 s）。其他版本走整包。"
+      "version": "1.29.25",
+      "fixpack": "FP111",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.25.tar.gz",
+      "sha256": "815a93b6ac7dbadaad6fbf950200c7953973e8be0117bd9e25ae09bdfa5dd787",
+      "size": 41754,
+      "requires": "1.29.24",
+      "notes": "只在 1.29.24 上用这个 ~42 KB 小包：ic7300 CI-V 核三件（codec/controller/profiles）+ xiegu 后端与画像。其他版本走整包。"
     }
   }
 }

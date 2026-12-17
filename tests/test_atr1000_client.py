@@ -725,6 +725,60 @@ class KeepaliveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ws.sent, [])
 
 
+class RelayResetRecoveryTests(unittest.IsolatedAsyncioTestCase):
+    """A device reset clears the relays to 0/0/0; the client restores them.
+
+    Field 2026-12-17: after a device-side reset the SYNC reply reports
+    RELAY sw=0 ind=0 cap=0 while the radio is still sitting on a frequency
+    whose learned parameters are e.g. CL L=6 C=14.  Nothing changed the VFO,
+    so without this the tuner would stay at 0/0/0 ("ATR1000 stopped
+    responding") until the operator QSY'd.
+    """
+
+    def setUp(self):
+        self.storage = FakeStorage()
+        self.storage.params = (1, 6, 14)
+        self.client = ATR1000Client("127.0.0.1", 1234, storage=self.storage)
+        self.client.notify_freq(14_270_000)
+        self.client._pending_freq = None       # consume the notify_freq arm
+        self.client._ws = _FakeWS()
+        self.client._await_sync_relay = True   # as set on a new connection
+
+    async def test_zero_relays_after_connect_rearm_the_current_frequency(self):
+        self.client._handle_frame(make_relay_frame(0, 0, 0))
+        self.assertEqual(self.client._pending_freq, 14_270_000)
+        await self.client._apply_pending_freq()
+        self.assertEqual(self.client._ws.sent,
+                         [bytes([0xFF, 0x05, 0x03, 1, 6, 14])])
+
+    async def test_preserved_relays_after_connect_do_not_reapply(self):
+        self.client._handle_frame(make_relay_frame(1, 6, 14))
+        self.assertIsNone(self.client._pending_freq)
+
+    async def test_no_learned_params_leaves_the_device_alone(self):
+        self.storage.params = None
+        self.client._handle_frame(make_relay_frame(0, 0, 0))
+        await self.client._apply_pending_freq()
+        self.assertEqual(self.client._ws.sent, [])
+
+    async def test_restore_is_deferred_until_tx_ends(self):
+        self.client.notify_tx(True)
+        self.client._handle_frame(make_relay_frame(0, 0, 0))
+        self.assertIsNone(self.client._pending_freq)
+        self.client.notify_tx(False)
+        self.assertEqual(self.client._pending_freq, 14_270_000)
+        await self.client._apply_pending_freq()
+        self.assertEqual(self.client._ws.sent,
+                         [bytes([0xFF, 0x05, 0x03, 1, 6, 14])])
+
+    async def test_later_relay_frames_are_not_mistaken_for_the_sync(self):
+        # The first RELAY after connect (the SYNC reply) is the one that
+        # reports the device state; a later broadcast must not re-arm.
+        self.client._handle_frame(make_relay_frame(1, 6, 14))  # sync reply
+        self.client._handle_frame(make_relay_frame(0, 0, 0))   # later change
+        self.assertIsNone(self.client._pending_freq)
+
+
 class AutoTuneCompletionTests(unittest.TestCase):
     """Queued-frame flush + post-tune comparison (write back, never roll back)."""
 

@@ -138,3 +138,18 @@ session = {mode, started, moves, last_move, origin}
 
 验证：`tests/test_atr_frames.py`（40）、`tests/test_atr1000_client.py`（87：`PlaceholderMeterTests` 3、
 `KeepaliveTests` 2→3、`GuardSourceTests` 7）；ATR 套件 199 项全绿。
+
+### 7.1 2026-12-17 傍晚：设备复位清空继电器 → 「过一段时间不响应」
+
+17:19:13 盒子按 14270 的记忆参数写了 `CL L=6 C=14`；17:20:18 设备把连接断掉
+（`no close frame received or sent`）→ 17:20:22 重连后 SYNC 回报 **`RELAY 0/0/0`**
+（17:21:14 独立读取确认）；同一时段 `ROM_RECORDER.powerOnTimes` 从上午的 20 变成
+23（当天设备开机次数 +3）。对照：整点网络闪断（10:26、12:26 等）**不会**清空
+继电器（重连后的占位学习日志里仍是 `CL, L=6, C=14`），所以「清空」只出现在
+**真正的设备复位/重启**之后，而复位后的 `0/0/0` 因为 VFO 没动，我们从不重写 →
+调谐器停在不匹配状态，表现为「过一段时间就不响应」。
+
+修法（`atr1000_client.py`）：每次连接后的**第一条 RELAY 帧**（= SYNC 回包）若为
+`0/0/0` 且当前有频率，就解除继电器节流并对该频率重新走 `_apply_pending_freq`
+（把学到的参数写回）；若当时正在发射则挂起，`notify_tx(False)` 时再补写
+（不能在载波下动继电器）。测试 `RelayResetRecoveryTests` 5 项。

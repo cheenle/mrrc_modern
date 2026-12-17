@@ -321,6 +321,11 @@ class ATR1000Client:
         self._pending_freq: Optional[int] = None
         self._freq_changed_at = 0.0   # trailing-edge deadline for 频率联动
         self._tune_session: Optional[dict] = None
+        # Resync/recovery after a new connection: the first RELAY frame of a
+        # connection is the SYNC reply; if it reports cleared relays the
+        # device reset and the learned parameters must be re-applied.
+        self._await_sync_relay = False
+        self._restore_pending = False
 
     # ── Pure parsing helpers (unit-testable, no socket) ───────────
 
@@ -414,6 +419,12 @@ class ATR1000Client:
         self._tx = on
         self._learning.reset()
         self._tx_started_at = time.monotonic() if on else 0.0
+        if not on and self._restore_pending:
+            # Relays were cleared by a device reset while we were keyed;
+            # the array must not move under a carrier, so this is the
+            # earliest safe moment to restore the learned match.
+            self._restore_pending = False
+            self._arm_restore_relays()
         self._wake.set()
         self._emit_change(force=True)
 
@@ -517,6 +528,8 @@ class ATR1000Client:
                     self._last_sync_at = 0.0
                     self._reject_count = 0
                     self._reconnect_delay = RECONNECT_DELAY_MIN
+                    self._await_sync_relay = True
+                    self._restore_pending = False
                     logger.info("ATR-1000 connected: %s", url)
                     self._emit_change(force=True)
                     poll_task = asyncio.create_task(self._poll_loop())
@@ -640,6 +653,22 @@ class ATR1000Client:
                 return
             self._last_ping_at = now
             self._ping_sent_at = now
+
+    def _arm_restore_relays(self) -> None:
+        """Queue a re-apply of the learned relays for the current frequency.
+
+        Called when the device reports cleared relays (0/0/0) right after a
+        connection: that is what a device reset leaves behind, and because
+        the VFO did not move nothing else would ever rewrite them.
+        """
+        if self._freq <= 0:
+            return
+        if self._tx or self._tuning:
+            self._restore_pending = True
+            return
+        self._pending_freq = self._freq
+        self._freq_changed_at = time.monotonic()
+        self._wake.set()
 
     async def _apply_pending_freq(self) -> None:
         """Worker-side 频率联动: apply the learned relays for this frequency.
@@ -801,6 +830,18 @@ class ATR1000Client:
             if session is not None:
                 session["moves"] += 1
                 session["last_move"] = now
+
+        if self._await_sync_relay:
+            self._await_sync_relay = False
+            if new_relay == (0, 0, 0) and self._freq > 0:
+                # The first RELAY after a connect is the SYNC reply.  All
+                # zero means the device reset and dropped the match — put
+                # the learned parameters back without waiting for a QSY.
+                logger.info(
+                    "ATR-1000 relays cleared after connect — restoring "
+                    "learned parameters for %.1f kHz", self._freq / 1000)
+                self._last_relay_params = None  # no throttle on the restore
+                self._arm_restore_relays()
 
         self._ind_uh = decoded["ind_uh"]
         self._cap_pf = decoded["cap_pf"]

@@ -21,11 +21,15 @@ Device behaviour that shaped the write policy:
     ``0x03`` as \"tuning\" is what forced the old TUNE_STABLE_CLEAR /
     TUNE_CONFIRM_CLEAR / \"TX end clears\" stack onto a value that means
     \"the tuner is in circuit\".
-  - ``SYNC`` answers with 7 frames (~142 B); ``PING`` answers with 3 B.
-    Keepalive is therefore PING, and SYNC is for connect / reconnect / a
-    slow resync.
+  - ``SYNC`` answers with ~9 frames (~150 B, including two unmeasured
+    METER placeholders); ``PING`` answers with 3 B.  Keepalive is therefore
+    PING, and SYNC is for connect / reconnect / a slow resync.
   - The device pushes METER while a carrier is present: send nothing then.
-  - It drops the connection roughly hourly — proactive refresh while idle.
+  - The device drops the connection on its own ~hourly cadence at a fixed
+    phase (~HH:26 on the field unit, sometimes after a 4 s network blip).
+    We let it drop and reconnect in 2 s instead of pre-emptively closing:
+    a 55-minute refresh always landed 5 minutes *before* the drop and
+    turned one reconnect per hour into two.
   - Relay writes are the only mechanically wearing command, so the
     frequency linkage is trailing-edge debounced (a VFO spin costs one
     write, not one per detent) and suppressed while transmitting, tuning,
@@ -44,6 +48,7 @@ import websockets
 
 from atr_frames import (  # noqa: F401  (builders re-exported for callers)
     FLAG,
+    METER_ADC_UNMEASURED,
     SCMD_MEM_INFO,
     SCMD_MEM_STATUS,
     SCMD_METER,
@@ -109,11 +114,10 @@ SWR_RETUNE_COMPARE_SETTLE = 0.8   # s after tuning clears before comparing SWR
 SWR_RETUNE_IMPROVED = 0.02        # minimum improvement required to write back
 
 # ── Connection / polling parameters ───────────────────────────────
-RECONNECT_DELAY_MIN = 5.0    # first retry delay after a drop (s)
+RECONNECT_DELAY_MIN = 2.0    # first retry delay after a drop (s) — vendor UI 2 s
 RECONNECT_DELAY_MAX = 30.0   # backoff ceiling (s)
-REFRESH_THRESHOLD = 3300.0   # proactive refresh at 55 min (device drops ~hourly)
 SYNC_INTERVAL_S = 600.0      # slow resync in case the front panel moved
-PING_INTERVAL_S = 20.0       # keepalive cadence (3 B ↔ 3 B)
+PING_INTERVAL_S = 30.0       # keepalive cadence (3 B ↔ 3 B) — dev.html 30 s
 PING_TIMEOUT_S = 8.0         # no PING_REPLY this long = one miss
 PING_MAX_MISSES = 2          # two misses → drop the socket (half-open)
 FREQ_DEBOUNCE_S = 0.4        # trailing edge of the VFO → one relay write
@@ -502,7 +506,7 @@ class ATR1000Client:
         url = f"ws://{self.host}:{self.port}/"
         while not self._stopping:
             try:
-                async with websockets.connect(url) as ws:
+                async with websockets.connect(url, ping_interval=None) as ws:
                     self._ws = ws
                     self._connected = True
                     self._connection_time = time.monotonic()
@@ -551,10 +555,12 @@ class ATR1000Client:
         Device traffic is kept to what it is for:
 
         * ``SYNC`` once on connect (and on the slow resync) — it answers with
-          seven frames, so it is never used as a heartbeat.
+          the full state dump, so it is never used as a heartbeat.
         * ``PING`` while idle — 3 bytes out, 3 bytes back.  Two unanswered
           pings mean the link is half-open (the ESP32 never closes the TCP
-          connection), so the socket is dropped and rebuilt.
+          connection), so the socket is dropped and rebuilt.  The library's
+          own protocol ping is disabled: the vendor's browser client sends
+          none, so ours is the only keepalive the device has to answer.
         * Nothing at all while a carrier is present: the device pushes METER
           on its own.  Silence longer than ``TX_AUTO_EXIT_SILENCE`` means our
           TX bookkeeping is stale, not the device.
@@ -582,18 +588,6 @@ class ATR1000Client:
 
             # Tune session completion (relay motion + settle, or a deadline)
             self._check_tune_session(now)
-
-            # Proactive refresh at 55 min when NOT in TX — the device drops
-            # connections roughly hourly, and doing it ourselves avoids a
-            # surprise during a QSO.
-            if (not self._tx and self._connection_time > 0
-                    and now - self._connection_time > REFRESH_THRESHOLD):
-                logger.info("connection age %.0fs, proactive refresh",
-                            now - self._connection_time)
-                ws = self._ws
-                if ws is not None:
-                    await ws.close()
-                return
 
             if self._tx:
                 silence = now - self._last_data_time
@@ -634,6 +628,10 @@ class ATR1000Client:
                 return
             logger.info("ATR-1000 keepalive miss %d/%d",
                         self._ping_misses, PING_MAX_MISSES)
+            # Retry at once instead of waiting another full interval: a
+            # stalled device is then dropped after two PING timeouts, not
+            # after interval + timeout + timeout.
+            self._last_ping_at = 0.0
         if now - self._last_ping_at >= PING_INTERVAL_S:
             try:
                 await self._send(build_ping_frame())
@@ -744,6 +742,11 @@ class ATR1000Client:
     def _handle_meter(self, payload: bytes) -> None:
         decoded = decode_meter(payload)
         if decoded is None:
+            return
+        if decoded["fwd_adc"] == METER_ADC_UNMEASURED:
+            # SYNC-burst placeholder (adc all ones + fwd = 2221.6 W): not a
+            # measurement.  Feeding it through would learn the current relays
+            # as SWR 1.00 at every SYNC, with no transmission at all.
             return
         swr = decoded["swr"]
         power = decoded["power"]

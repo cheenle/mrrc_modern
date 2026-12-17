@@ -24,6 +24,10 @@ from atr1000_client import (
     TUNE_HARD_TIMEOUT,
     TUNE_NO_MOVE_S,
     TUNE_SETTLE_S,
+    PING_INTERVAL_S,
+    PING_TIMEOUT_S,
+    PING_MAX_MISSES,
+    RECONNECT_DELAY_MIN,
     build_sync_frame,
     build_set_relay_frame,
     build_tune_frame,
@@ -494,6 +498,58 @@ class StateCallbackTests(unittest.TestCase):
         client._handle_frame(make_meter_frame(150, 42))  # must not raise
 
 
+class PlaceholderMeterTests(unittest.TestCase):
+    """The SYNC burst carries METER frames that have not been measured.
+
+    Firmware v2.26.alpha6 replies to SYNC with this exact frame twice
+    (adc all ones = 0x7FF, fwd = 22216 = 2221.6 W).  Treating it as a real
+    reading makes the client "learn" the current relays with SWR=1.00 at
+    every SYNC — polluting the learned store without any transmission.
+    """
+
+    PLACEHOLDER = bytes.fromhex(
+        "ff 02 0b 00 00 00 c8 56 64 00 00 00 ff 07")
+
+    def setUp(self):
+        self.storage = FakeStorage()
+        self.client = ATR1000Client("127.0.0.1", 1234, storage=self.storage)
+        self.client.notify_freq(14_200_000)
+        self.client._handle_frame(make_relay_frame(1, 10, 20))
+        past = time.monotonic() - 5.0
+        self.client._tx_started_at = past
+        self.client._relay_changed_at = past
+
+    def test_placeholder_is_not_a_reading(self):
+        before = self.client.read_state()
+        calls = []
+        self.client.on_change = calls.append
+        self.client._handle_frame(self.PLACEHOLDER)
+        state = self.client.read_state()
+        self.assertEqual(state["power"], 0.0)
+        self.assertEqual(state["power_raw"], 0)
+        self.assertEqual(state["swr"], 1.0)
+        self.assertEqual(state["max_fwd"], 0)
+        self.assertIsNone(state["rvs"])
+        self.assertEqual(state["last_update"], before["last_update"])
+        self.assertEqual(calls, [])
+
+    def test_placeholder_never_learns(self):
+        for _ in range(8):
+            self.client._handle_frame(self.PLACEHOLDER)
+        self.assertEqual(self.storage.learned, [])
+
+    def test_placeholder_does_not_fill_the_learning_window(self):
+        # 3 real samples + placeholders + 1 real sample must still learn
+        # the 4-sample window (placeholders neither add nor clear samples).
+        for _ in range(3):
+            self.client._handle_frame(make_meter_frame(120, 50))
+        for _ in range(6):
+            self.client._handle_frame(self.PLACEHOLDER)
+        self.assertEqual(self.storage.learned, [])
+        self.client._handle_frame(make_meter_frame(120, 50))
+        self.assertEqual(len(self.storage.learned), 1)
+
+
 class SwrRetuneGuardTests(unittest.TestCase):
     """High-SWR auto-retune guard (sibling mrrc V5.8.0 parity)."""
 
@@ -617,6 +673,56 @@ class SwrRetuneGuardTests(unittest.TestCase):
         self.client.on_tune_event = lambda event: 1 / 0
         self._fire_run()                           # must not raise
         self.assertEqual(self.client._pending_tune_mode, 2)
+
+
+class _FakeWS:
+    def __init__(self):
+        self.sent = []
+        self.closed = False
+
+    async def send(self, data):
+        self.sent.append(data)
+
+    async def close(self):
+        self.closed = True
+
+
+class KeepaliveTests(unittest.IsolatedAsyncioTestCase):
+    """App-level PING is the only keepalive (protocol ping disabled)."""
+
+    async def test_first_miss_retries_immediately(self):
+        client = ATR1000Client("127.0.0.1", 1234)
+        ws = _FakeWS()
+        client._ws = ws
+        now = time.monotonic()
+        client._ping_sent_at = now - PING_TIMEOUT_S - 1
+        client._last_ping_at = now - PING_TIMEOUT_S - 1
+        await client._keepalive(now)
+        self.assertEqual(client._ping_misses, 1)
+        self.assertEqual(len(ws.sent), 1)
+        self.assertEqual(ws.sent[0], bytes([0xFF, 0xFE, 0x00]))
+        self.assertAlmostEqual(client._ping_sent_at, now)
+
+    async def test_second_consecutive_miss_drops_the_socket(self):
+        client = ATR1000Client("127.0.0.1", 1234)
+        ws = _FakeWS()
+        client._ws = ws
+        client._ping_misses = PING_MAX_MISSES - 1
+        now = time.monotonic()
+        client._ping_sent_at = now - PING_TIMEOUT_S - 1
+        await client._keepalive(now)
+        self.assertEqual(client._ping_misses, PING_MAX_MISSES)
+        self.assertTrue(ws.closed)
+        self.assertEqual(ws.sent, [])
+
+    async def test_no_ping_before_the_interval_elapses(self):
+        client = ATR1000Client("127.0.0.1", 1234)
+        ws = _FakeWS()
+        client._ws = ws
+        now = time.monotonic()
+        client._last_ping_at = now - 1.0
+        await client._keepalive(now)
+        self.assertEqual(ws.sent, [])
 
 
 class AutoTuneCompletionTests(unittest.TestCase):
@@ -747,6 +853,29 @@ class GuardSourceTests(unittest.TestCase):
     def test_disconnect_wires_the_abort(self):
         src = Path("atr1000_client.py").read_text(encoding="utf-8")
         self.assertIn('self._abort_auto_tune("tuner disconnected")', src)
+
+    def test_library_ping_is_disabled_so_keepalive_is_single_sourced(self):
+        # The vendor's own browser client sends no protocol-level ping at
+        # all.  Keeping the websockets library's 20 s ping alongside our
+        # app-level PING doubles the traffic the ESP32 has to answer.
+        src = Path("atr1000_client.py").read_text(encoding="utf-8")
+        self.assertIn("ping_interval=None", src)
+
+    def test_no_proactive_refresh_timer(self):
+        # The device drops connections on its own ~hourly cadence at a fixed
+        # phase.  A 55-minute refresh landed 5 minutes before that drop and
+        # turned one drop per hour into two reconnects per hour.
+        src = Path("atr1000_client.py").read_text(encoding="utf-8")
+        self.assertNotIn("REFRESH_THRESHOLD", src)
+        self.assertNotIn("proactive refresh", src)
+
+    def test_reconnect_delay_starts_at_the_vendor_page_value(self):
+        # Vendor UI: RECONNECT_MS = 2000.
+        self.assertEqual(RECONNECT_DELAY_MIN, 2.0)
+
+    def test_ping_cadence_matches_the_protocol_browser(self):
+        # dev.html: heartbeatMs = 30000.
+        self.assertEqual(PING_INTERVAL_S, 30.0)
 
 
 if __name__ == "__main__":

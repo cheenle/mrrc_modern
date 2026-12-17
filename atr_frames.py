@@ -120,6 +120,11 @@ TUNE_MODE_NAMES: Dict[int, str] = {
 # METER field scaling (vendor: "fwd / 10", "swr / 100").
 METER_POWER_SCALE = 0.1
 METER_SWR_SCALE = 0.01
+#: ``fwd_adc`` value meaning "not measured yet".  Firmware v2.26.alpha6 puts
+#: this in the METER frames of the SYNC burst (twice) together with a forward
+#: field of 22216 (2221.6 W).  It is not a reading: decoders keep the marker
+#: so the client can discard the frame instead of learning SWR=1.00 from it.
+METER_ADC_UNMEASURED = 0x7FF
 
 # ── Documented reply lengths (total frame bytes) ──────────────────
 # Vendor ``REPLY_SIZES``.  A command listed here must arrive at exactly one

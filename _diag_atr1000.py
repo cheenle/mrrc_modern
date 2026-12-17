@@ -46,6 +46,7 @@ from typing import Dict, List, Optional
 import websockets
 
 from atr_frames import (
+    METER_ADC_UNMEASURED,
     REPLY_LENGTHS,
     SCMD_ANT_INFO,
     SCMD_ANT_STATUS,
@@ -90,12 +91,13 @@ POWER_SCALE_THRESHOLD = 300
 POWER_ABSENT_MAX = 20
 REPO_ROOT = Path(__file__).resolve().parent
 
-#: The SYNC burst carries one METER frame that has not been measured yet: all
-#: eleven ADC bits set (0x7FF) together with an absurd forward value (measured
-#: 22216 = 2221.6 W on firmware v2.26.alpha6).  Counting it as a peak made the
-#: verdict quote a number no transmitter can produce, so such frames are
-#: excluded from the statistics and reported separately.
-ADC_UNMEASURED = 0x7FF
+#: The SYNC burst carries TWO METER frames that have not been measured yet:
+#: all eleven ADC bits set (0x7FF) together with an absurd forward value
+#: (measured 22216 = 2221.6 W on firmware v2.26.alpha6).  Counting them as a
+#: peak made the verdict quote a number no transmitter can produce, so such
+#: frames are excluded from the statistics and reported separately.  The
+#: client drops them too (`atr1000_client._handle_meter`).
+ADC_UNMEASURED = METER_ADC_UNMEASURED
 
 
 class Capture:

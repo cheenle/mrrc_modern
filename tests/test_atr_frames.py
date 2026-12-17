@@ -11,6 +11,7 @@ import struct
 import unittest
 
 from atr_frames import (
+    METER_ADC_UNMEASURED,
     SCMD_CALIBRATE_LOGISTIC_CFG,
     SCMD_METER,
     SCMD_PING,
@@ -173,6 +174,16 @@ class MeterDecodeTests(unittest.TestCase):
     def test_unpopulated_adc_sentinel_is_none(self):
         decoded = decode_meter(meter_payload(200, 100, 250, rvs_raw=50, adc=0xFFFF))
         self.assertIsNone(decoded["fwd_adc"])
+
+    def test_placeholder_meter_keeps_the_unmeasured_marker(self):
+        # Verbatim SYNC-burst placeholder from firmware v2.26.alpha6:
+        # adc = 0x7FF (all eleven bits) and fwd = 22216 (2221.6 W).
+        raw = bytes.fromhex("ff 02 0b 00 00 00 c8 56 64 00 00 00 ff 07")
+        cmd, payload = parse_frame(raw)
+        self.assertEqual(cmd, SCMD_METER)
+        decoded = decode_meter(payload)
+        self.assertEqual(decoded["fwd_adc"], METER_ADC_UNMEASURED)
+        self.assertEqual(METER_ADC_UNMEASURED, 0x7FF)
 
     def test_rejects_undocumented_payload_length(self):
         self.assertIsNone(decode_meter(b"\x00" * 5))

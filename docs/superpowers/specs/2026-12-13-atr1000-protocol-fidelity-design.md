@@ -102,3 +102,39 @@ session = {mode, started, moves, last_move, origin}
 ### 6.2 仍未验的
 
 `TUNE_MODE` 写入是否真的启动一次调谐、以及继电器在调谐期间的运动形态 —— 需要一次实际 TUNE（会动继电器、会发载波），留给操作员在场时做。
+
+## 7. 真机复核（2026-12-17，`192.168.1.6`，盒 `MRRC-BG1SB` 三天日志）
+
+三天日志（`server-stdout.log` / `.1`）加一次现场 ICMP 观测，把「设备过一段时间就反应迟钝」拆成三件独立的事：
+
+1. **设备的整点掉线是设备/网络侧的事件，不是连接的年龄。**
+   70 次 `connection error` 里 64 次发生在每小时 `HH:25–26`，相邻间隔中位 **3594 s**（≈ 59m54s）；
+   掉线前后 `ROM_RECORDER.powerOnTimes` 都是 20（不是重启）。
+   10:25:55–59 的 0.5 s ICMP 探针记录到 **2 次 LOSS（约 4–5 s 整机不可达）**，随后 10:26:13 盒子的 WS
+   连接被关闭（`no close frame received or sent`）——是一次网络层闪断 + 设备端重置连接。
+   **旧设计的 55 分钟主动刷新（`REFRESH_THRESHOLD=3300`）恰好落在它前 5 分钟**：每轮先在 `HH:21`
+   主动断/重连一次，再在 `HH:26` 被设备断一次 → 每小时 2 次重连、每次 UI 离线 5–10 s。
+   现在删掉主动刷新，重连起始延迟 5→**2 s**（厂商 UI 的 `RECONNECT_MS`）。
+2. **SYNC 突发里的两帧 METER 是未测量占位（`fwd_adc = 0x7FF`、`fwd = 22216`）。**
+   自检 (`_diag_atr1000.py`) 已排除它，但 `atr1000_client._handle_meter` 没有 → 每次 SYNC（连接/重连 +
+   每 10 min）都拿「2221.6 W、SWR=1.00」喂 `LearningBuffer`，窗口满后把**当前继电器**当成 SWR=1.00
+   学进 `atr1000_tuner.json`（3 天 332 次学习里 222 次落在 SYNC 分钟，58 次在连接后 3 s 内），完全不需要发射。
+   现在 `atr_frames.METER_ADC_UNMEASURED` 标出该值，`_handle_meter` 直接丢弃：不更新状态、不发事件、
+   不进学习窗、不触发守卫。
+   （实拍 SYNC 回包是 **9 帧**：`SYS_INFO / TUNE_MODE / METER(占位) / MEM_STATUS / METER(占位) / RELAY /
+   ANT_STATUS / ANT_INFO / RADIO_STATUS`，另约 0.7 s 后设备再补一帧真实 `METER` `fwd=0`。）
+3. **负载与保活对齐厂商自己的客户端。** 厂商浏览器页面（`atr_index` 的 `checkConnection`）在无数据
+   60 s 才发一次 `SYS_PING`（30 s 超时），协议浏览器 `dev.html` 是 `heartbeatMs=30000`；浏览器
+   WebSocket 不发协议层 ping。我们把应用层 PING 20→**30 s**，`websockets.connect(..., ping_interval=None)`
+   关掉库自带的 20 s ping（此前每 20 s 设备要答 2 个 ping），miss 后**立即**重发而不是再等一个完整间隔
+   （检测从最多 ~48 s 缩到 ~17 s）。
+4. **同一时刻只能有一条 WS 连接。** 现场读到：盒子保持连接时用 `_diag`/短读（共 2 条）正常；再加第
+   3 条并发连接（5 分钟 RTT 监控 + 轮询）约 10 s 后设备从局域网消失 23 分钟（ICMP 也不通，之后自愈）。
+   与旧项目「多进程同时连接 ATR-1000 导致挂起」一致 —— 不要让设备自带网页/手机 App/其它工具同时连它。
+5. **待验证假设（进行中）**：设备的 `internet.enable=1` 但 `status=1`（未连接，`atr.antuner.cn`，
+   用户名/密码为空）——固件可能按小时重试联网并阻塞主循环。2026-12-17 10:31 已通过
+   `atr_config_tool.py set internet --enable 0` 停用（备份 `/tmp/atr_cfg_backup_20261217.json`，
+   `atr_config.py` / `atr_config_tool.py` 仍为未提交 WIP），观察 11:26 是否仍有整点 ICMP 闪断。
+
+验证：`tests/test_atr_frames.py`（40）、`tests/test_atr1000_client.py`（87：`PlaceholderMeterTests` 3、
+`KeepaliveTests` 2→3、`GuardSourceTests` 7）；ATR 套件 199 项全绿。

@@ -159,6 +159,52 @@
       <p class="muted">相关代码：<code>macos/launcher.py:load_env（相对 FTDI 目录经 runtime_path 解析）</code></p>
     </article>
   <h2>按编号的答复</h2>
+    <article class="card" id="20261217-125949-8bf7">
+      <header>
+        <span class="id">20261217-125949-8bf7</span>
+        <span class="badge ok">已答复</span>
+        <span class="muted">环境 · 2026-12-17 13:00</span>
+      </header>
+      <h3>(未填写)</h3>
+      <p class="verdict">电台到盒子的 USB 链路整条掉线（[已隐去] 与 USB 声卡同一秒同时消失），CAT 与 RX 音频因此停摆；软件按 v1.29.21 的崩溃守卫正常工作（没有崩溃），且 TS-590S 无频谱，瀑布走 S 表合成属预期，非产品缺陷。</p>
+      <h4>诊断</h4>
+      <ul>
+        <li>2026-12-17 12:58:05 起 CAT 串口报 I/O 错误后彻底消失：`Serial read error for &#x27;SM0&#x27;: [Errno 5] Input/output error` → `CAT port [已隐去] is gone ([Errno 2] could not open port [已隐去]: No such file or directory)`，之后每 2 s 重复，说明设备节点已被内核摘掉（不是端口名写错、不是被占用）。</li>
+        <li>同一时刻（12:58:08，3 秒后）音频设备也整条消失：`Configured audio device &#x27;USB PnP Sound Device: Audio (hw:1,0)&#x27; not found on this computer` + `Audio device [0] is gone after PortAudio re-init` + `No audio input device found` + `RX audio restart failed — capture stays down`，env.json 里 `audio.devices.rx/tx` 均为空数组。CAT 与声卡同秒消失指向同一个物理 USB 连接（线 / 集线器 / 电台电源或 USB 菜单），属环境问题。</li>
+        <li>该日志签名与本仓历史吻合且当前版本已包含修复：CHANGELOG.md 的「镜像线 v1.29.21 · FP107」（2026-12-14，盒子 MRRC-BG1SB，包 20261214-201622-835d）记录的正是「FT-710 整条 USB 掉线 → RX stall 看门狗 → ALSA −9993 → 枚举 0 设备 → 旧代码带失效下标 pa.open() 崩溃（SEGV）」。本次日志打出的正是该版本新增的守卫句 `Audio device [0] is gone after PortAudio re-init (no audio device present?) — RX stays down until a device appears`，且此后每 10 s 仍在 `PyAudio initialized. Available devices:` 重枚举、进程存活 → 按回归排查后确认修复生效，无需改码。</li>
+        <li>summary 提示「频谱：出现 S 表合成回退 —— 真实频谱（FT4222 / CI-V 0x27）未工作」属误报：env.json 里 `radio.model=ts590`、`scope_type=none`，TS-590S 没有任何频谱输出（既无 FT4222 也无 CI-V 0x27），`Spectrum broadcast active: S-meter fallback, 1701 bytes/frame` 是设计行为。</li>
+        <li>更新流程有一次网络抖动但最终成功：2026-12-16 09:37:53 与 09:52:46 各一条 `update: the apply task died: OSError(&#x27;下载不完整：TimeoutError: The read operation timed out&#x27;)`，09:58 的 `POST /api/update/apply HTTP/1.1 409 Conflict` 是已有更新任务在跑时的正常拒绝；env.json 的 `version=1.29.25` 说明升级已经装上（目标 1.29.24 之后又到 1.29.25）。</li>
+        <li>次要提醒：server-prev.log（12-16 15:44–15:47）反复出现 `RX gain +15 dB is clipping the signal (85/3840 samples clipped … totals 2925528/231023040)`，RX 增益长期削波会让数字模式解码变差，建议调低。</li>
+        <li>附带说明：summary 的「5 处未捕获异常」在诊断包的摘要里只剩 3 条空 `Traceback (most recent call last):` 行，看不到异常原文；但 12:58:05 之后的全部症状都已由 USB 掉线解释，进程也在正常写日志与重试，暂不构成独立缺陷。</li>
+      </ul>
+      <h4>你要做的</h4>
+      <ul>
+        <li>检查电台到盒子的 USB 链路：TS-590S 的 USB 一根线同时提供虚拟 COM（CAT，[已隐去]）与内置声卡，两者在同一秒一起消失通常是线松、USB 集线器掉电/劣质、或电台被关机/休眠。请换一根已知良好的 USB 线、直插盒子本机 USB 口（不要经过无源 HUB），并确认电台处于开机状态。</li>
+        <li>电台面板确认 USB 相关菜单没有被改掉：TS-590S 菜单 63 必须设为 USB，否则按键有载波无音频；接好后在盒子上确认 `[已隐去]` 已重新出现，设置页的「音频设备」刷新后应能列出 USB 声卡。</li>
+        <li>无需手动重启也可恢复：v1.29.21 起服务端每 10 s 自动重枚举音频设备（日志 `PyAudio initialized. Available devices:`），设备回来后 RX 会自动重启（`Audio device recovered after USB re-enumeration`）；CAT 侧也会自己重连。若 1 分钟后仍未恢复，再在 ☰ 菜单/设置页重启一次服务。</li>
+        <li>如果这种掉线反复发生，给盒子加一个有源 USB HUB 或改用更短的合格线，并记录掉线时间点以便和插拔/供电动作对照（本次 12:58:05 前没有任何软件操作，是纯硬件掉线）。</li>
+        <li>不要为瀑布再找「真实频谱」：TS-590S 本身不输出频谱（scope_type=none），S 表合成瀑布是正常的，不用修。</li>
+        <li>把 RX 增益从 +15 dB 降到 0 dB 左右：☰ 菜单或 settings 页「音频电平」里调 RX 增益，直到日志不再出现 `RX gain … is clipping the signal`（当前累计 3,105,481 个样本被削波）。</li>
+        <li>更新失败只是 www.vlsc.net 下载超时（`下载不完整：TimeoutError`），当前已是 1.29.25；以后升级如果卡在下载，换一段网络稳定的时间重试即可，409 Conflict 表示已有更新任务在跑，不是错误。</li>
+      </ul>
+      <details><summary>原始证据</summary>
+      <ul>
+        <li class="ev">2026-12-17 12:58:05,889 [ERROR] backends.kenwood.cat_core: Serial read error for &#x27;SM0&#x27;: [Errno 5] Input/output error</li>
+        <li class="ev">2026-12-17 12:58:05,900 [ERROR] backends.kenwood.cat_core: Serial write error for &#x27;IF&#x27;: (5, &#x27;Input/output error&#x27;)</li>
+        <li class="ev">2026-12-17 12:58:05,911 [WARNING] backends.kenwood.cat_core: Kenwood TS-590S: CAT port [已隐去] is gone ([Errno 2] could not open port [已隐去]: [Errno 2] No such file or directory: &#x27;[已隐去]&#x27;) — check the USB cable/hub or the port name</li>
+        <li class="ev">2026-12-17 12:58:08,611 [WARNING] mrrc.audio: Configured audio device &#x27;USB PnP Sound Device: Audio (hw:1,0)&#x27; not found on this computer — falling back to auto-detect</li>
+        <li class="ev">2026-12-17 12:58:08,611 [WARNING] mrrc.audio: Audio device [0] is gone after PortAudio re-init (no audio device present?) — RX stays down until a device appears</li>
+        <li class="ev">2026-12-17 12:58:08,612 [WARNING] mrrc.audio: No audio input device found</li>
+        <li class="ev">2026-12-17 12:58:08,613 [WARNING] mrrc.audio: RX audio restart failed — capture stays down</li>
+        <li class="ev">env.json: &quot;radio&quot;: {&quot;model&quot;: &quot;ts590&quot;, &quot;scope_type&quot;: &quot;none&quot;, &quot;serial_connected&quot;: false}, &quot;audio&quot;: {&quot;devices&quot;: {&quot;rx&quot;: [], &quot;tx&quot;: []}, &quot;configured_rx&quot;: &quot;USB PnP Sound Device: Audio (hw:1,0)&quot;}</li>
+        <li class="ev">2026-12-17 12:14:51,213 [INFO] mrrc: Spectrum broadcast active: S-meter fallback, 1701 bytes/frame, 1 clients</li>
+        <li class="ev">2026-12-16 09:37:53,693 [ERROR] mrrc: update: the apply task died: OSError(&#x27;下载不完整：TimeoutError: The read operation timed out&#x27;)</li>
+        <li class="ev">2026-12-16 15:45:25,309 [WARNING] mrrc.audiolevels: audio levels: RX gain +15 dB is clipping the signal (94/3840 samples clipped in the last block; totals 2943971/232467840)</li>
+        <li class="ev">CHANGELOG.md [镜像线 v1.29.21 · FP107] — 2026-12-14 — 音频设备丢失：打崩进程的空设备表被挡住，设备回来自己能恢复（盒子 MRRC-BG1SB，包 20261214-201622-835d）</li>
+      </ul>
+      </details>
+      <p class="muted">相关代码：<code>无需改码：崩溃守卫与自愈已由 v1.29.21 落地（audio_handler.py 的 _device_index_valid/_reinit_pyaudio_throttled/maybe_recover_audio，backends/kenwood/cat_core.py 的 CAT 重连），本次日志证明它们按设计工作</code></p>
+    </article>
     <article class="card" id="20261217-103621-e301">
       <header>
         <span class="id">20261217-103621-e301</span>
@@ -2831,7 +2877,7 @@
     </article>
   <p class="muted">工作流看板：<a href="../board/">FDE 看板</a>（bug/需求分类 · 排期 · 后台实施结果）</p>
 
-  <p class="muted">最后更新：2026-12-17 10:50（自动生成，勿手改）</p>
+  <p class="muted">最后更新：2026-12-17 13:00（自动生成，勿手改）</p>
 
 <script>
   var cards = Array.prototype.slice.call(document.querySelectorAll('.card'));

@@ -33,6 +33,12 @@
       <h1>Blog</h1>
       <p class="sub">Writing down what we broke, so the next person does not.</p>
 
+      <a class="card" href="https://www.vlsc.net/blog/atr1000-protocol-fidelity/">
+        <span class="when">2026-12-13 · Field report (Chinese)</span>
+        <h2>Wiring an External Tuner In: ATR-1000 Linkage and Self-Learning</h2>
+        <p>The tuner told us three lies for three months: its power was ten times larger than reported, its inductance and capacitance were noise because we read one byte late, and it has no "tuning in progress" state at all — 0x03 means whether the tuner is in circuit. One carrier settled all three: raw 970–999 against a 90–100 W signal. Plus keepalive cut from seven frames to three bytes, relay writes debounced to one per VFO move, and the two ledgers of self-learning that still do not talk.<p>How the ATR-1000 fits into MRRC: its own WebSocket beside the radio channels, frequency-driven relay recall from a local learning table, a one-button tune that ends when the relays stop moving and rolls back when the match does not improve, a high-SWR guard that never keys the radio, and the stable-window sampler that builds the per-frequency table.</p>
+      </a>
+
             <a class="card" href="passport-terminal.html">
         <span class="when">2026-11-22 · Hands-on</span>
         <h2>An ESP32-C3 Terminal That Keeps Talking on a Train</h2>

@@ -50,6 +50,7 @@ from atr_frames import (  # noqa: F401  (builders re-exported for callers)
     FLAG,
     METER_ADC_UNMEASURED,
     SCMD_MEM_INFO,
+    SCMD_ROM_RECORDER,
     SCMD_MEM_STATUS,
     SCMD_METER,
     SCMD_PING,
@@ -61,6 +62,8 @@ from atr_frames import (  # noqa: F401  (builders re-exported for callers)
     SCMD_TUNE_BYPASS,
     SCMD_TUNE_MODE,
     TUNE_MODE_FULL,
+    build_frame,
+    build_reboot_frame,
     build_set_relay_frame,
     build_sync_frame,
     build_tune_bypass_frame,
@@ -70,6 +73,7 @@ from atr_frames import (  # noqa: F401  (builders re-exported for callers)
     decode_meter,
     decode_radio_status,
     decode_relay,
+    decode_rom_recorder,
     decode_sys_info,
     decode_tune_bypass,
     decode_tune_mode,
@@ -123,6 +127,25 @@ PING_MAX_MISSES = 2          # two misses → drop the socket (half-open)
 FREQ_DEBOUNCE_S = 0.4        # trailing edge of the VFO → one relay write
 EMIT_MIN_INTERVAL_S = 0.2    # at most 5 state pushes/s toward the browser
 TX_AUTO_EXIT_SILENCE = 60.0  # TX: auto-exit TX state after this silence (s)
+
+# ── Load guard: no caller may flood the device ────────────────────
+OUTBOUND_RATE = 4.0          # sustained outbound frames/s (token bucket)
+OUTBOUND_BURST = 6.0         # bucket capacity (one SYNC + a few writes)
+RELAY_MIN_GAP_S = 0.5        # min gap between any two RELAY writes (s)
+
+# ── Link health & automatic recovery (no extra device traffic) ────
+# Everything below is derived from frames we already exchange: PING RTT,
+# connection errors and keepalive misses.  The device is a small ESP32:
+# when it gets wedged/slow the cure is its own reboot command (0x13), after
+# which the cleared relays are restored from the learned store.
+HEALTH_WINDOW_S = 600.0      # faults are counted in this sliding window
+HEALTH_RTT_MS = 1000.0       # 5-sample PING RTT median that counts as slow
+HEALTH_FAULTS = 3            # drops + misses in the window → degraded
+HEALTH_PERSIST_S = 120.0     # degraded this long → reboot the device
+REBOOT_COOLDOWN_S = 300.0    # minimum gap between two reboots (s)
+REBOOT_MAX_PER_HOUR = 3      # safety cap: never reboot-loop the device
+REBOOT_GRACE_S = 60.0        # after a reboot: don't judge the link
+HEALTH_RTT_SAMPLES = 5       # samples in the rolling median
 
 # ── Relay throttle / tune session ────────────────────────────────
 RELAY_MIN_INTERVAL = 5.0     # min interval for identical relay params (s)
@@ -299,6 +322,25 @@ class ATR1000Client:
         self._last_relay_params: Optional[tuple] = None
         self._last_relay_sent = 0.0
 
+        # Link health bookkeeping (see HEALTH_* constants)
+        self._ping_rtts: list = []       # recent successful PING RTTs (ms)
+        self._miss_times: list = []      # monotonic timestamps of PING misses
+        self._drop_times: list = []      # monotonic timestamps of dropped links
+        self._degraded_since = 0.0
+        self._reboots = 0
+        self._reboot_times: list = []
+        self._last_reboot_at = 0.0
+        self._last_reboot_reason = ""
+        self._reboot_grace_until = 0.0
+        # (freq, sw, ind, cap) in effect before our reboot, for the restore
+        self._pre_reboot_relays: Optional[tuple] = None
+        self._boot_count: Optional[int] = None
+        self._pending_boot_check = False
+
+        # Outbound pacing token bucket
+        self._send_tokens = OUTBOUND_BURST
+        self._send_tokens_at = 0.0
+
         # Learn dedup: (freq_khz, sw, ind, cap) → {"swr", "time"}
         self._last_learned: dict = {}
 
@@ -440,6 +482,13 @@ class ATR1000Client:
                 sw, ind, cap, now - self._last_relay_sent,
             )
             return False
+        # Even changed params respect a small gap: a burst of QSYs must not
+        # turn into a relay-command storm on the ESP32.
+        if params_changed and self._last_relay_sent > 0:
+            gap = RELAY_MIN_GAP_S - (now - self._last_relay_sent)
+            if gap > 0:
+                await asyncio.sleep(gap)
+                now = time.monotonic()
         await self._send(build_set_relay_frame(sw, ind, cap))
         self._last_relay_params = params
         self._last_relay_sent = now
@@ -503,6 +552,7 @@ class ATR1000Client:
             "radio_name": self._radio_name,
             "rejects": self._reject_count,
             "last_update": self._last_update,
+            "health": self._health_snapshot(time.monotonic()),
         }
 
     # ── Background worker ─────────────────────────────────────────
@@ -530,6 +580,7 @@ class ATR1000Client:
                     self._reconnect_delay = RECONNECT_DELAY_MIN
                     self._await_sync_relay = True
                     self._restore_pending = False
+                    self._degraded_since = 0.0
                     logger.info("ATR-1000 connected: %s", url)
                     self._emit_change(force=True)
                     poll_task = asyncio.create_task(self._poll_loop())
@@ -544,6 +595,8 @@ class ATR1000Client:
                             await poll_task
             except Exception as e:
                 logger.warning("ATR-1000 connection error: %s", e)
+                if self._connected and not self._stopping:
+                    self._drop_times.append(time.monotonic())
             finally:
                 self._ws = None
                 if self._connected:
@@ -582,6 +635,10 @@ class ATR1000Client:
         """
         await self._send_sync()
         self._last_sync_at = time.monotonic()
+        if self._pending_boot_check:
+            # Read the device's open-count once: it proves our reboot landed.
+            with suppress(Exception):
+                await self._send(build_frame(SCMD_ROM_RECORDER))
 
         while True:
             with suppress(asyncio.TimeoutError):
@@ -612,6 +669,9 @@ class ATR1000Client:
                 if now - self._last_sync_at >= SYNC_INTERVAL_S:
                     await self._send_sync()
                     self._last_sync_at = now
+                    self._log_health(now)
+                if await self._health_tick(now):
+                    return
 
     def _tick_delay(self) -> float:
         """Sleep until the next deadline instead of a fixed 1 s poll."""
@@ -631,13 +691,13 @@ class ATR1000Client:
                 return
             self._ping_sent_at = 0.0
             self._ping_misses += 1
+            self._miss_times.append(now)
             if self._ping_misses >= PING_MAX_MISSES:
                 logger.warning(
                     "ATR-1000 keepalive lost (%d unanswered PINGs), "
                     "reconnecting", self._ping_misses)
-                ws = self._ws
-                if ws is not None:
-                    await ws.close()
+                await self._reboot_or_reconnect(
+                    "unresponsive: %d unanswered PINGs" % self._ping_misses)
                 return
             logger.info("ATR-1000 keepalive miss %d/%d",
                         self._ping_misses, PING_MAX_MISSES)
@@ -653,6 +713,148 @@ class ATR1000Client:
                 return
             self._last_ping_at = now
             self._ping_sent_at = now
+
+    # ── Link health & automatic reboot ───────────────────────────
+
+    @staticmethod
+    def _prune_times(times: list, now: float, window: float) -> None:
+        cutoff = now - window
+        while times and times[0] < cutoff:
+            times.pop(0)
+
+    def _note_ping_reply(self, now: float) -> None:
+        """A PING reply arrived: record its RTT and clear the miss streak."""
+        if self._ping_sent_at:
+            self._ping_rtts.append((now - self._ping_sent_at) * 1000.0)
+            if len(self._ping_rtts) > 20:
+                del self._ping_rtts[:-20]
+        self._ping_sent_at = 0.0
+        self._ping_misses = 0
+
+    def _health_snapshot(self, now: float) -> dict:
+        """Current link health — derived from frames we already exchange."""
+        self._prune_times(self._miss_times, now, HEALTH_WINDOW_S)
+        self._prune_times(self._drop_times, now, HEALTH_WINDOW_S)
+        rtts = self._ping_rtts[-HEALTH_RTT_SAMPLES:]
+        median = None
+        if rtts:
+            ordered = sorted(rtts)
+            n = len(ordered)
+            median = (ordered[n // 2] if n % 2
+                      else (ordered[n // 2 - 1] + ordered[n // 2]) / 2.0)
+        return {
+            "rtt_last_ms": round(rtts[-1], 1) if rtts else None,
+            "rtt_median_ms": round(median, 1) if median is not None else None,
+            "ping_misses": len(self._miss_times),
+            "drops": len(self._drop_times),
+            "degraded": self._degraded_since > 0.0,
+            "reboots": self._reboots,
+            "last_reboot_reason": self._last_reboot_reason,
+            "boot_count": self._boot_count,
+        }
+
+    def _health_fault(self, now: float) -> Optional[str]:
+        """Return why the link is unhealthy, or None when it is fine."""
+        snap = self._health_snapshot(now)
+        if snap["ping_misses"] + snap["drops"] >= HEALTH_FAULTS:
+            return ("faults in %ds: %d drop(s) + %d ping miss(es)"
+                    % (HEALTH_WINDOW_S, snap["drops"], snap["ping_misses"]))
+        med = snap["rtt_median_ms"]
+        if med is not None and med >= HEALTH_RTT_MS:
+            return "sluggish: PING RTT median %.0f ms" % med
+        return None
+
+    def _log_health(self, now: float) -> None:
+        """One line per SYNC interval (10 min) so the trend is in the log."""
+        snap = self._health_snapshot(now)
+        logger.info(
+            "ATR-1000 link: rtt median %s ms (last %s), 10m faults drops=%d "
+            "misses=%d, reboots=%d",
+            snap["rtt_median_ms"], snap["rtt_last_ms"],
+            snap["drops"], snap["ping_misses"], snap["reboots"])
+
+    def _can_reboot(self, now: float) -> bool:
+        """Safety gate for the device reboot command."""
+        if self._tx or self._tuning:
+            return False
+        if now < self._reboot_grace_until:
+            return False
+        if (self._last_reboot_at
+                and now - self._last_reboot_at < REBOOT_COOLDOWN_S):
+            return False
+        self._prune_times(self._reboot_times, now, 3600.0)
+        return len(self._reboot_times) < REBOOT_MAX_PER_HOUR
+
+    async def _send_reboot(self, reason: str) -> None:
+        """Send the device's own reboot command and arm the recovery state."""
+        now = time.monotonic()
+        relays = (self._sw, self._ind, self._cap)
+        if relays != (0, 0, 0) and self._freq > 0:
+            self._pre_reboot_relays = (self._freq,) + relays
+        else:
+            self._pre_reboot_relays = None
+        self._reboots += 1
+        self._reboot_times.append(now)
+        self._last_reboot_at = now
+        self._last_reboot_reason = reason
+        self._reboot_grace_until = now + REBOOT_GRACE_S
+        self._degraded_since = 0.0
+        self._tune_session = None
+        self._tuning = False
+        self._pending_boot_check = True
+        # Start the next connection with a clean fault window.
+        self._miss_times.clear()
+        self._drop_times.clear()
+        self._ping_rtts.clear()
+        self._ping_misses = 0
+        logger.warning("ATR-1000 reboot: %s", reason)
+        try:
+            await self._send(build_reboot_frame())
+        except Exception as e:
+            logger.debug("reboot frame send failed: %s", e)
+
+    async def _reboot_or_reconnect(self, reason: str) -> None:
+        """Drop a dead socket, rebooting the device first when allowed."""
+        ws = self._ws
+        if ws is None:
+            return
+        if self._can_reboot(time.monotonic()):
+            await self._send_reboot(reason)
+        with suppress(Exception):
+            await ws.close()
+
+    async def _health_tick(self, now: float) -> bool:
+        """Evaluate link health; return True when a reboot ended the link.
+
+        Called once per poll tick while connected and not transmitting.
+        Healthy → degraded must persist HEALTH_PERSIST_S before a reboot,
+        and an event that clears (faster PINGs) resets the timer.
+        """
+        if now < self._reboot_grace_until:
+            self._degraded_since = 0.0
+            return False
+        # During TX no keepalive runs; do not judge the link then either.
+        if self._tx:
+            return False
+        reason = self._health_fault(now)
+        if reason is None:
+            if self._degraded_since:
+                logger.info("ATR-1000 health recovered")
+            self._degraded_since = 0.0
+            return False
+        if self._degraded_since == 0.0:
+            self._degraded_since = now
+            logger.warning("ATR-1000 health degraded: %s", reason)
+        if now - self._degraded_since < HEALTH_PERSIST_S:
+            return False
+        if not self._can_reboot(now):
+            return False
+        await self._send_reboot(reason)
+        ws = self._ws
+        if ws is not None:
+            with suppress(Exception):
+                await ws.close()
+        return True
 
     def _arm_restore_relays(self) -> None:
         """Queue a re-apply of the learned relays for the current frequency.
@@ -694,7 +896,13 @@ class ATR1000Client:
             logger.error("tune-params lookup failed for %d Hz: %s", freq, e)
             return
         if not params:
-            return
+            # No learned record: after our own reboot, restore the relays
+            # that were in effect for this frequency before the reset.
+            pre = self._pre_reboot_relays
+            if pre is not None and pre[0] == freq:
+                params = pre[1:]
+            else:
+                return
         sw, ind, cap = params
         if (sw, ind, cap) == (self._sw, self._ind, self._cap):
             return
@@ -702,6 +910,9 @@ class ATR1000Client:
             if await self.set_relay(sw, ind, cap):
                 logger.info("auto-tune: %.1fkHz -> %s, L=%d, C=%d",
                             freq / 1000, "CL" if sw else "LC", ind, cap)
+                if (self._pre_reboot_relays is not None
+                        and self._pre_reboot_relays[0] == freq):
+                    self._pre_reboot_relays = None
         except Exception as e:
             logger.error("auto-tune set_relay failed for %d Hz: %s", freq, e)
 
@@ -739,8 +950,11 @@ class ATR1000Client:
             elif cmd == SCMD_SYS_INFO:
                 self._handle_sys_info(payload)
             elif cmd == SCMD_PING_REPLY:
-                self._ping_sent_at = 0.0
-                self._ping_misses = 0
+                self._note_ping_reply(time.monotonic())
+            elif cmd == SCMD_ROM_RECORDER:
+                decoded = decode_rom_recorder(payload)
+                if decoded is not None:
+                    self._handle_boot_count(decoded["power_on_times"])
         except Exception:
             logger.exception("error handling ATR-1000 frame cmd=%d", cmd)
 
@@ -754,6 +968,20 @@ class ATR1000Client:
         logger.warning(
             "ATR-1000 dropped malformed frame (%d total): %s",
             self._reject_count, data[:16].hex(" "))
+
+    def _handle_boot_count(self, count: int) -> None:
+        """ROM_RECORDER's power-on count — proof that a reboot landed."""
+        previous, self._boot_count = self._boot_count, count
+        if self._pending_boot_check:
+            self._pending_boot_check = False
+            if previous is not None and count > previous:
+                logger.info(
+                    "ATR-1000 reboot confirmed (power-on count %d → %d)",
+                    previous, count)
+            elif previous is not None:
+                logger.warning(
+                    "ATR-1000 reboot requested but power-on count stayed %d",
+                    count)
 
     def _handle_sys_info(self, payload: bytes) -> None:
         decoded = decode_sys_info(payload)
@@ -1102,7 +1330,29 @@ class ATR1000Client:
             return None
 
     async def _send(self, data: bytes) -> None:
-        """Write one binary frame. Raises ConnectionError when disconnected."""
+        """Write one binary frame (paced). Raises ConnectionError if gone.
+
+        A token bucket (OUTBOUND_RATE frames/s sustained, OUTBOUND_BURST
+        burst) makes it structurally impossible for any caller — a QSY
+        storm, a tune loop, a bug — to flood the small ESP32.  Normal
+        traffic is far below the bucket (PING 1/30 s, SYNC 1/600 s, relay
+        writes ≥ 0.5 s apart), so it never waits.
+        """
+        ws = self._ws
+        if ws is None:
+            raise ConnectionError("ATR-1000 not connected")
+        now = time.monotonic()
+        elapsed = max(0.0, now - self._send_tokens_at)
+        self._send_tokens = min(
+            OUTBOUND_BURST, self._send_tokens + elapsed * OUTBOUND_RATE)
+        self._send_tokens_at = now
+        if self._send_tokens < 1.0:
+            wait = (1.0 - self._send_tokens) / OUTBOUND_RATE
+            await asyncio.sleep(wait)
+            self._send_tokens = 0.0
+            self._send_tokens_at = time.monotonic()
+        else:
+            self._send_tokens -= 1.0
         ws = self._ws
         if ws is None:
             raise ConnectionError("ATR-1000 not connected")

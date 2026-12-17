@@ -24,12 +24,17 @@ from atr1000_client import (
     TUNE_HARD_TIMEOUT,
     TUNE_NO_MOVE_S,
     TUNE_SETTLE_S,
+    HEALTH_PERSIST_S,
+    HEALTH_RTT_MS,
+    OUTBOUND_BURST,
     PING_INTERVAL_S,
     PING_TIMEOUT_S,
     PING_MAX_MISSES,
     RECONNECT_DELAY_MIN,
+    RELAY_MIN_GAP_S,
     build_sync_frame,
     build_set_relay_frame,
+    build_reboot_frame,
     build_tune_frame,
 )
 
@@ -283,8 +288,19 @@ class RelayThrottleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_changed_params_immediate(self):
         await self.client.set_relay(1, 10, 20)
+        # A changed relay outside the minimum gap goes out at once.
+        self.client._last_relay_sent -= RELAY_MIN_GAP_S + 0.01
         sent = await self.client.set_relay(0, 10, 20)  # changed
         self.assertTrue(sent)
+        self.assertEqual(self.client._send.await_count, 2)
+
+    async def test_changed_params_within_gap_waits(self):
+        from unittest.mock import patch
+        await self.client.set_relay(1, 10, 20)
+        with patch("atr1000_client.asyncio.sleep", new=AsyncMock()) as slp:
+            sent = await self.client.set_relay(0, 10, 20)
+        self.assertTrue(sent)
+        slp.assert_awaited_once()
         self.assertEqual(self.client._send.await_count, 2)
 
     async def test_same_params_after_5s_sent(self):
@@ -478,7 +494,7 @@ class StateCallbackTests(unittest.TestCase):
             "sw", "ind", "cap", "ind_uh", "cap_pf",
             "in_line", "tune_mode", "tune_trigger", "tuning", "tx", "freq",
             "memory_id", "version", "model", "hw_version", "radio_name",
-            "rejects", "last_update",
+            "rejects", "last_update", "health",
         })
         self.assertFalse(state["connected"])
         self.assertEqual(state["swr"], 1.0)
@@ -711,9 +727,14 @@ class KeepaliveTests(unittest.IsolatedAsyncioTestCase):
         now = time.monotonic()
         client._ping_sent_at = now - PING_TIMEOUT_S - 1
         await client._keepalive(now)
-        self.assertEqual(client._ping_misses, PING_MAX_MISSES)
+        # The reboot resets the miss streak; the socket is closed so the
+        # reconnect starts from a fresh firmware.
+        self.assertEqual(client._ping_misses, 0)
         self.assertTrue(ws.closed)
-        self.assertEqual(ws.sent, [])
+        # An unresponsive device gets one reboot frame before the socket is
+        # dropped.
+        self.assertEqual(ws.sent, [build_reboot_frame()])
+        self.assertEqual(client._reboots, 1)
 
     async def test_no_ping_before_the_interval_elapses(self):
         client = ATR1000Client("127.0.0.1", 1234)
@@ -777,6 +798,171 @@ class RelayResetRecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.client._handle_frame(make_relay_frame(1, 6, 14))  # sync reply
         self.client._handle_frame(make_relay_frame(0, 0, 0))   # later change
         self.assertIsNone(self.client._pending_freq)
+
+
+class HealthAndRebootTests(unittest.IsolatedAsyncioTestCase):
+    """Link-health accounting and the automatic device reboot.
+
+    The monitor adds no device traffic: its inputs are the PING replies
+    (already sent every 30 s), connection errors, and keepalive misses.
+    """
+
+    def setUp(self):
+        self.storage = FakeStorage()
+        self.client = ATR1000Client("127.0.0.1", 1234, storage=self.storage)
+        self.client._ws = _FakeWS()
+        self.client._connected = True
+        self.client.notify_freq(14_270_000)
+        self.client._pending_freq = None
+
+    def test_read_state_health_shape(self):
+        h = self.client.read_state()["health"]
+        for key in ("rtt_median_ms", "rtt_last_ms", "ping_misses", "drops",
+                    "reboots", "last_reboot_reason", "degraded", "boot_count"):
+            self.assertIn(key, h)
+        self.assertEqual(h["reboots"], 0)
+        self.assertFalse(h["degraded"])
+
+    async def test_ping_reply_records_rtt_and_clears_misses(self):
+        now = time.monotonic()
+        self.client._ping_sent_at = now - 0.2
+        self.client._ping_misses = 1
+        self.client._handle_frame(bytes([0xFF, 253, 0]))
+        self.assertAlmostEqual(self.client._ping_rtts[-1], 200, delta=80)
+        self.assertEqual(self.client._ping_misses, 0)
+
+    def test_three_faults_in_the_window_is_degraded(self):
+        now = time.monotonic()
+        self.client._miss_times = [now - 1, now - 2]
+        self.client._drop_times = [now - 3]
+        self.assertIsNotNone(self.client._health_fault(now))
+
+    def test_slow_rtt_median_is_degraded(self):
+        now = time.monotonic()
+        self.client._ping_rtts = [HEALTH_RTT_MS + 300.0] * 5
+        self.assertIsNotNone(self.client._health_fault(now))
+
+    def test_one_drop_and_normal_rtt_are_healthy(self):
+        now = time.monotonic()
+        self.client._drop_times = [now - 10]
+        self.client._ping_rtts = [120.0, 180.0, 140.0, 200.0, 130.0]
+        self.assertIsNone(self.client._health_fault(now))
+
+    def test_stale_faults_fall_out_of_the_window(self):
+        now = time.monotonic()
+        self.client._miss_times = [now - 700, now - 800]
+        self.client._drop_times = [now - 900]
+        self.assertIsNone(self.client._health_fault(now))
+
+    async def test_second_ping_miss_requests_a_reboot(self):
+        now = time.monotonic()
+        self.client._ping_misses = PING_MAX_MISSES - 1
+        self.client._ping_sent_at = now - PING_TIMEOUT_S - 1
+        await self.client._keepalive(now)
+        self.assertEqual(self.client._reboots, 1)
+        self.assertTrue(self.client._ws.closed)
+        self.assertIn(build_reboot_frame(), self.client._ws.sent)
+        self.assertIn("unanswered", self.client._last_reboot_reason)
+        self.assertGreater(self.client._reboot_grace_until, now)
+
+    async def test_no_reboot_while_transmitting(self):
+        now = time.monotonic()
+        self.client.notify_tx(True)
+        self.client._ping_misses = PING_MAX_MISSES - 1
+        self.client._ping_sent_at = now - PING_TIMEOUT_S - 1
+        await self.client._keepalive(now)
+        self.assertEqual(self.client._reboots, 0)
+        self.assertNotIn(build_reboot_frame(), self.client._ws.sent)
+        self.assertTrue(self.client._ws.closed)
+
+    async def test_reboot_cooldown_blocks_a_second_reboot(self):
+        now = time.monotonic()
+        self.client._last_reboot_at = now - 10.0
+        self.client._ping_misses = PING_MAX_MISSES - 1
+        self.client._ping_sent_at = now - PING_TIMEOUT_S - 1
+        await self.client._keepalive(now)
+        self.assertEqual(self.client._reboots, 0)
+        self.assertNotIn(build_reboot_frame(), self.client._ws.sent)
+
+    async def test_degraded_health_reboots_only_after_persistence(self):
+        now = time.monotonic()
+        self.client._ping_rtts = [HEALTH_RTT_MS + 300.0] * 5
+        self.assertFalse(await self.client._health_tick(now))
+        self.assertGreater(self.client._degraded_since, 0)
+        self.assertFalse(
+            await self.client._health_tick(now + HEALTH_PERSIST_S - 1))
+        self.assertEqual(self.client._reboots, 0)
+        self.assertTrue(
+            await self.client._health_tick(now + HEALTH_PERSIST_S + 1))
+        self.assertEqual(self.client._reboots, 1)
+        self.assertIn(build_reboot_frame(), self.client._ws.sent)
+        self.assertTrue(self.client._ws.closed)
+
+    async def test_health_recovery_clears_the_degraded_state(self):
+        now = time.monotonic()
+        self.client._ping_rtts = [HEALTH_RTT_MS + 300.0] * 5
+        await self.client._health_tick(now)
+        self.assertGreater(self.client._degraded_since, 0)
+        self.client._ping_rtts = [120.0] * 5
+        await self.client._health_tick(now + 5)
+        self.assertEqual(self.client._degraded_since, 0.0)
+        self.assertEqual(self.client._reboots, 0)
+
+    async def test_reboot_grace_suppresses_health_judgement(self):
+        now = time.monotonic()
+        self.client._reboot_grace_until = now + 30
+        self.client._ping_rtts = [5000.0] * 5
+        self.assertFalse(await self.client._health_tick(now))
+        self.assertEqual(self.client._degraded_since, 0.0)
+
+    def test_rom_recorder_reply_records_the_boot_count(self):
+        payload = bytes.fromhex("00 00 18 00 ae 08 00 00 be")  # count = 24
+        self.client._handle_frame(bytes([0xFF, 251, 9]) + payload)
+        self.assertEqual(self.client._boot_count, 24)
+
+    async def test_post_reboot_restore_falls_back_to_pre_reboot_relays(self):
+        # No learned params for the frequency; after our reboot the device
+        # reports 0/0/0 → put back the relays that were in effect before.
+        self.client._pre_reboot_relays = (14_270_000, 1, 6, 14)
+        self.client._await_sync_relay = True
+        self.client._handle_frame(make_relay_frame(0, 0, 0))
+        await self.client._apply_pending_freq()
+        self.assertIn(build_set_relay_frame(1, 6, 14), self.client._ws.sent)
+        self.assertIsNone(self.client._pre_reboot_relays)
+
+    async def test_reboot_clears_the_fault_window(self):
+        now = time.monotonic()
+        self.client._miss_times = [now - 1, now - 2]
+        self.client._drop_times = [now - 3]
+        self.client._ping_rtts = [1500.0]
+        await self.client._send_reboot("test")
+        self.assertEqual(self.client._miss_times, [])
+        self.assertEqual(self.client._drop_times, [])
+        self.assertEqual(self.client._ping_rtts, [])
+
+
+class SendPacingTests(unittest.IsolatedAsyncioTestCase):
+    """The outbound token bucket caps how fast any caller can push frames."""
+
+    async def test_burst_does_not_sleep(self):
+        from unittest.mock import patch
+        client = ATR1000Client("127.0.0.1", 1234)
+        client._ws = _FakeWS()
+        with patch("atr1000_client.asyncio.sleep", new=AsyncMock()) as slp:
+            for _ in range(int(OUTBOUND_BURST)):
+                await client._send(b"\xff\xfe\x00")
+        slp.assert_not_awaited()
+
+    async def test_empty_bucket_waits_for_a_token(self):
+        from unittest.mock import patch
+        client = ATR1000Client("127.0.0.1", 1234)
+        client._ws = _FakeWS()
+        client._send_tokens = 0.0
+        client._send_tokens_at = time.monotonic()
+        with patch("atr1000_client.asyncio.sleep", new=AsyncMock()) as slp:
+            await client._send(b"\xff\xfe\x00")
+        slp.assert_awaited_once()
+        self.assertEqual(len(client._ws.sent), 1)
 
 
 class AutoTuneCompletionTests(unittest.TestCase):

@@ -153,3 +153,39 @@ session = {mode, started, moves, last_move, origin}
 `0/0/0` 且当前有频率，就解除继电器节流并对该频率重新走 `_apply_pending_freq`
 （把学到的参数写回）；若当时正在发射则挂起，`notify_tx(False)` 时再补写
 （不能在载波下动继电器）。测试 `RelayResetRecoveryTests` 5 项。
+
+### 7.2 2026-12-18：负载护栏 + 链路健康检测 + 自动重启 ATR-1000
+
+**目标**：日常业务永远压不死设备；设备变慢/无响应时能检测出来并自动重启它。
+
+**负载护栏（默认状态远低于阈值）**
+- 单连接、单 worker（既有）。保活只用应用层 `PING`（30 s，仅空闲）；连接/重连与每 10 min 一次 `SYNC`；
+  发射中不发任何东西（设备自己推 METER）；频率联动 0.4 s 拖尾防抖。
+- **出站令牌桶**（`_send`）：`OUTBOUND_RATE=4 帧/s` 持续、`OUTBOUND_BURST=6`。无论哪个调用方出 bug
+  都刷不出 >4 帧/s 的命令流；正常业务（PING 0.03/s、SYNC 0.002/s、继电器切换 ≤2/s）从不等待。
+- **继电器写入最小间隔** `RELAY_MIN_GAP_S=0.5 s`：即使参数变化且被快速连续调用（遥控器连续切频道），
+  也至少间隔 0.5 s 才发下一帧；相同参数仍是 5 s 节流。
+
+**健康指标（零额外流量：全部来自既有 PING/SYNC 回包与连接事件）**
+- `PING` 回包算出 RTT，保留最近 20 个；取最近 5 个的中位数；
+- `_miss_times`（PING 超时未答，10 min 滑窗）与 `_drop_times`（连接异常断开，10 min 滑窗）；
+- 解析 `ROM_RECORDER`（0xFB）的 `power_on_times`（开机次数）作为重启是否成功的证据。
+- `read_state()["health"]`：`rtt_last_ms/rtt_median_ms/ping_misses/drops/degraded/reboots/
+  last_reboot_reason/boot_count`（只增字段，前端忽略）。每 10 min 的 SYNC 打一行
+  `ATR-1000 link: rtt median … ms, 10m faults drops=… misses=…, reboots=…`。
+
+**判定与动作**
+1. **无响应**：连续 2 次 PING 超时（约 38 s 无响应）→ 若允许，先发 `FF 13 01 01`（设备自己的重启命令，
+   厂商 UI 的「重启设备」）再断开重连（2 s 起）。
+2. **性能劣化**：`(drops + misses) ≥ 3`（10 min 窗）或 `RTT 中位数 ≥ 1000 ms`（正常中位 ~130 ms）
+   → 进入 degraded；**持续 120 s** 才重启（恢复即清零计时，避免瞬时抖动误伤）。
+3. **安全闸门**（`_can_reboot`）：发射中 (`_tx`) / 调谐会话中 (`_tuning`) 绝不重启；
+   两次重启至少间隔 5 min（`REBOOT_COOLDOWN_S`）；每小时最多 3 次（`REBOOT_MAX_PER_HOUR`）；
+   刚重启后有 60 s 宽限期不判健康；重启时清空故障窗并标记 `_pending_boot_check`，
+   重连后发一次 `ROM_RECORDER` 读开机次数，`count > previous` 才写「reboot confirmed」。
+4. **重启后的继电器恢复**：设备重启会让继电器回到 `0/0/0`（见 §7.1）。重连后第一条 RELAY 若为 `0/0/0`
+   走既有自愈：优先学到的参数；**没有学习记录时回落到重启前本频点的继电器快照**
+   `_pre_reboot_relays = (freq, sw, ind, cap)`，恢复成功后清除。
+
+**测试**：`test_atr_frames.py`（42，`build_reboot_frame`/`decode_rom_recorder` +2），
+`test_atr1000_client.py`（110：`HealthAndRebootTests` 15、`SendPacingTests` 2、`RelayThrottleTests` +1）。

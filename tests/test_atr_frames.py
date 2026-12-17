@@ -12,6 +12,8 @@ import unittest
 
 from atr_frames import (
     METER_ADC_UNMEASURED,
+    build_reboot_frame,
+    decode_rom_recorder,
     SCMD_CALIBRATE_LOGISTIC_CFG,
     SCMD_METER,
     SCMD_PING,
@@ -56,6 +58,22 @@ def meter_payload(swr_raw, fwd_raw, max_fwd=0, rvs_raw=None, adc=None):
     if adc is not None:
         body += struct.pack("<H", adc)
     return body
+
+
+class RebootAndRecorderTests(unittest.TestCase):
+    """Reboot frame + ROM_RECORDER boot count (auto-recovery evidence)."""
+
+    def test_reboot_frame_is_the_vendor_ui_bytes(self):
+        self.assertEqual(build_reboot_frame(), bytes([0xFF, 0x13, 0x01, 0x01]))
+
+    def test_rom_recorder_decodes_the_boot_count(self):
+        # Field capture from 2026-12-17 (firmware v2.26.alpha6).
+        raw = bytes.fromhex("00 00 17 00 ae 08 00 00 be")
+        decoded = decode_rom_recorder(raw)
+        self.assertEqual(decoded["power_on_times"], 23)
+        self.assertEqual(decoded["max_fwd"], 0x08AE)
+        self.assertEqual(decoded["unlock"], 0)
+        self.assertIsNone(decode_rom_recorder(raw[:8]))
 
 
 class FrameBuilderTests(unittest.TestCase):

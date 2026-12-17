@@ -6,7 +6,7 @@ Automated test suite covering the core backend modules for MRRC Web Control
 (FT-710, the Icom CI-V family, the Yaesu SDR profile family, Xiegu, the
 SunSDR2 DX native network backend and the FlexRadio SmartSDR backend). All tests run
 **without hardware** — no radio, no serial port, no USB audio device needed.
-4878 tests across 219 test modules（2026-12-17 傍晚 ATR-1000 复位后继电器自愈 +5：`RelayResetRecoveryTests`；同日早先 ATR-1000 真机复核 +11：`test_atr_frames` +1、`test_atr1000_client` +10 —— SYNC 占位 METER 过滤、保活单源、去掉 55 分钟主动刷新；此前 4862/219：2026-12-16 Kenwood 家族 +63 / +4 模块：`test_kenwood_profiles` 16、`test_kenwood_cat_core` 27、`test_kenwood_wiring` 12、`test_kenwood_diag` 8；此前 4797/215：2026-12-14 实测 4783，2026-12-16 +13（G90 模式档/USB-D 读回）/ +9：G90 离线模拟电台整链路 `SimulatedRadioTests` 与 Hamlib/手册 校对后的三条加固断言，`test_xiegu_g90.py` 内同一模块、模块数不变；该日 +48：音频设备丢失恢复 +9（`test_audio.py` 的 `AudioDeviceGoneRecoveryTests`/`RxDownRecoveryLoopTests` 与 `test_server_ws_protocol.py` 的 `TXSessionRecordingTests` 增例）与 SWR SCAN / CW 解码 +39（`test_cw_decoder.py` 10、`test_swr_scan.py` 19、`test_swr_scan_server.py` 9、`test_cw_decode_server.py` 10）。此前口径：4618/209 from the last full `unittest discover` run on
+4898 tests across 219 test modules（2026-12-18 ATR-1000 负载护栏/健康检测/自动重启 +20：`test_atr_frames` +2、`test_atr1000_client` +18；此前 4878/219：2026-12-17 傍晚 ATR-1000 复位后继电器自愈 +5：`RelayResetRecoveryTests`；同日早先 ATR-1000 真机复核 +11：`test_atr_frames` +1、`test_atr1000_client` +10 —— SYNC 占位 METER 过滤、保活单源、去掉 55 分钟主动刷新；此前 4862/219：2026-12-16 Kenwood 家族 +63 / +4 模块：`test_kenwood_profiles` 16、`test_kenwood_cat_core` 27、`test_kenwood_wiring` 12、`test_kenwood_diag` 8；此前 4797/215：2026-12-14 实测 4783，2026-12-16 +13（G90 模式档/USB-D 读回）/ +9：G90 离线模拟电台整链路 `SimulatedRadioTests` 与 Hamlib/手册 校对后的三条加固断言，`test_xiegu_g90.py` 内同一模块、模块数不变；该日 +48：音频设备丢失恢复 +9（`test_audio.py` 的 `AudioDeviceGoneRecoveryTests`/`RxDownRecoveryLoopTests` 与 `test_server_ws_protocol.py` 的 `TXSessionRecordingTests` 增例）与 SWR SCAN / CW 解码 +39（`test_cw_decoder.py` 10、`test_swr_scan.py` 19、`test_swr_scan_server.py` 9、`test_cw_decode_server.py` 10）。此前口径：4618/209 from the last full `unittest discover` run on
 2026-12-12 plus the 2026-12-13 ATR-1000 protocol lane, measured per module — `test_atr_frames`
 +39, `test_atr1000_diag` +19, `test_atr1000_client` +3; macOS, including the scope-pipe frame-channel guard, the support
 bundle's crash-vs-logged-exception triage, CQ PTT-watchdog release arbitration
@@ -383,7 +383,7 @@ SDD coverage: §9.8, §11.1 (TunerStorage)
 | `DeleteClearStatsTests` | 7 | Entry delete, clear, statistics |
 | `SingletonTests` | 2 | Shared store instance behavior |
 
-### 20. test_atr1000_client.py — ATR1000 WS Client (92 tests)
+### 20. test_atr1000_client.py — ATR1000 WS Client (110 tests)
 
 SDD coverage: §9.8, §11.1 (ATR1000Client), §15 (auto tune never keys the radio)
 
@@ -398,6 +398,8 @@ SDD coverage: §9.8, §11.1 (ATR1000Client), §15 (auto tune never keys the radi
 | `StateCallbackTests` | 3 | `on_change` callback |
 | `SwrRetuneGuardTests` | 11 | High-SWR auto-retune guard: debounce, cooldown, 3-try give-up, QSY/relay resets, low-power and tuning suppression, per-frequency counts, contained callback |
 | `AutoTuneCompletionTests` | 8 | Queued tune frame flush, post-tune write-back (improved ≥0.02 and ≤1.8), no rollback, 45s timeout, disconnect abort |
+| `HealthAndRebootTests` | 15 | Link health from PING RTT/drops/misses; degraded persists 120 s; reboot on 2 PING misses; safety gates (no TX/tuning, 5 min cooldown, 3/hour, 60 s grace); boot-count confirmation; post-reboot relay restore |
+| `SendPacingTests` | 2 | Outbound token bucket: burst does not wait, empty bucket paces |
 | `RelayResetRecoveryTests` | 5 | Device reset reports `RELAY 0/0/0` after reconnect → re-apply the learned params for the current frequency (deferred across TX) |
 | `PlaceholderMeterTests` | 3 | SYNC-burst placeholder METER (`fwd_adc=0x7FF`) is ignored: no state, no emit, never learns |
 | `KeepaliveTests` | 3 | App-level PING is single-sourced; first miss retries at once; second drops the socket |
@@ -947,7 +949,7 @@ SDD coverage: AD-030, spec §4.10
 | §7.2 Config Tables | test_config, test_config_ic7300 | 50 tests |
 | §9.2 WS Protocol | test_server_ws_protocol (WSMessageFormatTests) | 11 tests |
 | §9.6 Polling (incl. stale-read guard) | test_poll_scheduler, test_server_ws_protocol | 17+ tests |
-| §9.8 ATR1000 Tuner Linkage | test_atr1000_tuner, test_atr1000_client, test_atr1000_server | 148 tests |
+| §9.8 ATR1000 Tuner Linkage | test_atr1000_tuner, test_atr1000_client, test_atr1000_server | 166 tests |
 | §12.2 Power Scripts / Guards | test_power_switch, test_ft710_power | 15 tests |
 | §15 PTT Safety | test_server_ws_protocol (PTTSafetyLogicTests) | 10 tests |
 | NFR-020–023 Auth/Security | test_server_ws_protocol (WSAuthTests), test_ssl_bootstrap | 10 tests |

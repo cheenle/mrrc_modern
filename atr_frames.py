@@ -241,6 +241,15 @@ def build_mem_select_frame(memory_id: int) -> bytes:
     return build_frame(SCMD_MEM_SELECT, bytes((memory_id & 0xFF,)))
 
 
+def build_reboot_frame() -> bytes:
+    """``FF 13 01 01`` — reboot the device (replies, then restarts in ~1 s).
+
+    This is the vendor UI's "重启设备" control; the only in-band way to clear
+    a wedged/overloaded firmware without touching its power.
+    """
+    return build_frame(SCMD_REBOOT, b"\x01")
+
+
 # ── Decoders (payload = frame[3:]) ───────────────────────────────
 def decode_meter(payload: bytes) -> Optional[dict]:
     """``METER`` (payload 7 / 9 / 11) → power + SWR snapshot.
@@ -388,3 +397,22 @@ def decode_sys_info(payload: bytes) -> Optional[dict]:
         info["model"] = payload[29:49].split(b"\x00", 1)[0].decode(
             "utf-8", "replace")
     return info
+
+
+def decode_rom_recorder(payload: bytes) -> Optional[dict]:
+    """``ROM_RECORDER`` (payload 9) → boot count + max-power recorder fields.
+
+    ``power_on_times`` is the device's own "开机次数" counter; reading it
+    across a requested reboot is how the client proves the reboot happened
+    (field: 23 → 24).
+    """
+    if len(payload) != 9:
+        return None
+    return {
+        "unlock": payload[0],
+        "before_unlock": payload[1],
+        "power_on_times": struct.unpack("<H", payload[2:4])[0],
+        "max_fwd": struct.unpack("<H", payload[4:6])[0],
+        "max_tune_fwd": struct.unpack("<H", payload[6:8])[0],
+        "max_fwd_mode": payload[8],
+    }

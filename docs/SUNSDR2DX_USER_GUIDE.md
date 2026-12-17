@@ -2,7 +2,7 @@
 
 MRRC Modern 的 `sunsdr2dx` 是 Expert Electronics **SunSDR2 DX** 的原生网络后端。控制、频谱、接收音频和发射音频均通过 UDP，不需要串口、USB 声卡或旧 SunMRRC 服务。
 
-当前机型按**硬件未完全验证**发布：2026-11-08 已完成基础 RX/TX 验收，但 SSB 主观音质、S 表校准和 CQ/FT8 实际 RF 尚未签收，因此默认只能接收，PTT/TUNE 仍受 `MRRC_ALLOW_UNVERIFIED_TX` 门禁保护。
+当前机型按**硬件未完全验证**发布：2026-12-11 已在 MCU 97 上完成 SSB 静音/CQ 功率与连续 PTT 验收，但主观音质、S 表校准、FT8 和其他调制方式尚未签收，因此默认只能接收，PTT/TUNE 仍受 `MRRC_ALLOW_UNVERIFIED_TX` 门禁保护。
 
 ## 1. 连接
 
@@ -32,6 +32,7 @@ MRRC_ALLOW_UNVERIFIED_TX=0
 
 - 瀑布图使用标准 MRRC 850 点格式；四档 IQ 速率/半宽为 39062/78125/156250/312500 S/s，对应约 ±19.5/±39.1/±78.1/±156.25 kHz。设备 IQ 里的 30.5 kHz IF 偏移已在服务端旋转掉，瀑布中心就是 VFO；频率标尺与点击瀑布调谐使用同一坐标。
 - 切换带宽会重新初始化设备流，发射中会被拒绝。
+- **MCU 97 / ExpertSDR3 2.0**：设置 `MRRC_SUNSDR_SEC=1`、`MRRC_SUNSDR_SAMPLE_RATE=96000`、`MRRC_SUNSDR_IF_OFFSET=0`。启动包含 30 条初始化轮询，运行时调谐逐条等待设备 ACK。窗口内按 `IF = LO − VFO` 只更新 VFO 与软件解调/频谱，不强行移动 LO；只有超出窗口才迁移 LO。窗口内连续接收调谐已验收；跨波段的命令/DDS/IF 已按官方抓包对齐，但切换后的真实瀑布与外部信号接收仍待现场复核，不代表 TX 已验证。
 - USB、LSB、CW、DIGI、AM、NFM、FM 由服务端软件解调，统一输出 48 kHz PCM/Opus。
 - SSB/DIGI 滤波器循环为 **1.8 / 2.4 / 2.5 / 2.7 / 3.0 / 3.3 kHz**；CW 为
   **0.4 / 0.8 / 1.2 kHz**。循环顺序由服务端 `filterTables.voiceCycle/narrowCycle`
@@ -56,6 +57,7 @@ MRRC_ALLOW_UNVERIFIED_TX=0
 完成真机检查后才可显式设置 `MRRC_ALLOW_UNVERIFIED_TX=1`。首次发射必须使用假负载，并用另一台接收机监听。
 
 - SSB 语音、TUNE、CQ 和 FT8 共用 MRRC 的 PTT 所有权、断线释放和 TX 队列。键控后若 2 秒内没有收到设备 `0x1F01` 的 TX 确认，服务端会自动重发一次 PTT ON；释放路径不受这个重发影响。
+- MCU 97 默认使用当前厂商 boot，TX 拉流为 1210 B / 24-bit I/Q；每次 SSB 按键先发 `0x0032=0` 清除可能残留的 CW 键控。旧模板只用于显式 `MRRC_SUNSDR_VENDOR_BOOT=0` 回退。默认配置实测静音 0 W、CQ 峰值 84 W、松键归零且可再次发射。
 - 当前发射只开放 USB/LSB（DIGI-U 按 USB 发射）。AM/FM/CW 键控会被显式拒绝，不会静默沿用上一次的 SSB 边带；TUNE 在这些模式下同样拒绝。
 - 「RF Power」映射到设备 DRIVE。软件麦克风电平只调整数字音频，不应拿来追求射频功率；过度放大只会触发限幅并增加失真。
 - TUNE 是有 30 秒上限的 700 Hz 测试音，不代表设备有内置 ATU。

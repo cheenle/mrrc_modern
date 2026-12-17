@@ -198,26 +198,6 @@ def _upsample2_24bit(payload: bytes) -> bytes:
     return bytes(out)
 
 
-def _to_int16_iq(payload: bytes) -> bytes:
-    """24-bit interleaved I/Q (6 B/sample) -> int16 I/Q (4 B/sample).
-
-    2.0 的 TX 流要的是 200 对 int16（800 B），见 ``TxStream::sendFrame``。
-    取高 16 位等同于 »8，量化噪声与设备的 16-bit 输入一致。
-    """
-    n = len(payload) // 6
-    out = bytearray(n * 4)
-    src = memoryview(payload)
-    for k in range(n):
-        b = k * 6
-        o = k * 4
-        # 24-bit LE 的 I/Q：取第 2、3 字节（高 16 位）
-        out[o] = src[b + 1]
-        out[o + 1] = src[b + 2]
-        out[o + 2] = src[b + 4]
-        out[o + 3] = src[b + 5]
-    return bytes(out)
-
-
 class SunSDREngine:
     """Single-asyncio UDP engine for one SunSDR2 DX device session."""
 
@@ -853,9 +833,10 @@ class SunSDREngine:
         _ant7_seen = 0
         _rx5_post = 0
         sent_count = 0
-        _boot_cfg = sec_boot.BOOT_CONFIG
-        if os.getenv("MRRC_SUNSDR_VENDOR_BOOT", "").strip() not in ("", "0"):
-            _boot_cfg = sec_boot.VENDOR_BOOT      # 厂商实测模板（解密会话抄出）
+        # 当前 MCU97 / cell 的实测序列是默认；显式 =0 才回退旧模板。
+        _boot_cfg = sec_boot.VENDOR_BOOT
+        if os.getenv("MRRC_SUNSDR_VENDOR_BOOT", "").strip() == "0":
+            _boot_cfg = sec_boot.BOOT_CONFIG
         for cmd, hex_payload in _boot_cfg:
             if cmd == 0x002E and not _poll_done:
                 await asyncio.sleep(2.0)
@@ -1045,21 +1026,20 @@ class SunSDREngine:
         if not buf:
             return None
         pos = getattr(self, "_replay_pos", 0)
-        chunk = buf[pos:pos + 800]
-        if len(chunk) < 800:
-            chunk = (chunk + buf)[:800]
-        self._replay_pos = (pos + 800) % len(buf)
+        chunk = buf[pos:pos + 1200]
+        if len(chunk) < 1200:
+            chunk = (chunk + buf)[:1200]
+        self._replay_pos = (pos + 1200) % len(buf)
         return chunk
 
     def _answer_tx_request(self, seq4: bytes) -> None:
-        """Reply to the radio's 410-byte ``0x0041`` request with an 810-byte frame.
+        """Reply to a 410-byte ``0x0041`` pull with 200 24-bit I/Q samples.
 
-        ExpertSDR3's ``TxStream::process`` (0xa6c2c) is driven entirely by the
-        radio sending ``32 ff 41 00 90 01 <seq:u32>`` + 400 B at 240 Hz; the
-        reply must echo ``seq`` within ~360 µs.  Unsolicited ``0x0041`` frames
-        are ignored by the radio.
+        The current vendor cell echoes the request's four sequence bytes and
+        returns 1200 payload bytes (1210 on the wire).  This was verified for
+        all 2597 request/reply pairs in the decrypted sess4 capture.
         """
-        body = b"\x00" * 800
+        body = b"\x00" * 1200
         if self.ptt_requested:
             replay = self._replay_chunk()
             if replay is not None:
@@ -1076,9 +1056,9 @@ class SunSDREngine:
                     self._tx_prime_target = self._reprime_target()
                     self.tx_reprime_count += 1
                 if payload is not None:
-                    body = _to_int16_iq(payload)
+                    body = payload
         self._tx_seq = (getattr(self, "_tx_seq", 0) + 1) & 0xFFFF
-        hdr = struct.pack("<HHH", MAGIC, 0x0041, 800) + seq4
+        hdr = struct.pack("<HHH", MAGIC, 0x0041, 1200) + seq4
         transport = self._tx_transport or self._iq_transport
         target = self._ctrl_target or self._iq_target
         if transport is not None and target is not None:
@@ -1338,7 +1318,8 @@ class SunSDREngine:
         if self._sec_mode():
             # 厂商 2.0 的收发切换是 `setTrx(trx, tx)` → `Cmd<u8>` 成员 @0xa68
             # （id 存 0xa48+0x38 = 0xaa0 = **0x0010**），载荷 1 字节。
-            # 0x0006 在本机被设备以状态 -4 拒绝（2026-12-09 抓包），不是 PTT。
+            # 解密工具必须跳过 18 字节内层头；此前的 10 个零属于序号/CRC，
+            # 不是载荷，不能填充到命令体里。
             return sec_boot.inner_frame(0x0010, b"\x01" if tx else b"\x00")
         return build_ptt(tx)
 
@@ -1421,13 +1402,12 @@ class SunSDREngine:
                     #   10:52:51.263  0x0012 = 01      监听开
                     #   10:52:51.263  0x0013 = 43
                     #   10:52:51.810  0x0011 = FF      驱动满值
-                    #   10:52:51.822  0x0031 = 30 B    发射链参数
+                    #   10:52:51.822  0x0031 = 20 B    发射链参数
                     #   10:53:12.233  0x0011 = FF      按键前再抬一次驱动
                     #   10:53:12.262  0x0010 = 01      PTT 按下
-                    # 所有标量载荷都是 11 字节（10 个零 + 值）。
-                    # RF 闸门（实测唯一能让设备出功率的组合）：
-                    #   MRRC_SUNSDR_RF_GATE=0x001F,0x0032 —— 必须 **1 字节**载荷
-                    #   （改成 11 字节会完全不出功率，已实测对照）。
+                    # 内层头有 18 字节；sess4 的标量命令体就是 1 字节，
+                    # 0x0031 命令体是 20 字节。不要把序号/CRC 的 10 个零填进命令体。
+                    # RF 闸门仅保留给显式诊断；0x0032 是 CW 键控，不能用于 SSB 验收。
                     for _tok in [t for t in os.getenv("MRRC_SUNSDR_RF_GATE", "").replace(" ", "").split(",") if t]:
                         _c, _, _v = _tok.partition("=")
                         try:
@@ -1437,13 +1417,16 @@ class SunSDREngine:
                             continue
 
                     def _p(v):
-                        return b"\x00" * 10 + bytes([v])
+                        return bytes([v])
+                    # 旧诊断曾用 0x0032=1 制造 CW 载波；该状态会跨会话残留。
+                    # SSB 每次按键都先显式解除键控，否则静音也有约 80 W 输出。
+                    self._send_runtime_cmd(0x0032, _p(0))
                     self._send_runtime_cmd(0x0017, _p(0))
                     self._send_runtime_cmd(0x0012, _p(1))
                     self._send_runtime_cmd(0x0013, _p(0x43))
                     self._send_runtime_cmd(0x0011, _p(0xFF))
                     self._send_runtime_cmd(
-                        0x0031, b"\x00" * 10 + self._cw_param_payload(voice=True))
+                        0x0031, self._cw_param_payload(voice=True))
                     self._send_runtime_cmd(0x0011, _p(0xFF))
                     ok = self._send_runtime_cmd(0x0010, _p(1))
                 else:
@@ -1772,9 +1755,9 @@ class SunSDREngine:
 
     def _send_tx_packet(self, payload: Optional[bytes]):
         if self._sec_mode():
-            # 2.0 wire capture (2026-12-10): 0x0040 (1210 B zeros) is a 240 Hz
-            # heartbeat; 0x0041 (810 B int16 I/Q) is strictly request-response
-            # and is emitted by _answer_tx_request() when the radio polls us.
+            # 2.0 wire capture: 0x0040 (1210 B zeros) is a 240 Hz heartbeat;
+            # 0x0041 (1210 B, 24-bit I/Q) is strictly request-response and is
+            # emitted by _answer_tx_request() when the radio polls us.
             self._tx_seq = (getattr(self, "_tx_seq", 0) + 1) & 0xFFFF
             hdr = struct.pack("<HHHHH", MAGIC, 0x0040, IQ_PAYLOAD_BYTES,
                               self._tx_seq, 0x0000)

@@ -119,7 +119,7 @@ def main() -> int:
             continue
         cmd = int.from_bytes(plain[2:4], "little")
         who = "dev" if src.startswith(args.radio) else "cli"
-        print(f"{t} {who} 0x{cmd:04X} {plain[8:].hex()}")
+        print(f"{t} {who} 0x{cmd:04X} {plain[18:].hex()}")
         n += 1
     print(f"--- 解出 {n} 条命令")
     return 0

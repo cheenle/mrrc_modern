@@ -321,12 +321,14 @@ def test_sec_ptt_keyup_wraps_vendor_sequence():
 
         inners = [_unseal_one(ch, raw) for raw in sent]
         cmds = [struct.unpack_from("<H", b, 2)[0] for b in inners]
-        assert cmds == [0x0014, 0x0031, 0x0012, 0x0017, 0x0011, 0x0010, 0x0010]
-        assert len(inners[1]) == 18 + 20
-        assert inners[1][18] == 0          # CW core OFF for SSB voice
-        assert inners[1][19] == 1
-        assert inners[5][18:] == b"\x01"
-        assert inners[6][18:] == b"\x00"
+        assert cmds == [0x0032, 0x0017, 0x0012, 0x0013, 0x0011, 0x0031,
+                        0x0011, 0x0010, 0x0010]
+        assert inners[0][18:] == b"\x00"  # clear any latched CW keyer before SSB
+        assert len(inners[5]) == 18 + 20
+        assert inners[5][18] == 0          # CW core OFF for SSB voice
+        assert inners[5][19] == 1
+        assert inners[7][18:] == b"\x01"
+        assert inners[8][18:] == b"\x00"
 
     asyncio.run(run())
 
@@ -350,7 +352,12 @@ def test_sec_ptt_confirm_via_unwrapped_ack():
     assert ack is not None
 
 
-def test_sec_iq_410b_request_triggers_seq_matched_810b_reply():
+def test_sec_iq_410b_request_triggers_seq_matched_24bit_1210b_reply():
+    """Current vendor cell replies preserve the modulator's 24-bit I/Q.
+
+    Decrypted sess4 (2026-12-11): every one of the 2597 requests has a
+    1210-byte reply whose length field is 1200, not the older 810/int16 form.
+    """
     from backends.sunsdr.engine import SunSDREngine
 
     engine = SunSDREngine(host="", sample_rate=96000)
@@ -376,10 +383,32 @@ def test_sec_iq_410b_request_triggers_seq_matched_810b_reply():
     assert len(streamed) == 1
     out, addr = streamed[0]
     assert addr == ("192.168.1.53", 50001)
-    assert len(out) == 810
-    assert out[:10] == b"\x32\xff\x41\x00\x20\x03\x07\x00\x00\x00"
-    assert out[10:] != b"\x00" * 800
+    assert len(out) == 1210
+    assert out[:10] == b"\x32\xff\x41\x00\xb0\x04\x07\x00\x00\x00"
+    assert out[10:] == payload24
     assert len(engine._tx_queue) == 0
+
+
+def test_sec_tx_replay_uses_complete_24bit_frames(tmp_path):
+    from backends.sunsdr.engine import SunSDREngine
+
+    source = bytes((i * 19 + 7) & 0xFF for i in range(2400))
+    replay = tmp_path / "vendor-iq.bin"
+    replay.write_bytes(source)
+    engine = SunSDREngine(host="", sample_rate=96000)
+    engine._sec_state()["channel"] = _channel()
+    engine._started = True
+    engine.ptt_requested = True
+    engine._tx_transport = _CollectingTransport()
+    engine._ctrl_target = (2, ("192.168.1.53", 50001))
+    with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1",
+                                 "MRRC_SUNSDR_TX_REPLAY": str(replay)}):
+        engine._answer_tx_request(b"\x01\x00\x00\x00")
+        engine._answer_tx_request(b"\x02\x00\x00\x00")
+    assert len(engine._tx_transport.sent) == 2
+    for index, (out, _) in enumerate(engine._tx_transport.sent):
+        assert len(out) == 1210
+        assert out[10:] == source[index * 1200:(index + 1) * 1200]
 
 
 def test_sec_stream_sends_to_device_control_port():
@@ -467,7 +496,8 @@ def test_sec_boot_does_not_block_on_atu_param_0x002e():
         engine._send_control = fake_send
         engine._await_sec_cmd = fake_wait
         engine._ensure_tx_pacer = lambda: None
-        with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+        with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1",
+                                     "MRRC_SUNSDR_VENDOR_BOOT": "0"}):
             await engine._send_boot_secured()
 
         assert 0x0001 in sent_cmds
@@ -505,7 +535,7 @@ def test_sec_boot_counters_stay_monotonic_with_pingpong():
                 ch = engine._sec_state()["channel"]
                 inner = sec.unseal(ch.keys.tx, 0, data[18:])
                 cmd = struct.unpack_from("<H", inner, 2)[0]
-                if cmd == 0x0028 and not pinged[0]:
+                if cmd == 0x0001 and not pinged[0]:
                     pinged[0] = True
                     rx_blob = sec.seal(ch.keys.rx, 1, 1, sec_boot.inner_frame(0x001E, b"\x01"))
                     engine._maybe_feed_sec(sec.build_sec_frame(rx_blob, arg=2))
@@ -518,6 +548,8 @@ def test_sec_boot_counters_stay_monotonic_with_pingpong():
             await engine._send_boot_secured()
 
         assert pinged[0] is True
+        # session-open + boot + the injected PingPong reply
+        assert len(wire_ctrs) == 2 + len(sec_boot.VENDOR_BOOT)
         assert wire_ctrs == list(range(2, 2 + len(wire_ctrs)))
 
     asyncio.run(run())
@@ -614,7 +646,7 @@ def test_sec_cq_call_primes_and_completes_under_radio_pull():
                     engine._on_datagram("tx", _radio_tx_request(seq),
                                         ("192.168.1.53", 50001))
                     for data, _ in engine._tx_transport.sent:
-                        if len(data) == 810 and data[10:] != bytes(800):
+                        if len(data) == 1210 and data[10:] != bytes(1200):
                             nonzero_replies.append(data)
                     engine._tx_transport.sent.clear()
                     await asyncio.sleep(1.0 / 240.0)

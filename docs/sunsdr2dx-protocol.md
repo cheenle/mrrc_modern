@@ -623,9 +623,9 @@ IQ 始终以拨盘频率居中。12-09 真机验证：跨波段继电器动作�
 | 文件 | 内容 |
 | --- | --- |
 | `backends/sunsdr/sec.py` | 产品密钥 / KDF / AEAD / 四步握手状态机 |
-| `backends/sunsdr/sec_boot.py` | 51 帧起流模板（含 30 条初始化轮询）+ DDS 重算 |
+| `backends/sunsdr/sec_boot.py` | 当前厂商 18 帧起流模板（默认）+ 旧 51 帧模板（`MRRC_SUNSDR_VENDOR_BOOT=0` 回退）+ DDS 重算 |
 | `backends/sunsdr/engine.py` | SEC 起流、明文运行时调谐/PTT/驱动/PA、诊断日志 |
-| `tests/test_sunsdr2dx_sec.py` | 真机向量、51 帧启动模板、明文调谐与 IF 回归 |
+| `tests/test_sunsdr2dx_sec.py` | 真机向量、默认/回退启动模板、明文调谐、24-bit TX 与 PTT 回归 |
 
 启用：`MRRC_SUNSDR_SEC=1`、`MRRC_SUNSDR_SAMPLE_RATE=96000`、
 `MRRC_SUNSDR_IF_OFFSET=0`。
@@ -646,3 +646,17 @@ SEC 会话进入稳态后，电台以 50 Hz 推送密封 `0x0018`（28 B `sdr_se
 SEC 的上行 IQ 完全由电台 240 Hz `0x0041` 拉取驱动：初始预充 4 包（~17 ms）、再预充 2 包，
 `tx_queue_frames()` 以 20 ms 帧等效值上报已打包 IQ 深度，使一键 CQ 与 FT8 的低水位泵
 （≤4 帧）既能即时起振又不会因睡眠越过实际存量而欠载。
+
+### 11.8 当前厂商 TX 帧与 SSB 键控（2026-12-11）
+
+- **内层载荷边界**：内层头固定 18 字节。标量命令体为 1 字节、频率为 8 字节、
+  `0x0031` 为 20 字节；解密打印必须从 `plain[18:]` 开始，不能把序号/CRC 的 10 个零
+  当作载荷前缀。
+- **当前厂商 `0x0041`**：sess4 中 2597 对请求/回复全部为 1210 B，头部
+  `32 ff 41 00 b0 04 <相同 seq:u32>`，载荷为 1200 B 的 200 个 24-bit I/Q 样本。
+  旧的 810 B/int16 记录属于另一份样本，不能套用到当前 `cell`。
+- **SSB 前清除 CW 键控**：`0x0032=1` 会产生跨会话残留的内部载波；每次 SSB 按键必须
+  先发 `0x0032=0`。默认使用当前厂商 18 帧 boot，`MRRC_SUNSDR_VENDOR_BOOT=0`
+  仅用于回退旧模板。
+- **默认配置验收**：静音 PTT 0 W；随后 CQ 峰值 84 W、均值 79.8 W、SWR 约 1.58，
+  松键归零并可再次发射。该结果不扩大 AM/FM/CW、FT8 或整机型验证范围。

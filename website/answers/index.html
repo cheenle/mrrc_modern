@@ -159,6 +159,60 @@
       <p class="muted">相关代码：<code>macos/launcher.py:load_env（相对 FTDI 目录经 runtime_path 解析）</code></p>
     </article>
   <h2>按编号的答复</h2>
+    <article class="card" id="20261217-131459-f60d">
+      <header>
+        <span class="id">20261217-131459-f60d</span>
+        <span class="badge ok">已答复</span>
+        <span class="muted">音频 · 2026-12-17 13:30</span>
+      </header>
+      <h3>(未填写)</h3>
+      <p class="verdict">RX/TX 音频设备被配置成高通蓝牙耳机 `QCC3024: USB Audio (hw:2,0)`（不是电台的 USB 声卡）；这导致采集持续无 PCM、每 11 s 触发 `RX capture stalled`、FT8 每个时隙 `SKIPPED (no data within grace)`。CAT 链路本轮已自行恢复（13:12:16 `CAT link restored on [已隐去]`，13:14:01 读到 `freq=14200000 mode=LSB`）；TS-590S `scope_type=none`，因此 S 表合成瀑布和更新下载超时都是噪音或预期行为，不是缺陷。</p>
+      <h4>诊断</h4>
+      <ul>
+        <li>本轮 13:13:42 重启后，音频输入被解析为蓝牙耳机：日志 `Found configured audio input: [1] QCC3024: USB Audio (hw:2,0) (host=ALSA)`，`RX audio started: [1] QCC3024 … channels=1`；env.json 里 `configured_rx` 与 `configured_tx` 也都是 `QCC3024: USB Audio (hw:2,0)`（高通蓝牙音频芯片，不是电台声卡）。</li>
+        <li>选错设备的直接后果是采集无 PCM：`RX capture stalled: no PCM for 11 s (audio clients=1, FT8 tap=True, recording=False) — reopening the capture stream` 在 13:14:17、13:14:29、13:14:40 反复出现，`FT8 slot 119832296/297/298 SKIPPED (no data within grace)`。</li>
+        <li>TS-590S 的 USB 声卡根本没有出现在系统设备表里：`Available devices: [0] USB PnP Sound Device: Audio (hw:1,0) in=1 out=2 default=44100Hz`、`[1] QCC3024: USB Audio (hw:2,0) in=2 out=2 default=48000Hz` —— 没有 `backends/kenwood/kenwood_profiles.py` 里 ts590 画像的 `audio_name_hints=(USB AUDIO CODEC / USB Audio Device / TS-590)` 命中项（`unverified_meters`、`verified=False` 也印证双机仍是未真机验收状态，SDD V3.40 / AD-045，2026-12-16）。</li>
+        <li>13:12 那一段日志中，自动探测用了 `USB PnP Sound Device`，也确实收到了数据，但近乎静音：`RX tap level: rms=10 peak=50` / `rms=4 peak=13`（对比 12-16 FT-710 正常时 rms≈1255–1695），说明这块板载 dongle 的输入很可能没有接到电台音频输出，不宜当作电台声卡长期使用。</li>
+        <li>CAT 本轮是通的，不再是 10:32 那个诊断包里的“全波特率无应答”状态：13:12:11 起了 `RX tap: 5100 blocks fed`，13:12:16 `CAT link restored on [已隐去]`，13:12:54 `mode changed: 1 → 3` 且 `TX meters active: RF_PWR=5W`，13:14:01 `Initial state: freq=14200000 mode=LSB s_meter=0`。所以 13:13:52 那条 `no answer to &#x27;ID;&#x27; at any of 115200/…/4800` 是重启后一次速率探测的过程，随后 `CAT port [已隐去] open at 115200 baud`，13:14:01 已能读到状态。</li>
+        <li>`TX meter poll: all queries returned None (missed=[&#x27;SWR&#x27;,&#x27;COMP&#x27;,&#x27;ALC&#x27;,&#x27;S&#x27;])` 与 `is_transmitting=True` 是伴生噪音：ts590 画像把 `s_meter/power/swr/alc/comp` 全列为 `unverified_meters`（未真机验收），不是本轮问题的根因；`Discarding an implausible frequency reading 0 Hz` 也只在连接探测期间出现一次。</li>
+        <li>summary 的「频谱：S 表合成回退」对这个机型是误报：env.json `radio.model=ts590`、`scope_type=none`，TS-590S 不提供任何频谱输出，`Spectrum broadcast active: S-meter fallback, 1701 bytes/frame` 是设计行为。</li>
+        <li>其余噪音：`update: the apply task died: OSError(&#x27;下载不完整：TimeoutError …&#x27;)` 是 12-16 从 www.vlsc.net 下载超时（当前已是 1.29.25，升级已装上），`POST /api/update/apply … 409 Conflict` 是已有更新任务在跑时的正常拒绝；13:05 `Configured audio device &#x27;USB PnP Sound Device&#x27; not found`→`No audio input device found` 是 12:58 那次整条 USB 掉线的尾巴，13:12:11 已自愈（`Audio device recovered after USB re-enumeration — RX capture restarted`）。</li>
+        <li>历史比对：`RX capture stalled` 的既往签名（SDD V2.79 采集静默停摆、CHANGELOG 2684 启动假 stall、v1.29.21 空设备表崩溃守卫）都不匹配本轮 —— 本轮设备表非空、守卫未触发、进程存活且 CAT 已恢复；ts590 是 2026-12-16 新上线后端（未真机验收），历史中没有同签名的已修缺陷，因此按环境/配置定性。</li>
+      </ul>
+      <h4>你要做的</h4>
+      <ul>
+        <li>到 ☰ →「连接设置」把 RX 音频设备与 TX 音频设备从 `QCC3024: USB Audio (hw:2,0)`（蓝牙耳机）改掉：它当前不输出任何 PCM，是采集停摆和 FT8 全 SKIPPED 的直接原因；保存会重启服务。</li>
+        <li>把电台的 USB 声卡找回来再选它：在 TS-590S 面板确认菜单 63（USB 音频输入/输出）= USB、菜单 62（USB 波特率）= 115200；换一根已知良好的数据线、直插盒子本机 USB 口（不要经过无源 HUB）；在盒子上用 `arecord -l` 确认出现 Kenwood 的 USB 声卡（`USB AUDIO CODEC`，48 kHz），然后在设置页把 RX/TX 都选成它并保存。</li>
+        <li>在电台声卡出现之前不要退回蓝牙耳机，也不要把 `USB PnP Sound Device` 当作缺省替代：13:12 在它上面只采到 rms≈4–11 的近乎静音信号，说明它的输入并未接到电台音频输出（如果它确实是接电台的，请检查连线与电台 AF 音量后再选它）。</li>
+        <li>验收标准：保存后日志应为 `Found configured audio input: …`（电台声卡）、`RX loop shape: 50.0 ticks/s, 20 ms of audio per tick`，不再出现 `RX capture stalled: no PCM for 11 s`，`RX tap level` 有正常的 rms，FT8 不再 `SKIPPED (no data within grace)`。</li>
+        <li>把 `MRRC_ALLOW_UNVERIFIED_TX` 关回 0：日志明确 `Radio model ts590 is NOT hardware-verified — transmit is ENABLED by env override`；在音频声卡未调通之前开着发射门禁容易误判「按了没反应」。调通后用仓库的 `_diag_kenwood.py --model ts590` 做一次只读探针，再决定是否放开。</li>
+        <li>可以直接忽略的项：更新下载 `下载不完整：TimeoutError`（12-16，已到 1.29.25，重试即可）、`409 Conflict`（正常拒绝）、`S-meter fallback` 瀑布（TS-590S `scope_type=none`，本来就无真实频谱）、`TX meter poll … None`（ts590 的电表项标记为未验证）。</li>
+        <li>如果这类 USB 掉线反复发生，给盒子加一个有源 USB HUB 或换更短的合格线；v1.29.21 起服务端每 10 s 自动重枚举音频设备，设备回来后 RX 会自动重启，不用手动重启服务。</li>
+      </ul>
+      <details><summary>原始证据</summary>
+      <ul>
+        <li class="ev">2026-12-17 13:14:01,288 [INFO] mrrc.audio: Found configured audio input: [1] QCC3024: USB Audio (hw:2,0) (host=ALSA)</li>
+        <li class="ev">2026-12-17 13:14:01,286 [INFO] mrrc.audio:   [0] USB PnP Sound Device: Audio (hw:1,0) (host=ALSA, in=1, out=2, default=44100Hz)</li>
+        <li class="ev">2026-12-17 13:14:01,286 [INFO] mrrc.audio:   [1] QCC3024: USB Audio (hw:2,0) (host=ALSA, in=2, out=2, default=48000Hz)</li>
+        <li class="ev">2026-12-17 13:14:01,316 [INFO] mrrc.audio: RX audio started: [1] QCC3024: USB Audio (hw:2,0) (host=ALSA, default=48000Hz, actual=48000Hz, channels=1) (native 48k Opus rate)</li>
+        <li class="ev">2026-12-17 13:14:17,977 [WARNING] mrrc: RX capture stalled: no PCM for 11 s (audio clients=1, FT8 tap=True, recording=False) — reopening the capture stream</li>
+        <li class="ev">[orch-trace] slot=119832296 SKIPPED (no data within grace)</li>
+        <li class="ev">env.json: &quot;configured_rx&quot;: &quot;QCC3024: USB Audio (hw:2,0)&quot;, &quot;configured_tx&quot;: &quot;QCC3024: USB Audio (hw:2,0)&quot;</li>
+        <li class="ev">2026-12-17 13:12:16,431 [INFO] backends.kenwood.cat_core: Kenwood TS-590S: CAT link restored on [已隐去]</li>
+        <li class="ev">2026-12-17 13:14:01,254 [INFO] mrrc: Initial state: freq=14200000 mode=LSB s_meter=0</li>
+        <li class="ev">2026-12-17 13:12:54,821 [INFO] mrrc.poll: TX meters active: RF_PWR=5W</li>
+        <li class="ev">2026-12-17 13:12:24,708 [INFO] mrrc.ft8.rx_tap: RX tap level: rms=10 peak=50 (12 kHz, last block)</li>
+        <li class="ev">2026-12-17 13:13:03,307 [INFO] mrrc.ft8.rx_tap: RX tap level: rms=4 peak=13 (12 kHz, last block)</li>
+        <li class="ev">2026-12-17 13:14:07,180 [INFO] mrrc: Spectrum broadcast active: S-meter fallback, 1701 bytes/frame, 1 clients</li>
+        <li class="ev">env.json: &quot;model&quot;: &quot;ts590&quot;, &quot;scope_type&quot;: &quot;none&quot;, &quot;serial_connected&quot;: true</li>
+        <li class="ev">2026-12-17 13:14:01,255 [WARNING] mrrc: Radio model ts590 is NOT hardware-verified — transmit is ENABLED by env override</li>
+        <li class="ev">2026-12-17 13:13:52,332 [ERROR] backends.kenwood.cat_core: Kenwood TS-590S: no answer to &#x27;ID;&#x27; at any of 115200/57600/38400/19200/9600/4800</li>
+        <li class="ev">backends/kenwood/kenwood_profiles.py:274 unverified_meters=(&quot;s_meter&quot;, &quot;power&quot;, &quot;swr&quot;, &quot;alc&quot;, &quot;comp&quot;)</li>
+        <li class="ev">SDD/14-version-history.md:5 | SDD V3.40 | 2026-12-16 | 新增 Kenwood ASCII-CAT 家族（TS-590S ts590 / TS-450SAT ts450，AD-045）—— 真机验收在 W103D 盒子上待做</li>
+      </ul>
+      </details>
+      <p class="muted">相关代码：<code>无需改码：主因是配置/环境（音频设备选成蓝牙耳机 QCC3024；ts590 画像在 backends/kenwood/kenwood_profiles.py 的 audio_name_hints=[&#x27;USB AUDIO CODEC&#x27;,&#x27;USB Audio Device&#x27;,&#x27;TS-590&#x27;] 未在设备表命中）；次生噪音来自 backends/kenwood/cat_core.py:_adopt_cat_rate 与 poll_scheduler.py:633</code></p>
+    </article>
     <article class="card" id="20261217-125949-8bf7">
       <header>
         <span class="id">20261217-125949-8bf7</span>
@@ -2877,7 +2931,7 @@
     </article>
   <p class="muted">工作流看板：<a href="../board/">FDE 看板</a>（bug/需求分类 · 排期 · 后台实施结果）</p>
 
-  <p class="muted">最后更新：2026-12-17 13:00（自动生成，勿手改）</p>
+  <p class="muted">最后更新：2026-12-17 13:30（自动生成，勿手改）</p>
 
 <script>
   var cards = Array.prototype.slice.call(document.querySelectorAll('.card'));

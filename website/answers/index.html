@@ -159,6 +159,43 @@
       <p class="muted">相关代码：<code>macos/launcher.py:load_env（相对 FTDI 目录经 runtime_path 解析）</code></p>
     </article>
   <h2>按编号的答复</h2>
+    <article class="card" id="20261217-195609-5607">
+      <header>
+        <span class="id">20261217-195609-5607</span>
+        <span class="badge ok">已答复</span>
+        <span class="muted">电台 · 2026-12-17 20:01</span>
+      </header>
+      <h3>设备xiegu G90切换到VFO-B无法调节频率。ATT跟PRE点动切换，点一下ATT打开，再点一下PRE打开，再点一下关闭。</h3>
+      <p class="verdict">G90 的 VFO-B 与 ATT/PRE 两项行为在代码里都有明确边界：网页端对 G90 只支持 VFO-A（画像显式 has_vfo_b=False，所有调频命令先选 VFO-A），ATT 与 PRE 是 G90 前端互斥的三态开关（OFF 或 ATT 或 PRE），服务端只是分别下发开关指令；这两项都非缺陷。</p>
+      <h4>诊断</h4>
+      <ul>
+        <li>日志尾部（server.log 19:51–19:56）只有 FT8 与 RX tap 的常规行，未见 CI-V 报错或拒绝（无 ERROR 行），与 summary.txt『命中明细』为空一致：G90 的 CAT 链路正常，问题不在通信层。</li>
+        <li>VFO-B：G90 后端把 has_vfo_b 与 has_split 明确上报为 False（backends/xiegu/backend.py:480，注释说明『A/B + split 走 0x25/0x0F，只有 v1.8+ 固件有且未验证，报了就会做出不能用的按钮』）；CHANGELOG FP111 之前一轮也写着『has_vfo_b/has_split 报 False（底层 0x25/0x0F 只有 v1.8+ 且未验）』。因此网页界面没有 VFO-B 切换，而且所有调频都只针对 VFO-A。</li>
+        <li>VFO-B（续）：CI-V 核心的 set_frequency 对非 A 的 vfo 直接返回 False，并且写频率前无条件先发 `07 00`（选 VFO-A）再发 `00 &lt;freq&gt;`（backends/ic7300/civ_controller.py:797-812，注释说明这是 2026-11-14 在 G7250 上量到的『必须显式选 VFO-A』）。也就是说，当电台面板停在 VFO-B 时，网页下发的调频只写 VFO-A，不会改 VFO-B；轮询也只读 VFO-A（get_frequency(vfo=&#x27;A&#x27;) 走 0x03）。</li>
+        <li>ATT/PRE：画像对 G90 使用 att_is_on_off=True，衰减器是开关形式 `11 01`/`11 00`（xiegu_profiles.py:288、civ_controller.py:1042-1044），预放大走 `16 02 00/01`（set_preamp→_switch_set，preamp_labels {0:&#x27;OFF&#x27;,1:&#x27;AMP&#x27;}，xiegu_profiles.py:313-316）。G90 硬件上 ATT（12 dB 衰减）与 PRE（+10 dB 放大）共用一路射频前端、只能三选一，所以『点 ATT 点亮 → 点 PRE 时 ATT 自动熄灭 → 再点灭』是电台自身的互斥状态，网页只是如实反映轮询回来的状态，不是按钮联动 bug。</li>
+        <li>历史核对：lamentG90 后端在 v1.29.25（FP111，2026-12-16）刚做完最后一轮校对（CHANGELOG 第 1–25 行），此前（FP110）明确写着『没有真机，按 G7250 的离线规格路线落地』；CHANGELOG 与 SDD/14 中均无 VFO-B 调频或 ATT/PRE 切换的同签名历史缺陷记录，用户所装版本即当前最新 G90 版本。</li>
+      </ul>
+      <h4>你要做的</h4>
+      <ul>
+        <li>要在网页上调节频率，请先把电台面板切回 VFO-A；切换时按面板上的 VFO A/B 键，网页只控制当前选中的 A 路。</li>
+        <li>需要使用 VFO-B 时，直接用 G90 面板上的旋钮或按键调节 VFO-B 频率；面板里的 VFO-B 频率不会显示在网页的大频率上，也不会被网页改动。</li>
+        <li>ATT/PRE 请按下面方式使用：G90 的 ATT 与 PRE 是互斥的（OFF 或 ATT 或 PRE，只能有一个）。想开 PRE 就直接点 PRE，想有衰减就点 ATT（此时 PRE 自动关）；再点当前点亮的那一个即回到 OFF。这是电台前端设计，并非两次点击出错。</li>
+        <li>如果确实需要从网页直接切 VFO-B 或调 VFO-B（需要真机验证 G90 固件 v1.8+ 的 0x25/0x0F 命令），请把这一点作为需求反馈给支持渠道，并附上电台固件版本号（面板 FUNC 菜单或开机显示）。</li>
+      </ul>
+      <details><summary>原始证据</summary>
+      <ul>
+        <li class="ev">env.json: &quot;model&quot;: &quot;g90&quot;, &quot;serial_connected&quot;: true, &quot;version&quot;: &quot;1.29.25&quot;</li>
+        <li class="ev">problem.txt: &quot;设备xiegu G90切换到VFO-B无法调节频率。ATT跟PRE点动切换，点一下ATT打开，再点一下PRE打开，再点一下关闭。&quot;</li>
+        <li class="ev">backends/xiegu/backend.py:480: has_vfo_b=False, has_split=False,  (注释: &quot;A/B + split — the latter two ride on 0x25/0x0F, which only v1.8+ firmware has and nothing here has verified. Reporting them would put buttons in the UI that cannot work.&quot;)</li>
+        <li class="ev">backends/ic7300/civ_controller.py:797-812: async def set_frequency(self, freq_hz: int, vfo: str = &quot;A&quot;) -&gt; bool: if vfo.upper() != &quot;A&quot;: return False … await self.send_set_command(bytes((CMD_VFO, 0x00))) ; await self.send_set_command(bytes((CMD_SET_FREQ,)) + encode_freq_bcd(freq_hz))</li>
+        <li class="ev">backends/xiegu/xiegu_profiles.py:288: att_is_on_off=True,  (:313-316 preamp_labels={0: &quot;OFF&quot;, 1: &quot;AMP&quot;}, att_steps=(0, 12))</li>
+        <li class="ev">backends/ic7300/civ_controller.py:1042-1044: if self._profile is not None and self._profile.att_is_on_off: return await self.send_set_command(bytes((CMD_ATT, 0x01 if value else 0x00)))</li>
+        <li class="ev">CHANGELOG.md:137: `has_vfo_b`/`has_split` 报 False（底层 `0x25`/`0x0F` 只有 v1.8+ 且未验）。</li>
+        <li class="ev">CHANGELOG.md:120: **新机型 `g90`**（协谷 G90，20 W HF，内置天调）。没有真机，按 G7250 那一轮的离线规格路线落地</li>
+      </ul>
+      </details>
+      <p class="muted">相关代码：<code>backends/xiegu/backend.py:G90Backend.capabilities（has_vfo_b=False）/ backends/ic7300/civ_controller.py:set_frequency（强制选 VFO-A）；G90 的 0x25/0x0F 支持需真机验证后再开放</code></p>
+    </article>
     <article class="card" id="20261217-131459-f60d">
       <header>
         <span class="id">20261217-131459-f60d</span>
@@ -2931,7 +2968,7 @@
     </article>
   <p class="muted">工作流看板：<a href="../board/">FDE 看板</a>（bug/需求分类 · 排期 · 后台实施结果）</p>
 
-  <p class="muted">最后更新：2026-12-17 13:30（自动生成，勿手改）</p>
+  <p class="muted">最后更新：2026-12-17 20:01（自动生成，勿手改）</p>
 
 <script>
   var cards = Array.prototype.slice.call(document.querySelectorAll('.card'));

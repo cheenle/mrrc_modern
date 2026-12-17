@@ -27,14 +27,20 @@ SITE_DIR="$(basename "$HERE")"
 WITH_NAV=0
 ASSUME_YES=0
 for a in "$@"; do
-    case "$a" in
-        -n|--nav) WITH_NAV=1 ;;
-        -y|--yes) ASSUME_YES=1 ;;
-        *) echo "unknown option: $a"; exit 2 ;;
-    esac
+	case "$a" in
+	-n | --nav) WITH_NAV=1 ;;
+	-y | --yes) ASSUME_YES=1 ;;
+	*)
+		echo "unknown option: $a"
+		exit 2
+		;;
+	esac
 done
 
-RED=$'\033[0;31m'; GREEN=$'\033[0;32m'; YELLOW=$'\033[1;33m'; NC=$'\033[0m'
+RED=$'\033[0;31m'
+GREEN=$'\033[0;32m'
+YELLOW=$'\033[1;33m'
+NC=$'\033[0m'
 
 echo "=========================================="
 echo "MRRC Handheld website deployment"
@@ -47,29 +53,32 @@ echo
 # ── sanity: the files the page references must exist ──
 REQUIRED=(index.html css/handheld.css css/octen.css images/ui_rx.png images/ui_tx.png images/ui_rx_vol.png images/family.jpg images/passport.jpg images/touch.jpg images/watch.jpg)
 for f in "${REQUIRED[@]}"; do
-    if [ ! -f "$HERE/$f" ]; then
-        echo "${RED}missing required file: $f${NC}"
-        exit 1
-    fi
-    echo "  ${GREEN}ok${NC} $f"
+	if [ ! -f "$HERE/$f" ]; then
+		echo "${RED}missing required file: $f${NC}"
+		exit 1
+	fi
+	echo "  ${GREEN}ok${NC} $f"
 done
 if [ "$WITH_NAV" = 1 ]; then
-    NAV_SRC="$(cd "$HERE/../js" && pwd)/global-nav.js"
-    if [ ! -f "$NAV_SRC" ]; then
-        echo "${RED}nav source not found: $NAV_SRC${NC}"
-        exit 1
-    fi
-    grep -q "mrrc_handheld" "$NAV_SRC" || {
-        echo "${RED}nav source has no mrrc_handheld entry — refusing to publish it${NC}"
-        exit 1
-    }
-    echo "  ${GREEN}ok${NC} js/global-nav.js (contains mrrc_handheld)"
+	NAV_SRC="$(cd "$HERE/../js" && pwd)/global-nav.js"
+	if [ ! -f "$NAV_SRC" ]; then
+		echo "${RED}nav source not found: $NAV_SRC${NC}"
+		exit 1
+	fi
+	grep -q "mrrc_handheld" "$NAV_SRC" || {
+		echo "${RED}nav source has no mrrc_handheld entry — refusing to publish it${NC}"
+		exit 1
+	}
+	echo "  ${GREEN}ok${NC} js/global-nav.js (contains mrrc_handheld)"
 fi
 echo
 
 if [ "$ASSUME_YES" = 0 ]; then
-    read -r -p "Deploy now? (y/N): " confirm
-    [[ $confirm == [yY] ]] || { echo "cancelled"; exit 0; }
+	read -r -p "Deploy now? (y/N): " confirm
+	[[ $confirm == [yY] ]] || {
+		echo "cancelled"
+		exit 0
+	}
 fi
 
 PKG=/tmp/${SITE_DIR}_site_$(date +%Y%m%d_%H%M%S).tar.gz
@@ -95,8 +104,8 @@ echo 'site files installed'
 "
 
 if [ "$WITH_NAV" = 1 ]; then
-    scp -q "$HERE/../js/global-nav.js" "$REMOTE_USER@$REMOTE_HOST:/tmp/global-nav.js"
-    ssh "$REMOTE_USER@$REMOTE_HOST" "
+	scp -q "$HERE/../js/global-nav.js" "$REMOTE_USER@$REMOTE_HOST:/tmp/global-nav.js"
+	ssh "$REMOTE_USER@$REMOTE_HOST" "
     set -e
     sudo cp $NAV $NAV.bak.\$(date +%Y%m%d_%H%M%S)
     sudo mv /tmp/global-nav.js $NAV

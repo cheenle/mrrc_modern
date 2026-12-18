@@ -206,3 +206,12 @@ session = {mode, started, moves, last_move, origin}
 「=0/0/0」扩为「=0/0/0 **或** 本次连接是客户端自己重启后的第一条」（`_pre_reboot_relays is not None`），
 重连后把当前频段的学习参数写回。alpha7 的 SYNC 突发不再带未测量占位 METER（8 帧）。
 测试 +3（43 / 112）。
+
+### 7.4 2026-12-18 晚：reboot 继电器快照必须一次性消费
+
+`_pre_reboot_relays`（重启前的 `(freq, sw, ind, cap)`）在 17:56 那次重启后没被清掉
+（重连时 VFO 已切到 7050，而快照是 14270 的）→ 之后 18:26 / 19:26 / 20:26 的整点闪断
+重连都被误判为「reboot 后」，日志写着 `relays reset by reboot after connect` 并重排队一次
+学习参数写回。修法：`_handle_relay` 只在该快照的频段 == 当前 `_freq` 时才认作 reboot 后状态，
+否则立即丢弃；`_apply_pending_freq` 只在快照频段与本次 freq 相同时消费，恢复/已一致后清零。
+`test_atr1000_client.py` +1（113）覆盖「快照不跨频段复用」。

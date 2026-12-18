@@ -951,6 +951,15 @@ class HealthAndRebootTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(build_set_relay_frame(1, 6, 14), self.client._ws.sent)
         self.assertIsNone(self.client._pre_reboot_relays)
 
+    async def test_stale_reboot_snapshot_is_never_reused_for_another_freq(self):
+        # After a reboot the VFO may have moved: the snapshot belongs to the
+        # old frequency and must not re-arm on every later reconnect.
+        self.client._pre_reboot_relays = (3_850_000, 0, 44, 127)
+        self.client._await_sync_relay = True
+        self.client._handle_frame(make_relay_frame(0, 44, 127))
+        self.assertEqual(self.client._pending_freq, None)
+        self.assertIsNone(self.client._pre_reboot_relays)
+
     async def test_reboot_clears_the_fault_window(self):
         now = time.monotonic()
         self.client._miss_times = [now - 1, now - 2]

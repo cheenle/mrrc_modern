@@ -884,38 +884,38 @@ class ATR1000Client:
         freq, self._pending_freq = self._pending_freq, None
         if not freq or freq <= 0:
             return
+        pre = self._pre_reboot_relays
+        if pre is not None and pre[0] != freq:
+            # Snapshot is for a frequency we have left — never consume it
+            # for another one (and never re-arm it on a later reconnect).
+            self._pre_reboot_relays = None
+            pre = None
         if self._tx or self._tuning or (
                 self._in_line is not None and not self._in_line):
             return
         storage = self._get_storage()
-        if storage is None:
-            return
-        try:
-            params = storage.get_tune_params(freq)
-        except Exception as e:
-            logger.error("tune-params lookup failed for %d Hz: %s", freq, e)
-            return
+        params = None
+        if storage is not None:
+            try:
+                params = storage.get_tune_params(freq)
+            except Exception as e:
+                logger.error("tune-params lookup failed for %d Hz: %s", freq, e)
         if not params:
             # No learned record: after our own reboot, restore the relays
             # that were in effect for this frequency before the reset.
-            pre = self._pre_reboot_relays
-            if pre is not None and pre[0] == freq:
+            if pre is not None:
                 params = pre[1:]
             else:
                 return
         sw, ind, cap = params
         if (sw, ind, cap) == (self._sw, self._ind, self._cap):
-            if (self._pre_reboot_relays is not None
-                    and self._pre_reboot_relays[0] == freq):
-                self._pre_reboot_relays = None
+            self._pre_reboot_relays = None
             return
         try:
             if await self.set_relay(sw, ind, cap):
                 logger.info("auto-tune: %.1fkHz -> %s, L=%d, C=%d",
                             freq / 1000, "CL" if sw else "LC", ind, cap)
-                if (self._pre_reboot_relays is not None
-                        and self._pre_reboot_relays[0] == freq):
-                    self._pre_reboot_relays = None
+                self._pre_reboot_relays = None
         except Exception as e:
             logger.error("auto-tune set_relay failed for %d Hz: %s", freq, e)
 
@@ -1065,8 +1065,9 @@ class ATR1000Client:
         if self._await_sync_relay:
             self._await_sync_relay = False
             cleared = new_relay == (0, 0, 0)
-            after_reboot = self._pre_reboot_relays is not None
-            if self._freq > 0 and (cleared or after_reboot):
+            pre = self._pre_reboot_relays
+            same_freq = pre is not None and pre[0] == self._freq
+            if self._freq > 0 and (cleared or same_freq):
                 # The first RELAY after a connect is the SYNC reply.  All
                 # zero means the device reset and dropped the match; a
                 # firmware that restores some *other* relay state on boot
@@ -1079,6 +1080,10 @@ class ATR1000Client:
                     self._freq / 1000)
                 self._last_relay_params = None  # no throttle on the restore
                 self._arm_restore_relays()
+            elif pre is not None:
+                # The reboot snapshot belongs to another frequency; the
+                # normal frequency-linkage path owns the current one.
+                self._pre_reboot_relays = None
 
         self._ind_uh = decoded["ind_uh"]
         self._cap_pf = decoded["cap_pf"]

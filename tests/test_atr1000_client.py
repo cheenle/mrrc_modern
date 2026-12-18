@@ -915,6 +915,27 @@ class HealthAndRebootTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await self.client._health_tick(now))
         self.assertEqual(self.client._degraded_since, 0.0)
 
+    async def test_alpha7_ping_reply_is_accepted(self):
+        now = time.monotonic()
+        self.client._ping_sent_at = now - 0.1
+        self.client._ping_misses = 1
+        self.client._handle_frame(bytes.fromhex("ff fd 01 ff"))
+        self.assertEqual(self.client._reject_count, 0)
+        self.assertEqual(self.client._ping_misses, 0)
+        self.assertEqual(len(self.client._ping_rtts), 1)
+
+    async def test_post_reboot_reapplies_after_a_stale_boot_restore(self):
+        # v2.26.alpha7 restores "the last relay state" on boot; it can be
+        # the wrong band's.  After our own reboot the client re-applies the
+        # learned params even when the device did not report 0/0/0.
+        self.storage.params = (1, 6, 14)       # 14270 kHz CL L=6 C=14
+        self.client._pre_reboot_relays = (14_270_000, 0, 44, 127)
+        self.client._await_sync_relay = True
+        self.client._handle_frame(make_relay_frame(0, 44, 127))
+        self.assertEqual(self.client._pending_freq, 14_270_000)
+        await self.client._apply_pending_freq()
+        self.assertIn(build_set_relay_frame(1, 6, 14), self.client._ws.sent)
+
     def test_rom_recorder_reply_records_the_boot_count(self):
         payload = bytes.fromhex("00 00 18 00 ae 08 00 00 be")  # count = 24
         self.client._handle_frame(bytes([0xFF, 251, 9]) + payload)

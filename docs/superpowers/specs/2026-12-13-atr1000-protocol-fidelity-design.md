@@ -159,6 +159,7 @@ session = {mode, started, moves, last_move, origin}
 **目标**：日常业务永远压不死设备；设备变慢/无响应时能检测出来并自动重启它。
 
 **负载护栏（默认状态远低于阈值）**
+
 - 单连接、单 worker（既有）。保活只用应用层 `PING`（30 s，仅空闲）；连接/重连与每 10 min 一次 `SYNC`；
   发射中不发任何东西（设备自己推 METER）；频率联动 0.4 s 拖尾防抖。
 - **出站令牌桶**（`_send`）：`OUTBOUND_RATE=4 帧/s` 持续、`OUTBOUND_BURST=6`。无论哪个调用方出 bug
@@ -167,6 +168,7 @@ session = {mode, started, moves, last_move, origin}
   也至少间隔 0.5 s 才发下一帧；相同参数仍是 5 s 节流。
 
 **健康指标（零额外流量：全部来自既有 PING/SYNC 回包与连接事件）**
+
 - `PING` 回包算出 RTT，保留最近 20 个；取最近 5 个的中位数；
 - `_miss_times`（PING 超时未答，10 min 滑窗）与 `_drop_times`（连接异常断开，10 min 滑窗）；
 - 解析 `ROM_RECORDER`（0xFB）的 `power_on_times`（开机次数）作为重启是否成功的证据。
@@ -175,6 +177,7 @@ session = {mode, started, moves, last_move, origin}
   `ATR-1000 link: rtt median … ms, 10m faults drops=… misses=…, reboots=…`。
 
 **判定与动作**
+
 1. **无响应**：连续 2 次 PING 超时（约 38 s 无响应）→ 若允许，先发 `FF 13 01 01`（设备自己的重启命令，
    厂商 UI 的「重启设备」）再断开重连（2 s 起）。
 2. **性能劣化**：`(drops + misses) ≥ 3`（10 min 窗）或 `RTT 中位数 ≥ 1000 ms`（正常中位 ~130 ms）
@@ -189,3 +192,17 @@ session = {mode, started, moves, last_move, origin}
 
 **测试**：`test_atr_frames.py`（42，`build_reboot_frame`/`decode_rom_recorder` +2），
 `test_atr1000_client.py`（110：`HealthAndRebootTests` 15、`SendPacingTests` 2、`RelayThrottleTests` +1）。
+
+### 7.3 2026-12-18 14:36：固件 v2.26.alpha7 改了 PING_REPLY 长度
+
+现场升级 `v2.26.alpha7`（2026-12-18 13:45，changelog「调整网络通信指令，增加网络延迟检测」）后，
+`PING` 的回复从 `FF FD 00` 变成 **`FF FD 01 FF`**（1 字节 `from_id`：`0xFF`=设备，`0x01`=平台；
+厂商 UI 的延迟测试按这个字节区分）。旧白名单 `{3}` 把它当坏帧丢掉 → 每次 PING 都被算 miss →
+`keepalive lost` → 新加的健康监控在 14:37:34 触发了一次设备重启（当时误判为「无响应」），
+之后 `_can_reboot` 冷却阻止了继续重启，但重连/心跳循环一直持续。
+
+修法：`REPLY_LENGTHS[SCMD_PING_REPLY] = {3, 4}`（兼容新旧固件）；同时注意到 alpha7 开机
+会「恢复最后一次继电器状态」（可能不是当前频段的），因此 `_handle_relay` 的自愈条件从
+「=0/0/0」扩为「=0/0/0 **或** 本次连接是客户端自己重启后的第一条」（`_pre_reboot_relays is not None`），
+重连后把当前频段的学习参数写回。alpha7 的 SYNC 突发不再带未测量占位 METER（8 帧）。
+测试 +3（43 / 112）。

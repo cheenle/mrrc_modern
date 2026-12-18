@@ -161,7 +161,10 @@ REPLY_LENGTHS: Dict[int, FrozenSet[int]] = {
     SCMD_REMOTE_STATUS_REPORT: frozenset({10}),
     SCMD_ROM_RECORDER: frozenset({12}),
     SCMD_ROM_DATA: frozenset({56}),
-    SCMD_PING_REPLY: frozenset({3}),
+    # v2.26.alpha7 answers PING with a 1-byte payload (``ff fd 01 ff``,
+    # from_id 0xFF = the device itself; the vendor UI reads this for its
+    # latency test).  v2.26.alpha6 and earlier sent the empty 3-byte form.
+    SCMD_PING_REPLY: frozenset({3, 4}),
 }
 
 

@@ -905,6 +905,9 @@ class ATR1000Client:
                 return
         sw, ind, cap = params
         if (sw, ind, cap) == (self._sw, self._ind, self._cap):
+            if (self._pre_reboot_relays is not None
+                    and self._pre_reboot_relays[0] == freq):
+                self._pre_reboot_relays = None
             return
         try:
             if await self.set_relay(sw, ind, cap):
@@ -1061,13 +1064,19 @@ class ATR1000Client:
 
         if self._await_sync_relay:
             self._await_sync_relay = False
-            if new_relay == (0, 0, 0) and self._freq > 0:
+            cleared = new_relay == (0, 0, 0)
+            after_reboot = self._pre_reboot_relays is not None
+            if self._freq > 0 and (cleared or after_reboot):
                 # The first RELAY after a connect is the SYNC reply.  All
-                # zero means the device reset and dropped the match — put
+                # zero means the device reset and dropped the match; a
+                # firmware that restores some *other* relay state on boot
+                # (v2.26.alpha7) is just as wrong for this frequency.  Put
                 # the learned parameters back without waiting for a QSY.
                 logger.info(
-                    "ATR-1000 relays cleared after connect — restoring "
-                    "learned parameters for %.1f kHz", self._freq / 1000)
+                    "ATR-1000 relays %s after connect — restoring learned "
+                    "parameters for %.1f kHz",
+                    "cleared" if cleared else "reset by reboot",
+                    self._freq / 1000)
                 self._last_relay_params = None  # no throttle on the restore
                 self._arm_restore_relays()
 

@@ -6,7 +6,7 @@ Automated test suite covering the core backend modules for MRRC Web Control
 (FT-710, the Icom CI-V family, the Yaesu SDR profile family, Xiegu, the
 SunSDR2 DX native network backend and the FlexRadio SmartSDR backend). All tests run
 **without hardware** — no radio, no serial port, no USB audio device needed.
-4898 tests across 219 test modules（2026-12-18 ATR-1000 负载护栏/健康检测/自动重启 +20：`test_atr_frames` +2、`test_atr1000_client` +18；此前 4878/219：2026-12-17 傍晚 ATR-1000 复位后继电器自愈 +5：`RelayResetRecoveryTests`；同日早先 ATR-1000 真机复核 +11：`test_atr_frames` +1、`test_atr1000_client` +10 —— SYNC 占位 METER 过滤、保活单源、去掉 55 分钟主动刷新；此前 4862/219：2026-12-16 Kenwood 家族 +63 / +4 模块：`test_kenwood_profiles` 16、`test_kenwood_cat_core` 27、`test_kenwood_wiring` 12、`test_kenwood_diag` 8；此前 4797/215：2026-12-14 实测 4783，2026-12-16 +13（G90 模式档/USB-D 读回）/ +9：G90 离线模拟电台整链路 `SimulatedRadioTests` 与 Hamlib/手册 校对后的三条加固断言，`test_xiegu_g90.py` 内同一模块、模块数不变；该日 +48：音频设备丢失恢复 +9（`test_audio.py` 的 `AudioDeviceGoneRecoveryTests`/`RxDownRecoveryLoopTests` 与 `test_server_ws_protocol.py` 的 `TXSessionRecordingTests` 增例）与 SWR SCAN / CW 解码 +39（`test_cw_decoder.py` 10、`test_swr_scan.py` 19、`test_swr_scan_server.py` 9、`test_cw_decode_server.py` 10）。此前口径：4618/209 from the last full `unittest discover` run on
+4901 tests across 219 test modules（2026-12-18 ATR-1000 固件 v2.26.alpha7 PING_REPLY 兼容 +3：`test_atr_frames` +1、`test_atr1000_client` +2；此前 ATR-1000 负载护栏/健康检测/自动重启 +20：`test_atr_frames` +2、`test_atr1000_client` +18；此前 4878/219：2026-12-17 傍晚 ATR-1000 复位后继电器自愈 +5：`RelayResetRecoveryTests`；同日早先 ATR-1000 真机复核 +11：`test_atr_frames` +1、`test_atr1000_client` +10 —— SYNC 占位 METER 过滤、保活单源、去掉 55 分钟主动刷新；此前 4862/219：2026-12-16 Kenwood 家族 +63 / +4 模块：`test_kenwood_profiles` 16、`test_kenwood_cat_core` 27、`test_kenwood_wiring` 12、`test_kenwood_diag` 8；此前 4797/215：2026-12-14 实测 4783，2026-12-16 +13（G90 模式档/USB-D 读回）/ +9：G90 离线模拟电台整链路 `SimulatedRadioTests` 与 Hamlib/手册 校对后的三条加固断言，`test_xiegu_g90.py` 内同一模块、模块数不变；该日 +48：音频设备丢失恢复 +9（`test_audio.py` 的 `AudioDeviceGoneRecoveryTests`/`RxDownRecoveryLoopTests` 与 `test_server_ws_protocol.py` 的 `TXSessionRecordingTests` 增例）与 SWR SCAN / CW 解码 +39（`test_cw_decoder.py` 10、`test_swr_scan.py` 19、`test_swr_scan_server.py` 9、`test_cw_decode_server.py` 10）。此前口径：4618/209 from the last full `unittest discover` run on
 2026-12-12 plus the 2026-12-13 ATR-1000 protocol lane, measured per module — `test_atr_frames`
 +39, `test_atr1000_diag` +19, `test_atr1000_client` +3; macOS, including the scope-pipe frame-channel guard, the support
 bundle's crash-vs-logged-exception triage, CQ PTT-watchdog release arbitration
@@ -80,9 +80,9 @@ that lacks those methods (real uvloop when installed, an instance patched to
 raise otherwise, so Windows CI is covered), and an AST scan fails the build on a
 new production `sock_sendto` / `sock_recvfrom` call site.
 
-### 1c. test_sunsdr2dx_sec.py — MCU 97 SEC（34 tests, pytest）
+### 1c. test_sunsdr2dx_sec.py — MCU 97 SEC（44 tests, pytest）
 
-真机向量覆盖产品密钥、KDF、AEAD 和四步握手；默认厂商 boot 与显式旧模板回退、`start_data_t` 独立 `tx_port` 以及 `0x001E` 保活插入时计数器严格递增；运行时覆盖明文调谐、SEC 封装的 SSB 语音按键序列（先 `0x0032=0` 清 CW 键控、`0x0031` byte[0]=0）、解封 `0x0010` ACK 确认、`0x001E(01)` PingPong 应答、410 B `0x0041` 请求触发同 `seq` 的 **1210 B / 24-bit I/Q** 应答、同样格式的厂商回放、20 ms 帧等效背压与真实引擎 + CQPlayer + 240 Hz 拉流零欠载回归，以及 `0x0018`（28 B `sdr_sens_t`）电压/电流/温度/功率/SWR 解析、5 Hz 事件节流和四路电表映射。该文件使用 pytest 函数式用例，不计入上方 `unittest discover` 总数。2026-12-11 与其余 SunSDR 模块合计 **337 passed + 3 subtests**；默认配置真机实测静音 PTT 0 W、CQ 峰值 84 W、均值 79.8 W、SWR 约 1.58，松键归零并可再次发射。
+真机向量覆盖产品密钥、KDF、AEAD 和四步握手；默认厂商 boot 与显式旧模板回退、`start_data_t` 独立 `tx_port` 与配置采样率索引，以及 `0x001E` 保活插入时计数器严格递增；运行时覆盖启动后立即 SEC 封装调谐、无通道失败闭合、部分发送失败保留状态、SEC 封装的 SSB 语音按键序列（先 `0x0032=0` 清 CW 键控、`0x0031` byte[0]=0、两条驱动均保留操作员 RF Power）、解封 `0x0010` ACK 确认、`0x001E(01)` PingPong 应答、410 B `0x0041` 请求触发同 `seq` 的 **1210 B / 24-bit I/Q** 应答、同样格式的厂商回放、常驻 pacer 下首次 TX 会话重置、20 ms 帧等效背压与真实引擎 + CQPlayer + 240 Hz 拉流零欠载回归，以及 `0x0018`（28 B `sdr_sens_t`）电压/电流/温度/功率/SWR 解析、5 Hz 事件节流和四路电表映射。该文件使用 pytest 函数式用例，不计入上方 `unittest discover` 总数。2026-12-18 新增 SEC PTT 100 ms 独立定时重试、无保活 tick 也能重试、实时功率优先与低功率峰值回退四项先红后绿回归；与其余 SunSDR 模块合计 **246 passed + 3 subtests**。真机 CQ 为 103 ms PTT 确认、108 ms 首包、1468 包零丢帧/欠载；100 W 档实时约 50–74 W，5 W 档峰值 1.01–3.03 W。高功率采集曾出现 SWR 7.1 与峰值 160.59 W，功率校准和主观音质仍未验收。2026-12-11 默认配置真机实测静音 PTT 0 W、CQ 峰值 84 W、均值 79.8 W、SWR 约 1.58，松键归零并可再次发射。
 
 ## Test Results Summary
 
@@ -383,7 +383,7 @@ SDD coverage: §9.8, §11.1 (TunerStorage)
 | `DeleteClearStatsTests` | 7 | Entry delete, clear, statistics |
 | `SingletonTests` | 2 | Shared store instance behavior |
 
-### 20. test_atr1000_client.py — ATR1000 WS Client (110 tests)
+### 20. test_atr1000_client.py — ATR1000 WS Client (112 tests)
 
 SDD coverage: §9.8, §11.1 (ATR1000Client), §15 (auto tune never keys the radio)
 
@@ -949,7 +949,7 @@ SDD coverage: AD-030, spec §4.10
 | §7.2 Config Tables | test_config, test_config_ic7300 | 50 tests |
 | §9.2 WS Protocol | test_server_ws_protocol (WSMessageFormatTests) | 11 tests |
 | §9.6 Polling (incl. stale-read guard) | test_poll_scheduler, test_server_ws_protocol | 17+ tests |
-| §9.8 ATR1000 Tuner Linkage | test_atr1000_tuner, test_atr1000_client, test_atr1000_server | 166 tests |
+| §9.8 ATR1000 Tuner Linkage | test_atr1000_tuner, test_atr1000_client, test_atr1000_server | 168 tests |
 | §12.2 Power Scripts / Guards | test_power_switch, test_ft710_power | 15 tests |
 | §15 PTT Safety | test_server_ws_protocol (PTTSafetyLogicTests) | 10 tests |
 | NFR-020–023 Auth/Security | test_server_ws_protocol (WSAuthTests), test_ssl_bootstrap | 10 tests |

@@ -63,6 +63,13 @@ def meter_payload(swr_raw, fwd_raw, max_fwd=0, rvs_raw=None, adc=None):
 class RebootAndRecorderTests(unittest.TestCase):
     """Reboot frame + ROM_RECORDER boot count (auto-recovery evidence)."""
 
+    def test_alpha7_ping_reply_with_from_id_is_accepted(self):
+        # v2.26.0.alpha7: ``ff fd 01 ff`` (1-byte payload, from_id 0xFF).
+        parsed = parse_frame(bytes.fromhex("ff fd 01 ff"))
+        self.assertEqual(parsed, (SCMD_PING_REPLY, b"\xff"))
+        # The legacy empty reply is still accepted.
+        self.assertEqual(parse_frame(frame(SCMD_PING_REPLY)), (SCMD_PING_REPLY, b""))
+
     def test_reboot_frame_is_the_vendor_ui_bytes(self):
         self.assertEqual(build_reboot_frame(), bytes([0xFF, 0x13, 0x01, 0x01]))
 

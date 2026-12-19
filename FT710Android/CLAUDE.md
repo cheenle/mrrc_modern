@@ -179,8 +179,8 @@ A:on F:1234 D:1184640 J:180 G:5.02 T:3 W:6200 E:0 Dr:0 Un:2 S:120 ch:R+ A+ T+ S+
 - **频谱面板按 esp32-watch 布局，高度是确定值，没有"余量自动填充"**：`round(150 × spectrumScale) + 29`（标题 12 + 间隙 3 + 三点标尺 14 = `SPECTRUM_CHROME_DP`），紧凑档 `spectrumScale = 0.74` → **140dp**（迹线+瀑布 111dp），标准档 `1.0` → 179dp。
   - 面板结构（`MainScreen` 的 `SpectrumPanel` + `Spectrum/WaterfallCanvas.kt`）：`SPECTRUM SCOPE` + span 标题行 → 上迹线（蓝色连续阶梯线 + 暗蓝下沿 + 中心虚线，占迹线+瀑布区 46%）→ 3dp 间隙 → 瀑布（**最新一行在最上**、每行固定 2dp、Jet 64 级）→ 底部三点频率标尺（左/中/右 `MHz.kHz`）。发射中中间区域换成 TX 面板（TRANSMIT/POWER/SWR/ID/VD/ALC），标题与标尺仍在。
   - 归一化对齐 `mrrc-watch` 的 `spec_frame`（`Spectrum/ScopeLevels.kt`，JVM 单测）：850 bins → 410 列，迹线按**列均值**、瀑布按**列最大值**；每帧 floor = 列值 20 百分位 EMA 3/4、peak = 列最大值 EMA 7/8，`peak-floor ≥ 24` 兜底；迹线高度 EMA 3/4；瀑布与迹线**共用**同一 floor/peak → "高"与"亮"同义。
-  - 设置页已移除 **配色 / Floor / Ceil / Spec H / WF H** 五项（固定 Jet + 自适应归一化 + 固定比例）；`UiPrefs` 不再收集这些偏好。
-  - 曾经有过 `spectrumBonus`（余量灌给频谱，封顶 80dp）已移除；要改面板总高改 `ScreenFit.spectrumScale(compact)`（当前 0.74），别再引入自动填充。副作用：高屏机型底部留白（内容顶对齐不裁切）。
+  - 设置页已移除 **配色 / Floor / Ceil** 三项（固定 Jet + 自适应归一化）；**Spec H / WF H 高度滑块保留**（默认 69/81 = 46%:54%，v1.1.40 恢复）。面板高度 = `round((Spec H + WF H) × spectrumScale) + 29`，迹线占比 = `Spec H / (Spec H + WF H)`。`UiPrefs` 收集 `fftHeight`/`wfHeight`。
+  - 曾经有过 `spectrumBonus`（余量灌给频谱，封顶 80dp）已移除；面板总高由设置里的 Spec H + WF H 与 `ScreenFit.spectrumScale(compact)`（当前 0.74）共同决定，别再引入自动填充。副作用：高屏机型底部留白（内容顶对齐不裁切）。
   - `spectrumHeight` 用 `round` 不用 `toInt`（Float 截断会白丢 1dp）。
 - 改了任何高度/间距 → 跑 **`OneScreenFitTest`**（权威：Robolectric 在 7 个真机档位上真 measure/layout，读 `VerticalScrollAxisRange.maxValue`，>0 就是要滚动）+ `ScreenFitTest`（算术模型）。两者不一致时**以实测为准**，回去改 `ScreenFit` 的常量。
 - **`ScreenFit` 是模型，不是真相**：v1.1.18~v1.1.21 期间 `MainScreen` 里留着内联的 `(maxWidth*0.44f)`/`(meterW*0.64f)`，`ScreenMetrics.headerHeight` 是死代码 —— 手机上顶栏一直用标准档比例，比模型高 22~26dp，360dp 宽的机器实际超出 20dp 要滚动，而 `ScreenFitTest` 全绿（模型自己跟自己一致）。**任何尺寸都必须从 `LocalScreenMetrics` 取，禁止在 Composable 里就地算比例。**

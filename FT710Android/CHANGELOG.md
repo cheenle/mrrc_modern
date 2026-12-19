@@ -2,6 +2,24 @@
 
 App 版本独立于服务端版本；全功能需服务端 ≥ v1.22（txhb 闸门），更低版本自动降级。
 
+## [1.1.40] — 2026-12-19
+
+### 🎚 恢复「Spec H / WF H」高度滑块（watch 布局下仍可调）
+
+**症状**：v1.1.37 按 watch 布局精简设置页时把 Spec H / WF H 一并删了，用户反馈「频谱和瀑布的高度 H 之前有，现在没了」。
+
+**修法**：恢复两个高度滑块（`SettingsStore` 原键仍在，无需迁移）：
+
+- 默认 **Spec H = 69 / WF H = 81**（合计 150，比例 0.46 = watch 的 46%:54%）；
+- 面板高度 = `round((Spec H + WF H) × spectrumScale) + 29`（紧凑档 0.74、标准档 1.0；
+  默认仍是 140dp / 179dp）；
+- 迹线/瀑布比例 = `Spec H / (Spec H + WF H)`，拖滑块同时改高度与占比；
+- 设置页 Scope 顺序：SPAN（FlowRow 自动换行）→ SPD（FlowRow）→ **Spec H** → **WF H** → 流量档（FlowRow）。
+- 仅配色 / Floor / Ceil 仍按自适应归一化固定（Jet + 自动 floor/peak）。
+
+**验证**：`./gradlew test assembleDebug lintDebug assembleRelease` 全绿；`ScreenFitTest` 增加默认
+69/81、比例 0.46 与高度随滑块变化的断言。
+
 ## [1.1.39] — 2026-12-19
 
 ### 🐞 设置页「频谱 Scope」的 SPAN/SPD 选项被裁掉

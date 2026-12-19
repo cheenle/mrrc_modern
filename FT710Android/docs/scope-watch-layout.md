@@ -63,9 +63,12 @@ SPECTRUM SCOPE ........................ 100K   ← 标题行 12dp
 
 ## 设置页精简
 
-移除 **配色 / Floor / Ceil / Spec H / WF H** 五项；`UiPrefs` 不再收集这些偏好
-（`SettingsStore` 旧键仍在 DataStore 但不再读取）。设置页 Scope 区只剩
-SPAN（量程）、SPD（速度）、流量档（AD-025）。三组 chip 用 `FlowRow` 自动换行（FT-710 的 10 档 SPAN 在普通 `Row` 里会溢出被裁掉，v1.1.39 修复）。
+移除 **配色 / Floor / Ceil** 三项；`UiPrefs` 不再收集这些偏好。
+**Spec H / WF H 高度滑块保留**（v1.1.37 曾误删，v1.1.40 恢复）：默认 **69 / 81**
+（合计 150，比例 0.46），面板高度 = `round((Spec H + WF H) × spectrumScale) + 29`，
+迹线占比 = `Spec H / (Spec H + WF H)`。设置页 Scope 区为
+SPAN（量程）、SPD（速度）、Spec H、WF H、流量档（AD-025）。
+SPAN / SPD / 流量档三组 chip 用 `FlowRow` 自动换行（FT-710 的 10 档 SPAN 在普通 `Row` 里会溢出被裁掉，v1.1.39 修复）。
 
 ## 绘制失效与性能（v1.1.38 修正）
 

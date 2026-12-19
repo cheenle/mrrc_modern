@@ -72,8 +72,8 @@ class SettingsStore(private val context: Context) : LoginCredentials {
     val scopeFloor: Flow<Int> = context.dataStore.data.map { it[Keys.scopeFloor] ?: 5 }
     val scopeCeil: Flow<Int> = context.dataStore.data.map { it[Keys.scopeCeil] ?: 220 }
     val scopeProfile: Flow<String> = context.dataStore.data.map { it[Keys.scopeProfile] ?: SpectrumTiers.DEFAULT }
-    val fftHeight: Flow<Int> = context.dataStore.data.map { it[Keys.fftHeight] ?: 40 }
-    val wfHeight: Flow<Int> = context.dataStore.data.map { it[Keys.wfHeight] ?: 110 }
+    val fftHeight: Flow<Int> = context.dataStore.data.map { it[Keys.fftHeight] ?: 69 }
+    val wfHeight: Flow<Int> = context.dataStore.data.map { it[Keys.wfHeight] ?: 81 }
     val keepScreenOn: Flow<Boolean> = context.dataStore.data.map { it[Keys.keepScreenOn] ?: true }
     val backgroundRx: Flow<Boolean> = context.dataStore.data.map { it[Keys.backgroundRx] ?: true }
 

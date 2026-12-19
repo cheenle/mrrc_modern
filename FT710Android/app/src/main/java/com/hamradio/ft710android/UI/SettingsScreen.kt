@@ -51,8 +51,8 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
- * 设置页 —— Scope 面板（SPAN/SPD/流量档；配色/Floor/Ceil/高度已随 esp32-watch 布局移除，
- * 改由面板内自适应归一化与固定比例接管）、RF PWR/RF Gain/Mic Gain/🎙 Vol/🔊 Vol、
+ * 设置页 —— Scope 面板（SPAN/SPD/Spec H/WF H/流量档；配色/Floor/Ceil 已随 esp32-watch 布局移除，
+ * 改由面板内自适应归一化接管；高度仍可调）、RF PWR/RF Gain/Mic Gain/🎙 Vol/🔊 Vol、
  * NR/NB 电平、常亮/后台接收开关、机型与版本、连接设置（浏览器）与 🐞 支持入口、重连/退出。
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -154,6 +154,10 @@ fun SettingsScreen(
             }
         }
         Spacer(Modifier.height(4.dp))
+        // 频谱 / 瀑布高度（默认 69 / 81 = watch 46%:54%）：
+        // 面板高度 = (Spec H + WF H) × 档位比例 + 29；迹线占比 = Spec H / (Spec H + WF H)。
+        PrefSlider("Spec H", prefs.fftHeight.toFloat(), 20f..120f) { scope.launch { settings.putFftHeight(it) } }
+        PrefSlider("WF H", prefs.wfHeight.toFloat(), 30f..200f) { scope.launch { settings.putWfHeight(it) } }
 
         // 频谱带宽档位（服务端 AD-025）：形状 × 帧率分频，由服务端执行。
         // 只写偏好，**不直接调 VM** —— 推送由 RootScreen 的 LaunchedEffect 统一做，

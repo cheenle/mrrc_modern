@@ -274,7 +274,7 @@ fun MainScreen(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .height(m.landscapeInstrumentHeight())
+                        .height(m.landscapeInstrumentHeight(prefs.fftHeight, prefs.wfHeight))
                         .testTag("secHeader"),
                 ) {
                     FreqBezel(vm, Modifier.width(m.landscapeFreqWidth).fillMaxHeight()) {
@@ -299,6 +299,7 @@ fun MainScreen(
                         idAmps = state.idAmps,
                         vdVolts = state.vdVolts,
                         hasVdId = caps.hasVdIdMeters,
+                        traceRatio = prefs.fftHeight.toFloat() / (prefs.fftHeight + prefs.wfHeight).coerceAtLeast(1),
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
@@ -350,10 +351,11 @@ fun MainScreen(
                     idAmps = state.idAmps,
                     vdVolts = state.vdVolts,
                     hasVdId = caps.hasVdIdMeters,
+                    traceRatio = prefs.fftHeight.toFloat() / (prefs.fftHeight + prefs.wfHeight).coerceAtLeast(1),
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .height(m.spectrumHeight())
+                            .height(m.spectrumHeight(prefs.fftHeight, prefs.wfHeight))
                             .padding(top = ScreenFit.PAGE_PAD_V.dp),
                 )
             }
@@ -1055,6 +1057,7 @@ private fun SpectrumPanel(
     idAmps: Double,
     vdVolts: Double,
     hasVdId: Boolean,
+    traceRatio: Float,
     modifier: Modifier = Modifier,
 ) {
     val waterfall by vm.waterfall.collectAsState()
@@ -1083,7 +1086,7 @@ private fun SpectrumPanel(
                     WaterfallCanvas(
                         rows = waterfall,
                         fft = fft,
-                        traceRatio = m.scopeTraceRatio,
+                        traceRatio = traceRatio,
                         gap = m.scopeGap,
                         rowHeight = m.scopeRowHeight,
                         modifier = Modifier.fillMaxSize(),

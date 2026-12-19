@@ -134,3 +134,14 @@ RenderNode 缓存，所以 v1.1.37 的 UI 测试未发现。
   2 次 `drawImage`（`WaterfallRing.visibleSegments`，取代逐行 30~40 次 drawImage）。
 - 回归：`ScopeRenderTest`（不同帧 → scope 像素变化；瀑布每帧向下滚一行）、
   `WaterfallRingTest`（两段语义）、`UiLayoutSafetyTest`（draw lambda 必须引用帧输入）。
+
+
+## 7. v1.1.40 修订：恢复 Spec H / WF H
+
+v1.1.37 精简设置页时把高度滑块一并移除（固定 46%:54%）。用户反馈高度不可调后恢复：
+
+- 默认 **Spec H = 69 / WF H = 81**（合计 150，比例 0.46，与 watch 46:54 一致）；
+- `spectrumHeight(compact, fftH, wfH) = round((fftH + wfH) × spectrumScale) + 29`
+  （默认仍 140dp / 179dp）；`traceRatio = fftH / (fftH + wfH)` 传给 `WaterfallCanvas`；
+- 设置页 Scope 顺序：SPAN（FlowRow）→ SPD（FlowRow）→ Spec H → WF H → 流量档（FlowRow）；
+- 配色 / Floor / Ceil 仍固定（Jet + 自适应归一化）。

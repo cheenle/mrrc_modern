@@ -50,8 +50,12 @@ object ScreenFit {
     /** 瀑布每一行的固定高度（watch 2px，手机按 2dp）。 */
     const val SCOPE_ROW_HEIGHT_DP = 2
 
-    /** 迹线占「迹线+瀑布」区的比例（watch 82:96 ≈ 0.46）。 */
+    /** 迹线占「迹线+瀑布」区的默认比例（watch 82:96 ≈ 0.46；69/150）。 */
     const val SCOPE_TRACE_RATIO = 0.46f
+
+    /** 默认「Spec H / WF H」（合计 150dp 基准；69/81 = 默认 46%:54%，接近 watch）。 */
+    const val DEFAULT_SPEC_H = 69
+    const val DEFAULT_WF_H = 81
 
     /** 频谱面板除「迹线+瀑布」外的固定开销：标题 12 + 间隙 3 + 标尺 14。 */
     const val SPECTRUM_CHROME_DP = SCOPE_HEADER_DP + SCOPE_GAP_DP + SCOPE_SCALE_DP
@@ -196,12 +200,14 @@ object ScreenFit {
         screenHeightDp: Int,
         hasAtr: Boolean,
         bottomBarVisible: Boolean,
+        fftH: Int = DEFAULT_SPEC_H,
+        wfH: Int = DEFAULT_WF_H,
     ): WideBudget {
         val c = isCompactFor(screenWidthDp, screenHeightDp)
         return WideBudget(
             toolRow = headerRowHeight(c),
             // 三者等高：主频显示屏 / S 表 / 瀑布都吃这个高度
-            instrument = spectrumHeight(c),
+            instrument = spectrumHeight(c, fftH, wfH),
             cards = landscapeCardsHeight(c, hasAtr),
             // 工具行→仪表行→四卡行 之间两个间隔（`Arrangement.spacedBy`）
             gaps = gap(c) * 2,
@@ -254,11 +260,17 @@ object ScreenFit {
     fun spectrumScale(compact: Boolean): Float = if (compact) 0.74f else 1f
 
     /**
-     * 频谱显示屏高度 = 「迹线+瀑布」基准 150dp × 档位比例 + 固定开销（标题/间隙/标尺）。
+     * 频谱显示屏高度 = (Spec H + WF H) × 档位比例 + 固定开销（标题/间隙/标尺）。
+     * 默认 69 + 81 = 150dp：紧凑档 140dp、标准档 179dp（与 v1.1.37 固定布局相同）；
+     * 用户在设置页拖 Spec H / WF H 直接改变这个高度与迹线/瀑布比例。
      * 这就是它在页面里的**实际占位**（UI 用 `.height(X).padding(top=6)`，padding 在 X 内部）。
-     * 紧凑档 140dp（迹线+瀑布 111dp），标准档 179dp（150dp）。
      */
-    fun spectrumHeight(compact: Boolean): Int = kotlin.math.round(150 * spectrumScale(compact)).toInt() + SPECTRUM_CHROME_DP
+    fun spectrumHeight(
+        compact: Boolean,
+        fftH: Int = DEFAULT_SPEC_H,
+        wfH: Int = DEFAULT_WF_H,
+    ): Int =
+        kotlin.math.round((fftH + wfH) * spectrumScale(compact)).toInt() + SPECTRUM_CHROME_DP
 
     fun meterCellHeight(compact: Boolean): Int = if (compact) 26 else 30
 
@@ -391,6 +403,8 @@ object ScreenFit {
         hasVdId: Boolean,
         bottomBarVisible: Boolean,
         extraStatusChips: Int = 0,
+        fftH: Int = DEFAULT_SPEC_H,
+        wfH: Int = DEFAULT_WF_H,
     ): Budget {
         val c = isCompact(screenHeightDp)
         val padV2 = panelPadV(c) * 2
@@ -408,7 +422,7 @@ object ScreenFit {
             header = headerHeight(c, screenWidthDp),
             // 注意：UI 是 .height(X).padding(top=6)，footprint 就是 X（padding 在里面吃掉），
             // 所以这里**不加** PAGE_PAD_V，否则模型会比真实布局多算 6dp
-            spectrum = spectrumHeight(c),
+            spectrum = spectrumHeight(c, fftH, wfH),
             // 仪表卡：PWR/ALC + SWR/Id/Vd (+ATR) 行
             meters = card(meterRows) { cell },
             // 控制卡：五键行 + 芯片行

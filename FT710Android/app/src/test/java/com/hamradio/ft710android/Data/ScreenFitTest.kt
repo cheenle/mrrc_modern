@@ -110,6 +110,12 @@ class ScreenFitTest {
         assertEquals(2, ScreenFit.SCOPE_ROW_HEIGHT_DP)
         assertEquals(12, ScreenFit.SCOPE_HEADER_DP)
         assertEquals(14, ScreenFit.SCOPE_SCALE_DP)
+        // 默认 Spec H 69 / WF H 81：合计 150，比例 0.46（与 watch 一致）
+        assertEquals(150, ScreenFit.DEFAULT_SPEC_H + ScreenFit.DEFAULT_WF_H)
+        assertEquals(ScreenFit.SCOPE_TRACE_RATIO, ScreenFit.DEFAULT_SPEC_H.toFloat() / 150f, 0.0001f)
+        // 设置页拖 Spec H / WF H 直接改变面板高度
+        assertEquals(140, ScreenFit.spectrumHeight(true, 40, 110))
+        assertTrue(ScreenFit.spectrumHeight(true, 100, 100) > ScreenFit.spectrumHeight(true, 69, 81))
     }
 
     @Test fun `every profile fits with headroom now that the spectrum is shorter`() {

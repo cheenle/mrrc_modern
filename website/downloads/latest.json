@@ -17,20 +17,20 @@
     "size": 171415253
   },
   "boxLine": {
-    "version": "1.29.26",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.26.tar.gz",
-    "sha256": "6a83833c9b1b53e625f5f7525d5942ef139715135ce48172a13c25d834aa4977",
-    "size": 8875890,
-    "fixpack": "FP112",
-    "notes": "SunSDR2 DX / MCU 97：修复 SSB/CQ 语音 TX 帧格式，1210 B = 800 B 高16位 int16 I/Q + 400 B 零附加区；同步 ExpertSDR3 2.0.2 SEC 控制、功率显示与 TCI ready; 适配。7.050 MHz LSB 实发 CQ 峰值 8.08 W，监听端确认正常。",
+    "version": "1.29.27",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.27.tar.gz",
+    "sha256": "27098103f4f8257569ffd730911e7384b2fd20037ee9cbee095f7e9d36809e1b",
+    "size": 8876230,
+    "fixpack": "FP113",
+    "notes": "SunSDR2 DX：修复 NR/AN 首次初始化造成的约 1 秒 RX 卡顿，WDSP 真正接入解调后音频；新增 FM 88–108 MHz/WFM、Air 108–137 MHz/AM、2m 144–146 MHz/NFM，WFM 自动使用 768 kHz IQ。",
     "patch": {
-      "version": "1.29.26",
-      "fixpack": "FP112",
-      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.26.tar.gz",
-      "sha256": "4e7b3cbec3fbd28733edc88343e4d8a48981bd8001580e3348a6cc5c8d7147a2",
-      "size": 50488,
-      "requires": "1.29.25",
-      "notes": "只在 1.29.25 上用这个 ~50 KB 小包：SunSDR 引擎、功率表、SEC 启动/协议与 TCI 五个文件。其他版本走整包。"
+      "version": "1.29.27",
+      "fixpack": "FP113",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.27.tar.gz",
+      "sha256": "d46fc41e29d19ed1293fa803e4e4f8b9bc739cc3484d2940573cc8e9e244c184",
+      "size": 51395,
+      "requires": "1.29.26",
+      "notes": "只在 1.29.26 上用这个 ~51 KB 小包：SunSDR backend/engine/dsp 三个文件。其他版本走整包。"
     }
   }
 }

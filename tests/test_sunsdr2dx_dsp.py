@@ -612,6 +612,26 @@ class AudioDemodulatorStreamingTests(unittest.TestCase):
         self.assertLess(float(d.mean()), 0.2)
 
 
+class WDSPAudioInsertionTests(unittest.TestCase):
+    def test_audio_processor_runs_on_python_demodulated_samples(self):
+        class Processor:
+            def __init__(self):
+                self.sizes = []
+
+            def process(self, audio):
+                self.sizes.append(len(audio))
+                return audio * 0.5
+
+        demod = dsp.AudioDemodulator()
+        demod.set_agc_mode("off")
+        processor = Processor()
+        demod._wdsp_audio = processor
+        demod._nr2 = True
+        pcm = demod.demodulate(_tone_iq(1000.0, 78125, 3125))
+        self.assertTrue(processor.sizes)
+        self.assertEqual(processor.sizes, [len(pcm) // 2])
+
+
 class TXModulatorTests(unittest.TestCase):
     def _mod(self, **kw):
         return dsp.TXModulator(**kw)

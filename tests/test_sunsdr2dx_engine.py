@@ -893,6 +893,22 @@ class RateSwitchTests(EngineCase):
         self.assertFalse(await self.engine.set_sample_rate("156k"))
         self.assertEqual(self.engine.sample_rate, 78125)
 
+    async def test_sec_resident_pacer_does_not_block_rx_rate_switch(self):
+        from unittest import mock
+
+        engine = self.engine
+        async def fake_boot():
+            return None
+        engine._send_boot = fake_boot
+        engine._ensure_tx_pacer()
+        self.assertTrue(engine.tx_active)
+        try:
+            with mock.patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+                self.assertTrue(await engine.set_sample_rate("192k"))
+            self.assertEqual(engine.sample_rate, 192000)
+        finally:
+            await engine.stop_tx()
+
     async def test_rate_switch_reboots_with_new_hw_init(self):
         await self.start_engine()
         self.radio.control.clear()
@@ -1043,6 +1059,48 @@ class DnsCacheTests(EngineCase):
         self.assertFalse(self.engine.connected)
         self.assertIsNone(self.engine._ctrl_transport)
         self.assertIsNone(self.engine._iq_transport)
+
+
+class WdspInitializationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_slow_wdsp_audio_init_is_offloaded_and_shared(self):
+        import threading
+
+        engine = SunSDREngine(host="", sample_rate=96000)
+        engine.wdsp_available = lambda: True
+        main_thread = threading.get_ident()
+        calls = []
+
+        class Processor:
+            pass
+
+        def create():
+            calls.append(threading.get_ident())
+            time.sleep(0.15)
+            return Processor()
+
+        engine.demodulator._new_wdsp_audio = create
+        engine.demodulator.set_noise_reduction = lambda on: True
+        engine.demodulator.set_auto_notch = lambda on: True
+        engine.demodulator.set_nr_level = lambda level: True
+        ticks = 0
+
+        async def ticker():
+            nonlocal ticks
+            while True:
+                await asyncio.sleep(0.02)
+                ticks += 1
+
+        tick_task = asyncio.create_task(ticker())
+        try:
+            assert await engine.set_noise_reduction(True)
+            assert await engine.set_auto_notch(True)
+            assert await engine.set_nr_level(10)
+        finally:
+            tick_task.cancel()
+            await asyncio.gather(tick_task, return_exceptions=True)
+        self.assertEqual(len(calls), 1)
+        self.assertNotEqual(calls[0], main_thread)
+        self.assertGreaterEqual(ticks, 3)
 
 
 # ── I2: bounded PTT-release retry, epoch-guarded ──────────────────

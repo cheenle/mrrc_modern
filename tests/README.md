@@ -1324,11 +1324,11 @@ MT7663S 起得来 AP 但不发 beacon），引导改走 LAN 网页，本文件�
 
 ### 本轮新增（SunSDR2 DX 原生后端，2026-11-08）
 
-- **`test_sunsdr2dx_protocol.py` / `test_sunsdr2dx_dsp.py` / `test_sunsdr2dx_engine.py`**（177 项）—
+- **`test_sunsdr2dx_protocol.py` / `test_sunsdr2dx_dsp.py` / `test_sunsdr2dx_engine.py`**（179 项；2026-12-19 新增 WDSP 音频实际处理与慢初始化不阻塞事件循环两项先红后绿回归）—
   `backends/sunsdr/` 下三层纯逻辑与单 async UDP 引擎：抓包级协议编解码（14 字节控制帧、
   启动序列、0x1F00/0x1F01 遥测、24-bit IQ）、DSP（边带选择性解调、S 表、TX 软限幅）、
   引擎（双 socket 绑定后才 boot、PTT 释放先于关socket且抗取消、有界队列、四档速率）。
-- **`test_sunsdr2dx_backend.py`**（68 项）— RadioBackend 接线与两个 LAN 适配器：
+- **`test_sunsdr2dx_backend.py`**（69 项；新增 FM/Air/2m 与 WFM→768 kHz 回归）— RadioBackend 接线与两个 LAN 适配器：
   - **注册**：`sunsdr2dx` 进 `known_models()`、`model_verification()` 报 `verified=False`、
     工厂 port/baud 位置参数兼容；`config._DEFAULT_BAUD_BY_MODEL` 与
     `packaging/common/profiles/sunsdr2dx.env` 随注册表同步（一个型号一件，多一件少一件都有测试红）。

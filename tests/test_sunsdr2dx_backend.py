@@ -326,21 +326,27 @@ class UiTableTests(unittest.TestCase):
     def setUp(self):
         self.backend = _backend()
 
-    def test_bands_hf_six_meter_shape(self):
+    def test_bands_cover_hf_vhf_air_and_fm(self):
         bands = self.backend.bands
-        names = [b["name"] for b in bands]
-        for band in ("160m", "80m", "40m", "20m", "10m", "6m"):
-            self.assertIn(band, names)
+        by_name = {b["name"]: b for b in bands}
+        for band in ("160m", "80m", "40m", "20m", "10m", "6m",
+                     "FM", "Air", "2m"):
+            self.assertIn(band, by_name)
         for b in bands:
-            self.assertEqual(set(b), {"name", "start", "end", "default_freq"})
             self.assertLess(b["start"], b["end"])
-            self.assertLessEqual(b["end"], 54_000_000)
+            self.assertLessEqual(b["end"], 146_000_000)
+        self.assertEqual((by_name["FM"]["start"], by_name["FM"]["end"],
+                          by_name["FM"]["mode"]), (88_000_000, 108_000_000, "WFM"))
+        self.assertEqual((by_name["Air"]["start"], by_name["Air"]["end"],
+                          by_name["Air"]["mode"]), (108_000_000, 137_000_000, "AM"))
+        self.assertEqual((by_name["2m"]["start"], by_name["2m"]["end"],
+                          by_name["2m"]["mode"]), (144_000_000, 146_000_000, "NFM"))
         self.assertGreaterEqual(bands[0]["start"], 1_800_000)
         json.dumps(bands)
 
     def test_ui_modes_match_mode_map(self):
         self.assertEqual(self.backend.ui_modes,
-                         ["USB", "LSB", "CW-U", "DIGI-U", "AM", "NFM", "FM"])
+                         ["USB", "LSB", "CW-U", "DIGI-U", "AM", "NFM", "FM", "WFM"])
         self.assertEqual(sorted(self.backend.mode_name_to_num),
                          sorted(self.backend.ui_modes))
         tables = self.backend.filter_tables()
@@ -432,6 +438,13 @@ class ConnectionTests(BackendCase):
         # TX modulator refuses RX-only modes quietly (engine contract)
         self.assertEqual(self.engine.tx_modulator.mode, "LSB")
         self.assertFalse(await self.cat.set_mode(99))
+
+    async def test_wfm_mode_switches_to_768k(self):
+        self.engine.set_sample_rate = mock.AsyncMock(return_value=True)
+        self.assertTrue(await self.cat.set_mode(8))
+        self.engine.set_sample_rate.assert_awaited_once_with("768k")
+        self.assertEqual(self.engine.demodulator.mode, "WFM")
+        self.assertEqual(await self.cat.get_mode(), 8)
 
     async def test_drive_and_rf_power_share_one_control(self):
         await self.cat.connect()

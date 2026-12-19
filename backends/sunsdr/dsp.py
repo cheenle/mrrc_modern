@@ -581,15 +581,7 @@ class AudioDemodulator:
         """The library can do NR2/ANF; the IQ path itself is opt-in."""
         return bool(_wdsp_lib.available())
 
-    def _ensure_wdsp_audio(self):
-        """Lazily create the 48 kHz post-demod NR2/ANF processor.
-
-        This is the default-safe path: the Python demodulator stays the
-        receive chain; WDSP only touches the already-demodulated audio when
-        the operator turns NR/AN on.  It never runs with both controls off.
-        """
-        if self._wdsp_audio is not None or not _wdsp_lib.available():
-            return
+    def _new_wdsp_audio(self):
         proc = _wdsp_lib.WDSPProcessor(
             sample_rate=int(self.audio_rate), buffer_size=512,
             mode=_wdsp_lib.WDSPMode.USB, enable_nr2=True,
@@ -603,7 +595,13 @@ class AudioDemodulator:
         proc.set_nr2_level(self._wdsp_nr_level())
         proc.set_nr2_enabled(bool(self._nr2))
         proc.set_anf_enabled(bool(self._anf))
-        self._wdsp_audio = proc
+        return proc
+
+    def _ensure_wdsp_audio(self):
+        """Lazily create the 48 kHz post-demod NR2/ANF processor."""
+        if self._wdsp_audio is not None or not _wdsp_lib.available():
+            return
+        self._wdsp_audio = self._new_wdsp_audio()
         logger.info("SunSDR WDSP audio NR ready at %d Hz", self.audio_rate)
 
     def _wdsp_nr_level(self) -> int:
@@ -814,6 +812,14 @@ class AudioDemodulator:
             pass                                    # AGC off: unity gain
         else:
             out = self._apply_agc(out, mode)
+
+        if self._wdsp_audio is not None and (self._nr2 or self._anf):
+            try:
+                out = self._wdsp_audio.process(
+                    out.astype(np.float32)).astype(np.float64)
+            except Exception as e:                   # noqa: BLE001
+                logger.warning("SunSDR WDSP audio processing failed: %s", e)
+                self._close_wdsp_audio()
 
         np.clip(out, -1.0, 1.0, out=out)
         i16 = np.clip(np.rint(out * 32767.0), -32768, 32767).astype("<i2")

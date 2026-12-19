@@ -72,8 +72,9 @@ SPAN_RATE_KEYS: dict[int, str] = {
 # command — mode is DSP state).  Names match the UI vocabulary.
 MODE_NUMBERS: dict[str, int] = {
     "LSB": 1, "USB": 2, "CW-U": 3, "DIGI-U": 4, "AM": 5, "NFM": 6, "FM": 7,
+    "WFM": 8,
 }
-UI_MODES: list[str] = ["USB", "LSB", "CW-U", "DIGI-U", "AM", "NFM", "FM"]
+UI_MODES: list[str] = ["USB", "LSB", "CW-U", "DIGI-U", "AM", "NFM", "FM", "WFM"]
 # UI name -> demodulator mode string ("CW"/"DIGI" are DSP names).
 _DSP_MODE_NAME = {"CW-U": "CW", "DIGI-U": "DIGI"}
 _DSP_TO_UI_NAME = {v: k for k, v in _DSP_MODE_NAME.items()}
@@ -202,6 +203,12 @@ BANDS: list[dict] = [
      "default_freq": 28_074_000},
     {"name": "6m",   "start": 50_000_000, "end": 54_000_000,
      "default_freq": 50_313_000},
+    {"name": "FM",   "start": 88_000_000, "end": 108_000_000,
+     "default_freq": 100_000_000, "mode": "WFM"},
+    {"name": "Air",  "start": 108_000_000, "end": 137_000_000,
+     "default_freq": 123_450_000, "mode": "AM"},
+    {"name": "2m",   "start": 144_000_000, "end": 146_000_000,
+     "default_freq": 145_500_000, "mode": "NFM"},
 ]
 
 
@@ -331,6 +338,9 @@ class SunSDR2DXController:
         name = next((n for n, num in MODE_NUMBERS.items() if num == mode_num), None)
         if name is None:
             return False
+        if name == "WFM" and self._engine.sample_rate != SAMPLE_RATES["768k"]:
+            if not await self._engine.set_sample_rate("768k"):
+                return False
         try:
             await self._engine.set_mode(_DSP_MODE_NAME.get(name, name))
         except ValueError:

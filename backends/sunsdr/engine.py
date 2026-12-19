@@ -385,6 +385,7 @@ class SunSDREngine:
 
         self._start_lock = asyncio.Lock()
         self._boot_lock = asyncio.Lock()
+        self._wdsp_prepare_lock = asyncio.Lock()
 
     # ── simple state ─────────────────────────────────────────────
 
@@ -1612,17 +1613,32 @@ class SunSDREngine:
     def wdsp_available(self) -> bool:
         return self.demodulator.wdsp_available()
 
+    async def _prepare_wdsp_audio(self) -> bool:
+        demod = self.demodulator
+        if demod._wdsp_iq is not None or demod._wdsp_audio is not None:
+            return True
+        if not self.wdsp_available():
+            return False
+        async with self._wdsp_prepare_lock:
+            if demod._wdsp_audio is not None:
+                return True
+            demod._wdsp_audio = await asyncio.to_thread(demod._new_wdsp_audio)
+        return True
+
     async def set_noise_reduction(self, on: bool) -> bool:
-        return self.demodulator.set_noise_reduction(on)
+        return (await self._prepare_wdsp_audio()
+                and self.demodulator.set_noise_reduction(on))
 
     async def set_noise_blanker(self, on: bool) -> bool:
         return self.demodulator.set_noise_blanker(on)
 
     async def set_auto_notch(self, on: bool) -> bool:
-        return self.demodulator.set_auto_notch(on)
+        return (await self._prepare_wdsp_audio()
+                and self.demodulator.set_auto_notch(on))
 
     async def set_nr_level(self, level: int) -> bool:
-        return self.demodulator.set_nr_level(level)
+        return (await self._prepare_wdsp_audio()
+                and self.demodulator.set_nr_level(level))
 
     async def get_nr_level(self) -> Optional[int]:
         return self.demodulator.get_nr_level()
@@ -1644,16 +1660,16 @@ class SunSDREngine:
 
     async def set_sample_rate(self, rate: Union[str, int]) -> bool:
         """Switch IQ rate (needs a full re-boot: HW_INIT precedes freq and
-        stream-start).  Only the four protocol rates are accepted; refused
-        while TX is active; serialized so two switches never overlap."""
+        stream-start).  Only protocol-defined legacy/MCU 97 rates are accepted;
+        refused while TX is active; serialized so two switches never overlap."""
         key = _rate_key(rate)                     # ValueError on anything else
-        if self.ptt_requested or self.tx_active:
+        if self.ptt_requested or (self.tx_active and not self._sec_mode()):
             logger.warning(
                 "SunSDR engine: sample-rate switch to %s refused: TX active",
                 key)
             return False
         async with self._boot_lock:
-            if self.ptt_requested or self.tx_active:
+            if self.ptt_requested or (self.tx_active and not self._sec_mode()):
                 return False
             self._rate_key = key
             hz = self.sample_rate

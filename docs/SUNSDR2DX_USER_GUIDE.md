@@ -30,18 +30,22 @@ MRRC_ALLOW_UNVERIFIED_TX=0
 
 ## 2. 接收与频谱
 
-- 瀑布图使用标准 MRRC 850 点格式；四档 IQ 速率/半宽为 39062/78125/156250/312500 S/s，对应约 ±19.5/±39.1/±78.1/±156.25 kHz。设备 IQ 里的 30.5 kHz IF 偏移已在服务端旋转掉，瀑布中心就是 VFO；频率标尺与点击瀑布调谐使用同一坐标。
+- 波段表除 160m–6m 外，现还包含 **FM 88–108 MHz / WFM**、**Air 108–137 MHz / AM** 和 **2m 144–146 MHz / NFM**；默认频点分别为 100.000、123.450、145.500 MHz。进入 WFM 会自动切到 768 kHz IQ 采样，离开后可由用户另选跨度。88–95 MHz 按现场确认开放，仍待广播实测。
+- 瀑布图使用标准 MRRC 850 点格式；MCU 97 支持 48/96/192/384/768 kHz IQ 采样，对应半宽 24/48/96/192/384 kHz。设备 IQ 的 IF 偏移由服务端处理，频率标尺与点击调谐共用同一坐标。
 - 切换带宽会重新初始化设备流，发射中会被拒绝。
 - **MCU 97 / ExpertSDR3 2.0**：设置 `MRRC_SUNSDR_SEC=1`、`MRRC_SUNSDR_SAMPLE_RATE=96000`、`MRRC_SUNSDR_IF_OFFSET=0`。默认厂商 boot 会把该采样率写进 `start_data_t`；显式回退的旧模板另包含 30 条初始化轮询。运行时调谐与 PTT 共用 SEC 封装入口，通道建立后立即发送 RX/TX 频率，不再有 10 秒等待或明文回退；通道未建立时会明确失败且不更新本地频率。2026-12-18 的 SEC 调谐修订已通过离线解封与状态回归，新的真机调谐复核仍待做，不代表 TX 已重新验收。
-- USB、LSB、CW、DIGI、AM、NFM、FM 由服务端软件解调，统一输出 48 kHz PCM/Opus。
+- USB、LSB、CW、DIGI、AM、NFM、FM、WFM 由服务端软件解调，统一输出 48 kHz PCM/Opus；FM 广播当前为单声道。
 - SSB/DIGI 滤波器循环为 **1.8 / 2.4 / 2.5 / 2.7 / 3.0 / 3.3 kHz**；CW 为
   **0.4 / 0.8 / 1.2 kHz**。循环顺序由服务端 `filterTables.voiceCycle/narrowCycle`
   下发，Web 与 Android 按同一张表轮转，不再假定 FT-710 的 1–23 索引。
 - **NR（NR2）和 AN（自动陷波，ANF）** 来自随包的 WDSP 原生库
-  （`backends/sunsdr/vendor/libwdsp.so` / macOS `.dylib`），在基带上先做
-  NR2/ANF 再解调；库缺失时这两个按钮自动隐藏，Python 解调继续工作。
+  （`backends/sunsdr/vendor/libwdsp.so` / macOS `.dylib`），在 Python 解调与 AGC
+  之后做音频后处理；库缺失时这两个按钮自动隐藏，Python 解调继续工作。
   **NR/AN 按钮默认关闭，但保留在页面上**。默认音频完全走 Python 解调；
   只有点开 NR/AN 时才创建 48 kHz 音频后处理（NR2/ANF），不会默认处理。
+  2026-12-19 起首次创建在线程中完成，不再阻塞 RX 事件循环；处理器真正运行在
+  Python 解调与 AGC 之后。若日志提示 RX 削顶，先把 ☰「音频电平」的 RX dB 降下来
+  （现场 +13 dB 已造成大量削顶），再评价 NR 效果。
   `MRRC_WDSP=on` 只开启实验性的 IQ 前处理路径（目前 W103D 上仍有可闻失真，
   不建议）。NR Level 的 1–15 会映射到 WDSP 的 0–100 强度。
 - **NB（噪声消除）** 用 MRRC 自己的软件脉冲抑制，不启用 WDSP 的 SNB：

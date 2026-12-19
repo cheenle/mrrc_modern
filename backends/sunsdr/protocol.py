@@ -76,7 +76,7 @@ SAMPLE_RATES: dict[str, int] = {
 }
 HW_INIT_RATE_INDEX: dict[str, int] = {
     "39k": 0, "78k": 1, "156k": 2, "312k": 3,
-    # 新栅格的索引语义未实测（SEC 路径重放固定 HW_INIT，不用这个表）
+    # SEC start_data_t byte[7] 也按这张表覆盖厂商模板。
     "48k": 0, "96k": 1, "192k": 2, "384k": 3, "768k": 4,
 }
 DEFAULT_RATE = "96k"

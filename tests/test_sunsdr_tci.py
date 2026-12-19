@@ -7,6 +7,7 @@
 import pathlib
 import struct
 import unittest
+from unittest import mock
 
 from backends.sunsdr import tci
 
@@ -63,6 +64,28 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(tci.Cmd.modulation("lsb"), "modulation:0,LSB;")
         self.assertEqual(tci.Cmd.drive(250), "drive:0,100;")
         self.assertEqual(tci.Cmd.drive(-5), "drive:0,0;")
+
+
+class ClientHelloTests(unittest.IsolatedAsyncioTestCase):
+    async def test_ready_terminates_current_expertsdr3_hello(self):
+        class FakeWs:
+            def __init__(self):
+                self.messages = ["device:SunSDR2DX;", "ready;"]
+
+            async def recv(self):
+                if self.messages:
+                    return self.messages.pop(0)
+                raise AssertionError("client continued reading after ready;")
+
+            async def close(self):
+                return None
+
+        async def fake_connect(*args, **kwargs):
+            return FakeWs()
+
+        with mock.patch("websockets.connect", side_effect=fake_connect):
+            async with tci.TciClient(timeout=0.1) as client:
+                self.assertEqual(client.device, "SunSDR2DX")
 
 
 class FrameParserTests(unittest.TestCase):

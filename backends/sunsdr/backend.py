@@ -167,10 +167,11 @@ def _amps_to_raw(amps: float) -> int:
 def _telemetry_power_w(t: dict) -> Optional[float]:
     fwd = t.get("forward_w")
     peak = t.get("peak_w")
-    if fwd is None and peak is None:
-        return None
-    # HardwareSunSDR2dx::onSensors drives setPowerSwr with max(+0x10, +0x18).
-    return max(float(fwd or 0.0), float(peak or 0.0))
+    if fwd is not None and float(fwd) > 0.0:
+        return float(fwd)
+    # The radio's forward value quantizes low-power speech to 0 W; retain the
+    # peak in that case so a working low-power transmission stays visible.
+    return None if peak is None else float(peak)
 
 
 def _raw_to_s_unit(raw: int) -> int:

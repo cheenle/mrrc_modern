@@ -195,16 +195,19 @@ class TciClient:
 
         self._ws = await websockets.connect(self.url, open_timeout=self.timeout,
                                             max_size=None)
-        # hello 以 ``start;`` 结束；收到之前不要发命令，否则早期的服务器会丢。
+        import asyncio
+
+        # 旧抓包以 ``start;`` 结束；当前 2.0.2 现场以 ``ready;`` 结束。
+        # 收到结束符之前不要发命令，否则早期的服务器会丢。
         pending = ""
         while True:
-            msg = await self._ws.recv()
+            msg = await asyncio.wait_for(self._ws.recv(), self.timeout)
             if isinstance(msg, bytes):
                 continue
             # 各条命令可能分属不同的 WebSocket 文本帧；不加分隔符会把
             # 「…mon_enable:false;」「audio_stream_codec:none;」粘成一行。
             pending += msg if msg.endswith(";") else msg + ";"
-            if "start;" in pending:
+            if "start;" in pending or "ready;" in pending:
                 break
         self.hello = parse_hello(pending)
         return self

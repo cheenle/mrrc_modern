@@ -219,6 +219,48 @@ def _channel():
                                    confirm=bytes(16)))
 
 
+@pytest.mark.parametrize(("sample_rate", "rate_index"), [(48000, 0), (96000, 1)])
+def test_sec_vendor_boot_uses_configured_sample_rate(sample_rate, rate_index):
+    from backends.sunsdr.engine import SunSDREngine
+
+    async def run():
+        engine = SunSDREngine(host="", sample_rate=sample_rate)
+        start_data = []
+
+        async def fake_payload(arg, timeout=6.0):
+            if arg == 0:
+                return bytes(4) + bytes(16) + bytes(6) + (20078).to_bytes(4, "little")
+            hs = engine._sec_state()["hs"]
+            confirm_in = bytes(16)
+            keys = sec.derive(sec.product_key(0xFF32), hs.identity, hs.label, confirm_in)
+            return bytes(4) + confirm_in + keys.confirm
+
+        def fake_send(data):
+            if len(data) >= 22 and data[:4] == b"\x32\xff\x02\x00" and data[6:10] == b"\x02\x00\x00\x00":
+                ch = engine._sec_state()["channel"]
+                inner = sec.unseal(ch.keys.tx, 0, data[18:])
+                if struct.unpack_from("<H", inner, 2)[0] == 0x0001:
+                    start_data.append(inner[18:])
+            return True
+
+        async def fake_wait(cmd, timeout=2.0):
+            return True
+
+        engine._await_sec_payload = fake_payload
+        engine._send_control = fake_send
+        engine._await_sec_cmd = fake_wait
+        engine._ensure_tx_pacer = lambda: None
+        with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1",
+                                     "MRRC_SUNSDR_VENDOR_BOOT": "1"}):
+            await engine._send_boot_secured()
+
+        assert len(start_data) == 1
+        assert start_data[0][7] == rate_index
+        assert start_data[0][6:] == bytes([1, rate_index, 0, 1])
+
+    asyncio.run(run())
+
+
 def test_boot_template_includes_initial_poll_window():
     from backends.sunsdr import sec_boot
 
@@ -265,37 +307,92 @@ def test_sec_boot_retune_uses_vfo_minus_if():
     assert struct.unpack("<Q", payload)[0] == 70_260_000
 
 
-def test_sec_qsy_sends_plaintext_rx_and_tx_freq():
-    from backends.sunsdr import sec_boot
+def test_sec_qsy_wraps_rx_and_tx_freq_without_time_gate():
     from backends.sunsdr.engine import SunSDREngine
 
     async def run():
         engine = SunSDREngine(host="", sample_rate=96000)
-        engine._sec_state()["channel"] = _channel()
-        engine._last_boot_ts = time.monotonic() - 11.0
+        ch = _channel()
+        engine._sec_state()["channel"] = ch
+        engine._last_boot_ts = time.monotonic()
         engine._if_offset = 24_100.0
         engine.demodulator.if_offset_hz = 24_100.0
         sent = []
+        events = []
         engine._send_control = lambda data: sent.append(data) or True
+        engine.on_event = lambda name, payload: events.append((name, payload))
 
         async def forbidden_wait(cmd, timeout=2.0):
-            raise AssertionError("plaintext QSY must not wait for SEC ACK")
+            raise AssertionError("SEC QSY submits to transport without an ACK wait")
 
         engine._await_sec_cmd = forbidden_wait
         with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
             assert await engine.set_frequency(7_200_000)
 
         assert len(sent) == 2
+        assert all(raw[:4] == b"\x32\xff\x02\x00" for raw in sent)
+        inners = [_unseal_one(ch, raw) for raw in sent]
         expected = struct.pack("<Q", 72_000_000)
-        assert sent == [
-            sec_boot.inner_frame(0x0005, expected),
-            sec_boot.inner_frame(0x000F, expected),
-        ]
+        assert [struct.unpack_from("<H", raw, 2)[0] for raw in inners] == [0x0005, 0x000F]
+        assert [raw[18:] for raw in inners] == [expected, expected]
         assert engine.freq == 7_200_000.0
         assert engine._lo_freq == 7_200_000.0
         assert engine._dds_freq == 7_200_000.0
         assert engine._if_offset == 0.0
         assert engine.demodulator.if_offset_hz == 0.0
+        assert events == [
+            ("frequency", {"freq_hz": 7_200_000.0}),
+            ("lo_frequency", {"freq_hz": 7_200_000.0}),
+        ]
+
+    asyncio.run(run())
+
+
+def test_sec_qsy_without_channel_fails_closed():
+    from backends.sunsdr.engine import SunSDREngine
+
+    async def run():
+        engine = SunSDREngine(host="", sample_rate=96000)
+        engine._freq = 7_050_000.0
+        engine._if_offset = 24_100.0
+        engine.demodulator.if_offset_hz = 24_100.0
+        sent = []
+        engine._send_control = lambda data: sent.append(data) or True
+        with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+            assert not await engine.set_frequency(7_200_000)
+        assert sent == []
+        assert engine.freq == 7_050_000.0
+        assert engine._if_offset == 24_100.0
+        assert engine.demodulator.if_offset_hz == 24_100.0
+
+    asyncio.run(run())
+
+
+def test_sec_qsy_partial_send_failure_preserves_state():
+    from backends.sunsdr.engine import SunSDREngine
+
+    async def run():
+        engine = SunSDREngine(host="", sample_rate=96000)
+        ch = _channel()
+        engine._sec_state()["channel"] = ch
+        engine._last_boot_ts = time.monotonic() - 11.0
+        engine._freq = 7_050_000.0
+        engine._if_offset = 24_100.0
+        engine.demodulator.if_offset_hz = 24_100.0
+        sent = []
+
+        def send_second_fails(data):
+            sent.append(data)
+            return len(sent) == 1
+
+        engine._send_control = send_second_fails
+        with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+            assert not await engine.set_frequency(7_200_000)
+        assert len(sent) == 2
+        assert all(raw[:4] == b"\x32\xff\x02\x00" for raw in sent)
+        assert engine.freq == 7_050_000.0
+        assert engine._if_offset == 24_100.0
+        assert engine.demodulator.if_offset_hz == 24_100.0
 
     asyncio.run(run())
 
@@ -333,6 +430,75 @@ def test_sec_ptt_keyup_wraps_vendor_sequence():
     asyncio.run(run())
 
 
+def test_sec_ptt_preserves_operator_drive_setting():
+    from backends.sunsdr.engine import SunSDREngine
+
+    async def run():
+        engine = SunSDREngine(host="", sample_rate=96000)
+        ch = _channel()
+        engine._sec_state()["channel"] = ch
+        sent = []
+        engine._send_control = lambda data: sent.append(data) or True
+        with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+            assert await engine.set_drive(20)
+            sent.clear()
+            assert await engine.set_ptt(True)
+
+        inners = [_unseal_one(ch, raw) for raw in sent]
+        drive_payloads = [inner[18:] for inner in inners
+                          if struct.unpack_from("<H", inner, 2)[0] == 0x0011]
+        assert drive_payloads == [b"\x72", b"\x72"]
+
+    asyncio.run(run())
+
+
+def test_sec_ptt_retry_uses_vendor_100ms_timeout():
+    from backends.sunsdr.engine import SunSDREngine
+
+    async def run():
+        with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+            engine = SunSDREngine(host="", sample_rate=96000)
+            ch = _channel()
+            engine._sec_state()["channel"] = ch
+            engine._started = True
+            sent = []
+            engine._send_control = lambda data: sent.append(data) or True
+            now = [1000.0]
+            with patch("backends.sunsdr.engine.time.monotonic", side_effect=lambda: now[0]):
+                assert await engine.set_ptt(True)
+                now[0] = 1000.050
+                await engine._maybe_retry_ptt_on()
+                assert len(sent) == 8
+                now[0] = 1000.101
+                await engine._maybe_retry_ptt_on()
+                assert len(sent) == 10
+                assert struct.unpack_from("<H", _unseal_one(ch, sent[-1]), 2)[0] == 0x0010
+                assert engine._ptt_confirm_attempts == 1
+            await engine.set_ptt(False)
+
+    asyncio.run(run())
+
+
+def test_sec_ptt_retry_runs_without_waiting_for_keepalive_tick():
+    from backends.sunsdr.engine import SunSDREngine
+
+    async def run():
+        with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+            engine = SunSDREngine(host="", sample_rate=96000)
+            ch = _channel()
+            engine._sec_state()["channel"] = ch
+            engine._started = True
+            sent = []
+            engine._send_control = lambda data: sent.append(data) or True
+            assert await engine.set_ptt(True)
+            await asyncio.sleep(0.30)
+            assert len(sent) == 10
+            assert engine._ptt_confirm_attempts == 1
+            await engine.set_ptt(False)
+
+    asyncio.run(run())
+
+
 def test_sec_ptt_confirm_via_unwrapped_ack():
     from backends.sunsdr import sec_boot
     from backends.sunsdr.engine import SunSDREngine
@@ -352,11 +518,12 @@ def test_sec_ptt_confirm_via_unwrapped_ack():
     assert ack is not None
 
 
-def test_sec_iq_410b_request_triggers_seq_matched_24bit_1210b_reply():
-    """Current vendor cell replies preserve the modulator's 24-bit I/Q.
+def test_sec_iq_410b_request_converts_24bit_to_vendor_1210b_reply():
+    """SEC replies carry high-16-bit I/Q plus the 400-byte auxiliary block.
 
-    Decrypted sess4 (2026-12-11): every one of the 2597 requests has a
-    1210-byte reply whose length field is 1200, not the older 810/int16 form.
+    ExpertSDR3 2.0.2 TxStream::sendFrame writes 800 bytes of int16 I/Q before
+    selecting the 1210-byte branch; a live 2026-12-19 A/B produced RF only for
+    this layout, not for the old 24-bit-packed or bare 810-byte variants.
     """
     from backends.sunsdr.engine import SunSDREngine
 
@@ -385,11 +552,16 @@ def test_sec_iq_410b_request_triggers_seq_matched_24bit_1210b_reply():
     assert addr == ("192.168.1.53", 50001)
     assert len(out) == 1210
     assert out[:10] == b"\x32\xff\x41\x00\xb0\x04\x07\x00\x00\x00"
-    assert out[10:] == payload24
+    expected_iq = b"".join(
+        payload24[i + 1:i + 3] + payload24[i + 4:i + 6]
+        for i in range(0, 1200, 6)
+    )
+    assert out[10:810] == expected_iq
+    assert out[810:] == bytes(400)
     assert len(engine._tx_queue) == 0
 
 
-def test_sec_tx_replay_uses_complete_24bit_frames(tmp_path):
+def test_sec_tx_replay_uses_complete_wire_frames(tmp_path):
     from backends.sunsdr.engine import SunSDREngine
 
     source = bytes((i * 19 + 7) & 0xFF for i in range(2400))
@@ -566,6 +738,31 @@ class _CollectingTransport:
 
     def sendto(self, data, addr):
         self.sent.append((data, addr))
+
+
+def test_sec_first_start_tx_resets_session_with_resident_pacer():
+    from backends.sunsdr.engine import SunSDREngine
+
+    async def run():
+        with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+            engine = SunSDREngine(host="", sample_rate=96000,
+                                  tx_interval_s=100.0)
+            engine._ensure_tx_pacer()
+            engine._tx_queue.append(b"stale")
+            engine._tx_drain = True
+            engine._tx_primed = True
+            engine.tx_modulator._ramp_pos = 123
+            try:
+                assert await engine.start_tx()
+                assert list(engine._tx_queue) == []
+                assert engine._tx_drain is False
+                assert engine._tx_primed is False
+                assert engine._tx_prime_target == 4
+                assert engine.tx_modulator._ramp_pos == 0
+            finally:
+                await engine.stop_tx()
+
+    asyncio.run(run())
 
 
 def test_sec_tx_queue_frames_reports_20ms_frame_equivalents():
@@ -759,3 +956,35 @@ def test_sec_telemetry_drives_power_swr_voltage_and_current_meters():
     with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "0"}):
         legacy = SunSDR2DXBackend(engine=SunSDREngine(host="", sample_rate=78125))
         assert legacy.capabilities.has_vd_id_meters is False
+
+
+def test_sec_power_meter_uses_peak_when_forward_quantizes_to_zero():
+    from backends.sunsdr.backend import SunSDR2DXBackend
+    from backends.sunsdr.engine import SunSDREngine
+
+    with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+        engine = SunSDREngine(host="", sample_rate=96000)
+        backend = SunSDR2DXBackend(engine=engine)
+        engine.latest_telemetry = {"forward_w": 0.0, "peak_w": 2.02}
+
+        async def poll_power():
+            items = {field: getter for _, field, getter in backend.tx_meter_items()}
+            assert await items["power_meter"]() == 5
+
+        asyncio.run(poll_power())
+
+
+def test_sec_power_meter_uses_forward_power_instead_of_peak_hold():
+    from backends.sunsdr.backend import SunSDR2DXBackend
+    from backends.sunsdr.engine import SunSDREngine
+
+    with patch.dict(os.environ, {"MRRC_SUNSDR_SEC": "1"}):
+        engine = SunSDREngine(host="", sample_rate=96000)
+        backend = SunSDR2DXBackend(engine=engine)
+        engine.latest_telemetry = {"forward_w": 63.63, "peak_w": 131.3}
+
+        async def poll_power():
+            items = {field: getter for _, field, getter in backend.tx_meter_items()}
+            assert await items["power_meter"]() == 162
+
+        asyncio.run(poll_power())

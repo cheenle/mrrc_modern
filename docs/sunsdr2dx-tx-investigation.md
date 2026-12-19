@@ -12,7 +12,7 @@
 > `0x0031` 为 20 B。`0x0032=1` 是跨会话残留的 CW 键控，SSB 前必须写
 > `0x0032=0`。2026-12-19 正式生产路径在 7.050 MHz LSB、20% 驱动下实测
 > CQ 前向最高 1.01 W、峰值 7.07 W，307/307 帧、0 丢帧、0 欠载并正常松键；
-> 主观音质仍由监听电台复听确认。当前实现以 `docs/sunsdr2dx-command-table.md`
+> 监听端已确认 CQ 语音工作正常。当前实现以 `docs/sunsdr2dx-command-table.md`
 > 与 `docs/sunsdr2dx-protocol.md` §11.8 为准，下文仅保留排查过程。
 
 ---

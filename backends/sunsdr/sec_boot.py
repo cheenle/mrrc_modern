@@ -8,12 +8,12 @@
 `STREAM_CTRL` 52→0 字节），旧的 ``protocol.build_boot_sequence`` 那套载荷在
 2.0 固件上不成立。在有更多样本之前，照实测重放是唯一可靠的做法。
 
-已知限制
---------
+模板参数化
+----------
 ``0x0005`` / ``0x000F`` 均为频率 ×10 的 u64（RX / TX 频率，明文内层帧下发）。
 ``0x0001`` 的 10 字节是 ``start_data_t``（见 ``SunSDR2dx::toStartData`` @ 0x71708）：
 ``rx_port, tx_port, rx_port, channels, rate_idx, duplex, 0x01``；byte[7] 即采样率索引
-（0=48k, 1=96k, 2=192k, 3=384k, 4=768k），切采样率需同步改该字节。
+（0=48k, 1=96k, 2=192k, 3=384k, 4=768k），由引擎按当前配置覆盖；双工位保留模板值。
 """
 
 from __future__ import annotations
@@ -142,6 +142,7 @@ def build_secured_boot(
     tx_port: int | None = None,
     freq_hz: float | None = None,
     if_offset: float | None = None,
+    rate_index: int | None = None,
     arg: int = 0,
     drive_byte: int | None = None,
     pa_byte: int | None = None,
@@ -167,7 +168,7 @@ def build_secured_boot(
         frame = build_secured_frame(
             channel, cmd, hex_payload,
             iq_port=iq_port, tx_port=tx_port,
-            freq_hz=freq_hz, if_offset=if_offset, arg=arg,
+            freq_hz=freq_hz, if_offset=if_offset, rate_index=rate_index, arg=arg,
             drive_byte=drive_byte, pa_byte=pa_byte,
             rx_index=_rx5_seen, ant_index=_ant7_seen)
         if frame is not None:
@@ -188,6 +189,7 @@ def build_secured_frame(
     tx_port: int | None = None,
     freq_hz: float | None = None,
     if_offset: float | None = None,
+    rate_index: int | None = None,
     arg: int = 0,
     drive_byte: int | None = None,
     pa_byte: int | None = None,
@@ -221,6 +223,8 @@ def build_secured_frame(
             + _struct.pack("<H", iq_port & 0xFFFF)
             + payload[6:]
         )
+    if cmd == 0x0001 and rate_index is not None and len(payload) >= 8:
+        payload = payload[:7] + bytes([rate_index]) + payload[8:]
     if cmd == 0x0011 and len(payload) == 1 and drive_byte is not None:
         payload = bytes([drive_byte])
     if cmd == 0x0017 and len(payload) == 1 and pa_byte is not None:

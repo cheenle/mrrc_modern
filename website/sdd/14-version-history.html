@@ -126,7 +126,7 @@
 <td>SDD V3.44</td>
 <td>2026-12-19</td>
 <td>Kimi</td>
-<td><strong>SunSDR MCU 97 语音 TX 帧格式纠偏：1210 B 不是 1200 B 24-bit 原样上线。</strong> ① ExpertSDR3 2.0.2 <code class="scope-code">TxStream::sendFrame()</code> 先生成 800 B int16 I/Q，再按分支生成额外 400 B；当前 <code class="scope-code">cell</code> 会话必须保留完整 1210 B。② 真机 A/B 中，旧 24-bit 打包和裸 810 B 都为 0 W；同一批已确认有 RF 的厂商样本改成 800 B I/Q + 400 B 零后立即测得 73.73 W，定位到发送边界而非 CQ/SSB 算法。③ <code class="scope-code">_sec_iq_payload()</code> 只在 SEC 出口取内部 24-bit 样本高 16 位并补 400 B 零；legacy 与原始诊断回放路径不变。新回归先红后绿，相关 246 项 + 3 子测试通过。④ 正式生产函数在 7.050 MHz LSB、20% 驱动下播放 CQ：前向最高 1.01 W、峰值 7.07 W，307/307 源帧、0 丢帧、0 欠载并正常释放。监听端已确认 CQ 语音工作正常；FT8/其他模式及整机型验证仍未签收，AD-019 门禁不变。</td>
+<td><strong>SunSDR MCU 97 语音 TX 帧格式纠偏：1210 B 不是 1200 B 24-bit 原样上线。</strong> ① ExpertSDR3 2.0.2 <code class="scope-code">TxStream::sendFrame()</code> 先生成 800 B int16 I/Q，再按分支生成额外 400 B；当前 <code class="scope-code">cell</code> 会话必须保留完整 1210 B。② 真机 A/B 中，旧 24-bit 打包和裸 810 B 都为 0 W；同一批已确认有 RF 的厂商样本改成 800 B I/Q + 400 B 零后立即测得 73.73 W，定位到发送边界而非 CQ/SSB 算法。③ <code class="scope-code">_sec_iq_payload()</code> 只在 SEC 出口取内部 24-bit 样本高 16 位并补 400 B 零；legacy 与原始诊断回放路径不变。新回归先红后绿，相关 246 项 + 3 子测试通过。④ 正式生产函数在 7.050 MHz LSB、20% 驱动下播放 CQ：前向最高 1.01 W、峰值 7.07 W，307/307 源帧、0 丢帧、0 欠载并正常释放。监听端已确认 CQ 语音工作正常；FT8/其他模式及整机型验证仍未签收，AD-019 门禁不变。⑤ 盒子线 <strong>1.29.26 · FP112</strong>：热修 50,488 B / SHA-256 <code class="scope-code">4e7b3cbec3fbd28733edc88343e4d8a48981bd8001580e3348a6cc5c8d7147a2</code>（requires 1.29.25），整包回退 8,875,890 B / SHA-256 <code class="scope-code">6a83833c9b1b53e625f5f7525d5942ef139715135ce48172a13c25d834aa4977</code>。</td>
 </tr>
 <tr>
 <td>SDD V3.43</td>

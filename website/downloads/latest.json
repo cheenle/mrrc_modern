@@ -17,20 +17,20 @@
     "size": 171415253
   },
   "boxLine": {
-    "version": "1.29.25",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.25.tar.gz",
-    "sha256": "16aabfe23d72b8264a6c7f87201c623a17793a6bc94f7ecfca7dfc9678ad57cf",
-    "size": 8663978,
-    "fixpack": "FP111",
-    "notes": "协谷 G90 收尾：USB/LSB 与 USB-D/LSB-D 四个模式都能选（原先只有 -D）；发射音频入口由电台 Input（Mic/Line）决定，data 模式在 1.80+ 自动切 Line；地址候选 0x70/0x88/0xA4；老固件回落 06；功率表 15 11 恒回 255/000 故不读，只留 SWR；ATU 写是 toggle 先读后写；空 transceive_item 不再发 1A 05。",
+    "version": "1.29.26",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.26.tar.gz",
+    "sha256": "6a83833c9b1b53e625f5f7525d5942ef139715135ce48172a13c25d834aa4977",
+    "size": 8875890,
+    "fixpack": "FP112",
+    "notes": "SunSDR2 DX / MCU 97：修复 SSB/CQ 语音 TX 帧格式，1210 B = 800 B 高16位 int16 I/Q + 400 B 零附加区；同步 ExpertSDR3 2.0.2 SEC 控制、功率显示与 TCI ready; 适配。7.050 MHz LSB 实发 CQ 峰值 8.08 W，监听端确认正常。",
     "patch": {
-      "version": "1.29.25",
-      "fixpack": "FP111",
-      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.25.tar.gz",
-      "sha256": "815a93b6ac7dbadaad6fbf950200c7953973e8be0117bd9e25ae09bdfa5dd787",
-      "size": 41754,
-      "requires": "1.29.24",
-      "notes": "只在 1.29.24 上用这个 ~42 KB 小包：ic7300 CI-V 核三件（codec/controller/profiles）+ xiegu 后端与画像。其他版本走整包。"
+      "version": "1.29.26",
+      "fixpack": "FP112",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.26.tar.gz",
+      "sha256": "4e7b3cbec3fbd28733edc88343e4d8a48981bd8001580e3348a6cc5c8d7147a2",
+      "size": 50488,
+      "requires": "1.29.25",
+      "notes": "只在 1.29.25 上用这个 ~50 KB 小包：SunSDR 引擎、功率表、SEC 启动/协议与 TCI 五个文件。其他版本走整包。"
     }
   }
 }

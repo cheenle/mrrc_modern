@@ -5055,9 +5055,13 @@ async def _execute_set_command(field: str, value, ws: WebSocket):
         elif field == "scope_span":
             v = int(value)
             if 0 <= v <= 9:
-                await cat.set_scope_span(v)
-                radio.update(scope_span=v)
-                scheduler and scheduler.skip_next_poll("scope_span", 3.0)
+                if await cat.set_scope_span(v):
+                    radio.update(scope_span=v)
+                    scheduler and scheduler.skip_next_poll("scope_span", 3.0)
+                else:
+                    await ws.send_text(json.dumps({
+                        "type": "error",
+                        "message": "SPAN 设置被电台拒绝或当前状态不允许"}))
 
         elif field == "scope_speed":
             v = int(value)

@@ -1381,10 +1381,10 @@ function applyRadioCapabilities() {
     _rebuildSpanSelect(c);
 }
 
-// The static span selector carries the FT-710 choices; CI-V (0x27) scope
-// radios get their own list (indices 0-7, "±100 kHz" style names).
+// The static span selector carries the FT-710 choices; CI-V and LAN-IQ
+// radios get their actual index table and sample-rate-derived labels.
 function _rebuildSpanSelect(c) {
-    if (c.scope_type !== 'civ27' || !c.scope_spans) return;
+    if ((c.scope_type !== 'civ27' && c.scope_type !== 'lan_iq') || !c.scope_spans) return;
     const sel = document.getElementById('scope-span-select');
     if (!sel) return;
     sel.replaceChildren();
@@ -1393,7 +1393,17 @@ function _rebuildSpanSelect(c) {
             const entry = c.scope_spans[idx];
             const opt = document.createElement('option');
             opt.value = String(idx);
-            opt.textContent = (entry && entry.name) ? entry.name : String(idx);
+            const freq = (entry && typeof entry === 'object') ? entry.freq : entry;
+            if (entry && entry.name) {
+                opt.textContent = entry.name;
+            } else if (typeof freq === 'number' && freq > 0) {
+                const fullHz = c.scope_type === 'lan_iq' ? freq * 2 : freq;
+                opt.textContent = fullHz >= 1000000 ?
+                    (fullHz / 1000000).toFixed(fullHz % 1000000 ? 1 : 0) + 'M' :
+                    Math.round(fullHz / 1000) + 'k';
+            } else {
+                opt.textContent = String(idx);
+            }
             sel.appendChild(opt);
         });
     sel.value = String(radioState.scope_span);

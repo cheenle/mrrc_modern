@@ -160,6 +160,14 @@ class Ft991aProfileTests(unittest.TestCase):
 class SpectrumControlTests(unittest.TestCase):
     """The span/speed/mode selectors must stop raising on a scope-free radio."""
 
+    def test_lan_iq_rebuilds_span_selector_from_its_own_table(self):
+        source = (REPO_ROOT / "static" / "ft710_ui.js").read_text(encoding="utf-8")
+        start = source.index("function _rebuildSpanSelect")
+        body = source[start:source.index("\nfunction ", start + 1)]
+        self.assertIn("c.scope_type === 'lan_iq'", body)
+        self.assertIn("entry.freq", body)
+        self.assertIn("scope_span", body)
+
     def test_the_controller_implements_every_call_the_server_makes(self):
         import server  # noqa: PLC0415
         from backends.yaesu.cat_core import YaesuCatController  # noqa: PLC0415

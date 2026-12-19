@@ -354,12 +354,12 @@ class StateBroadcastLogicTests(unittest.TestCase):
         index_source = Path("static/index.html").read_text(encoding="utf-8")
         self.assertIn('ft710.css?v=29', index_source)
         self.assertIn('ft710_main.js?v=48', index_source)
-        self.assertIn('ft710_ui.js?v=58', index_source)
+        self.assertIn('ft710_ui.js?v=59', index_source)
 
         sw_source = Path("static/sw.js").read_text(encoding="utf-8")
-        self.assertIn("const CACHE = 'mrrc-v70'", sw_source)
+        self.assertIn("const CACHE = 'mrrc-v71'", sw_source)
         self.assertIn("'/ft710_main.js?v=48'", sw_source)
-        self.assertIn("'/ft710_ui.js?v=58'", sw_source)
+        self.assertIn("'/ft710_ui.js?v=59'", sw_source)
 
 
 class FrontendNewModelContractTests(unittest.TestCase):
@@ -1406,6 +1406,19 @@ class BackendAwareSetCommandTests(unittest.IsolatedAsyncioTestCase):
             ws, json.dumps({"type": "memRecall", "mode": "USB"}))
         self.assertEqual(cat.mode_calls, [0x01])  # CI-V USB, not Yaesu 2
 
+    async def test_refused_scope_span_does_not_update_ui_state(self):
+        cat = self._install()
+
+        async def refuse(value):
+            return False
+
+        cat.set_scope_span = refuse
+        self.server.radio.update(scope_span=1)
+        ws = _fake_ws()
+        await self.server._execute_set_command("scope_span", 9, ws)
+        self.assertEqual(self.server.radio.scope_span, 1)
+        self.assertTrue(ws.errors())
+
     # ── tune ────────────────────────────────────────────────────────
 
     async def test_tune_atu_never_touches_priority_command(self):
@@ -1772,7 +1785,7 @@ class RecordingsPanelContractTests(unittest.TestCase):
     CACHED_ASSETS = {
     "ft710.css": (29, "d5b02bf7c965"),
     "ft710_main.js": (48, "8ac9be110ac4"),
-    "ft710_ui.js": (58, "4317c4166594"),
+    "ft710_ui.js": (59, "cd6c961e9997"),
     "modules/ptt_manager.js": (17, "b9724baf1479"),
     "modules/settings_manager.js": (16, "49b5ad76278f"),
     "modules/atr1000.js": (5, "4228cc3ffa17"),

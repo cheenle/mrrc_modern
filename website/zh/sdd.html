@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">总览</a></li>
-          <li><a href="#updates">V3.40 更新</a></li>
+          <li><a href="#updates">V3.44 更新</a></li>
           <li><a href="#chapters">章节目录</a></li>
           <li><a href="#decisions">AD 索引</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.40 · 2026-12-16</span>
+          <span>SDD V3.44 · 2026-12-19</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient">软件设计说明书</span>
@@ -110,11 +110,11 @@
             </tr>
             <tr>
               <td>版本</td>
-              <td>V3.40</td>
+              <td>V3.44</td>
             </tr>
             <tr>
               <td>基线日期</td>
-              <td>2026-12-16</td>
+              <td>2026-12-19</td>
             </tr>
             <tr>
               <td>后端运行时</td>
@@ -143,6 +143,37 @@
           <h2 class="section-title">最新更新</h2>
         </div>
         <div class="features-grid">
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
+            <h3>
+              SunSDR MCU 97 语音 TX 帧格式
+              <small>（V3.44）</small>
+            </h3>
+            <p>
+              当前 cell 会话使用 1210 字节 0x0041 回复：800 字节高 16 位 int16 I/Q
+              加 400 字节零附加区。修正后的生产路径实测峰值 7.07 W、零丢帧/欠载；
+              主观音质与整机验证仍未签收。
+            </p>
+            <p class="feature-metric">
+              1210 B 回复 · 峰值 7.07 W · 零丢帧
+            </p>
+          </div>
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
+            <h3>
+              ExpertSDR3 2.0.2 SEC 运行时调谐
+              <small>（V3.43）</small>
+            </h3>
+            <p>
+              REA 复核补齐了厂商经 Link::execute 与 Channel::wrap 的调用链。
+              MRRC 现在在 SEC 通道建立后立即通过统一入口发送 RX/TX 频率，
+              不再有 10 秒明文分支；通道缺失时失败闭合且不更新本地状态。
+              离线字节与状态回归通过，不宣称完成新的真机或射频验收。
+            </p>
+            <p class="feature-metric">
+              40 项 SEC 测试 · 立即调谐 · 失败闭合
+            </p>
+          </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
             <h3>

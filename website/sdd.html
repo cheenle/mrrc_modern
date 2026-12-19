@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">Overview</a></li>
-          <li><a href="#updates">V3.40</a></li>
+          <li><a href="#updates">V3.44</a></li>
           <li><a href="#chapters">Chapters</a></li>
           <li><a href="#decisions">AD Index</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.40 · 2026-12-16</span>
+          <span>SDD V3.44 · 2026-12-19</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient"
@@ -113,11 +113,11 @@
             </tr>
             <tr>
               <td>Version</td>
-              <td>V3.40</td>
+              <td>V3.44</td>
             </tr>
             <tr>
               <td>Baseline Date</td>
-              <td>2026-12-16</td>
+              <td>2026-12-19</td>
             </tr>
             <tr>
               <td>Runtime</td>
@@ -146,6 +146,41 @@
           <h2 class="section-title">What's New</h2>
         </div>
         <div class="features-grid">
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
+            <h3>
+              SunSDR MCU 97 Voice TX Wire Format
+              <small>(V3.44)</small>
+            </h3>
+            <p>
+              Current cell sessions use 1210-byte 0x0041 replies: 800 bytes of
+              high-16-bit int16 I/Q plus a 400-byte zero auxiliary block. The
+              corrected production path measured 7.07 W peak with zero drops or
+              underruns; subjective audio and whole-model verification remain
+              open.
+            </p>
+            <p class="feature-metric">
+              1210 B reply · 7.07 W peak · 0 drops
+            </p>
+          </div>
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
+            <h3>
+              ExpertSDR3 2.0.2 SEC Runtime Tuning
+              <small>(V3.43)</small>
+            </h3>
+            <p>
+              REA review completed the vendor call chain through
+              Link::execute and Channel::wrap. MRRC now sends RX/TX frequency
+              changes through the same SEC runtime entry immediately after
+              channel establishment, without a 10-second plaintext branch.
+              Missing channels fail closed. Offline byte/state regressions
+              pass; no new radio or RF acceptance is claimed.
+            </p>
+            <p class="feature-metric">
+              40 SEC tests · immediate tuning · fail closed
+            </p>
+          </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
             <h3>

@@ -58,7 +58,7 @@ sudo pkill -f "tcpdump -i en0"; pkill -9 -f ExpertSDR3; ./start.sh
 ## 三、TCI 服务端
 
 ExpertSDR3 自带 TCI 服务端（Settings → TCI），默认 **`0.0.0.0:50001`**。
-它是**纯文本 + 二进制混合**协议，格式：`命令:参数;`。
+传输是 **WebSocket**（`ws://主机:50001`），协议为**纯文本 + 二进制混合**，格式：`命令:参数;`。
 
 ### 连上就会收到 hello（真实抓取见 `docs/tci-hello-expertsdr3-2.0.2.txt`）
 
@@ -76,7 +76,7 @@ dds:0,7009600;
 if:0,0,40400;
 vfo:0,0,7050000;
 ...
-start;                       ← hello 结束的标志
+ready;                       ← 当前 2.0.2 的 hello 结束标志（旧抓包为 start;）
 ```
 
 ### 常用命令
@@ -102,7 +102,14 @@ start;                       ← hello 结束的标志
 ### 最小验证
 
 ```bash
-nc -w 5 127.0.0.1 50001 | head -40      # 看 hello
+.venv/bin/python - <<'PY'
+import asyncio
+from backends.sunsdr.tci import TciClient
+async def main():
+    async with TciClient("127.0.0.1", 50001, timeout=5) as client:
+        print(client.device, client.samplerate, len(client.hello))
+asyncio.run(main())
+PY
 ```
 
 ## 四、本仓的接入点
@@ -166,8 +173,7 @@ open -a ExpertSDR3      # 用默认值重建，随即恢复正常
 | `SdrApplication` | **TCP *:50001** | TCI 服务端 |
 | `ExpertSDR3` | TCP *:50040 | 图形界面 |
 
-注意：**50001 能连上，但服务端不主动发 hello**（裸连、发 `protocol:…`、发 `ready;`
-三种都试过，都是 0 字节）。所以要么 EESDR3 的 Settings 里 TCI 服务端开关没打开，
-要么它要特定的首个报文才应答。接 TCI 前先用
-`python3 -c "import socket;s=socket.create_connection(('127.0.0.1',50001));print(s.recv(8192))"`
-确认能收到 `protocol:ExpertSDR3,…;`，收不到就别往下写。
+**50001 是 WebSocket 服务，不是裸 TCP**。裸 TCP 上等待或发送 `protocol:…`/`ready;` 都是 0 字节，
+因为服务端在等 HTTP Upgrade。应连接 `ws://127.0.0.1:50001`；当前 2.0.2 的 hello 以
+`ready;` 结束（旧抓包的 `start;` 也要兼容）。本仓 `TciClient` 已支持两种结束符，
+并为每次 hello 读取设置超时。2026-12-18 真实验收读取到 64 个 hello 键、48 kHz 与三个 RX 状态。

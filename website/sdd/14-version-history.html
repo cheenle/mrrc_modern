@@ -123,6 +123,30 @@
 </thead>
 <tbody>
 <tr>
+<td>SDD V3.44</td>
+<td>2026-12-19</td>
+<td>Kimi</td>
+<td><strong>SunSDR MCU 97 语音 TX 帧格式纠偏：1210 B 不是 1200 B 24-bit 原样上线。</strong> ① ExpertSDR3 2.0.2 <code class="scope-code">TxStream::sendFrame()</code> 先生成 800 B int16 I/Q，再按分支生成额外 400 B；当前 <code class="scope-code">cell</code> 会话必须保留完整 1210 B。② 真机 A/B 中，旧 24-bit 打包和裸 810 B 都为 0 W；同一批已确认有 RF 的厂商样本改成 800 B I/Q + 400 B 零后立即测得 73.73 W，定位到发送边界而非 CQ/SSB 算法。③ <code class="scope-code">_sec_iq_payload()</code> 只在 SEC 出口取内部 24-bit 样本高 16 位并补 400 B 零；legacy 与原始诊断回放路径不变。新回归先红后绿，相关 246 项 + 3 子测试通过。④ 正式生产函数在 7.050 MHz LSB、20% 驱动下播放 CQ：前向最高 1.01 W、峰值 7.07 W，307/307 源帧、0 丢帧、0 欠载并正常释放。监听端主观音质、FT8/其他模式及整机型验证仍未签收，AD-019 门禁不变。</td>
+</tr>
+<tr>
+<td>SDD V3.43</td>
+<td>2026-12-18</td>
+<td>Kimi</td>
+<td><strong>SunSDR MCU 97 CQ 全链路真机复核：PTT 独立 100 ms 重试与真实功率显示。</strong> ① 逐段验证源 WAV、Opus、SSB 调制、24-bit 打包、SEC <code class="scope-code">0x0041</code> 拉流与射频遥测；调制输出峰值 0.815 且无超过 95% 满幅的样本，100 ms IQ 能量正常起伏。② 首次 PTT 未确认会让 CQ 等待 2 s；默认 SEC 确认时限改为厂商 <code class="scope-code">writeRetry</code> 的 100 ms，并用独立、可取消且代数保护的定时任务触发，不再等待 500 ms 保活 tick。真机 PTT 103 ms 确认、首包 108 ms 发出，1468 包全发且零丢帧/欠载，CQ 6.22 s 完成。③ 原始遥测证明界面恒 100 W 来自 <code class="scope-code">max(forward, peak)</code> 后再截断；主功率改为实时 <code class="scope-code">forward_w</code>，其低功率量化到 0 时才回退 <code class="scope-code">peak_w</code>。100 W 档实时约 50–74 W，5 W 档峰值 1.01–3.03 W。④ 四项新回归均先红后绿，SunSDR 四模块 246 项 + 3 子测试通过。一轮高功率采集曾出现 SWR 7.1 与峰值 160.59 W，功率校准及厂商同素材对照仍未完成；主观音质不签收，AD-019 门禁不变。⑤ <strong>TCI 兼容性</strong>：当前 ExpertSDR3 2.0.2 hello 以 <code class="scope-code">ready;</code> 结束而非旧抓包的 <code class="scope-code">start;</code>；<code class="scope-code">TciClient</code> 两者都接受，并对每次 hello 读取应用已有超时。回归先红后绿，真实客户端读取 64 个 hello 键、48 kHz 和三个 RX 状态；<code class="scope-code">test_sunsdr_tci</code> 11 项通过；叠加同期 ATR 更新后 unittest 总数 4902。</td>
+</tr>
+<tr>
+<td>SDD V3.42</td>
+<td>2026-12-18</td>
+<td>Kimi</td>
+<td><strong>ExpertSDR3 2.0.2 逆向复核与 SunSDR MCU 97 SEC 调谐统一。</strong> ① REA 确认应用版本与 arm64 <code class="scope-code">libSunSDR2dx.dylib</code>（SHA-256 <code class="scope-code">040024c75f6e19825ef3812c43a88405be14d069366e35c1bf636f39b9706a39</code>），定位 <code class="scope-code">setRxFrequency</code>/<code class="scope-code">setTxFrequency</code>/<code class="scope-code">Link::execute</code>。② 静态反汇编补齐旧分析漏掉的 <code class="scope-code">Cmd::exchange → Link::execute → Channel::wrap</code>：活动 SEC 通道对 <code class="scope-code">cmd &lt;= 0x3F</code> 且非 SEC 自身的命令进行封装；早期「writeRetry 直接发明文」结论据此修正，明文现场结果只保留为历史设备兼容观察。③ <code class="scope-code">set_frequency()</code> 复用 <code class="scope-code">_send_runtime_cmd()</code> 发送 <code class="scope-code">0x0005 + 0x000F</code>，删除启动 10 秒时间门、明文替代与 SEC QSY 额外 DRIVE；无通道返回 False、不更新状态，两条发送都尝试且任一失败保留状态。非 SEC 三帧旧路径不变。④ 三个回归均先红后绿，SunSDR 四模块 242 项 + 3 子测试通过；本次为静态与离线字节/状态验证，未重新做真机或 RF 验收，PTT 与 TX 格式不变。</td>
+</tr>
+<tr>
+<td>SDD V3.41</td>
+<td>2026-12-18</td>
+<td>Kimi</td>
+<td><strong>SunSDR MCU 97 发射修正：功率、启动采样率与首次 TX 会话初始化。</strong> ① SSB PTT 的两条 <code class="scope-code">0x0011</code> 均由当前 RF Power 计算驱动字节；20% 的离线回归要求两个 <code class="scope-code">0x72</code>，修复前实际为两个 <code class="scope-code">0xFF</code>。② 厂商 boot 的 <code class="scope-code">start_data_t.byte[7]</code> 按配置采样率覆盖（48k→0、96k→1），端口替换与模板双工位保持原样；修复前 96 kHz 配置仍发 48 kHz 索引。③ 常驻 SEC pacer 不再充当 <code class="scope-code">start_tx()</code> 幂等标志；独立 TX 会话状态让首次按键清旧队列、重置调制器并武装斜坡，同次发射的重复调用不打断音频。④ 三个缺陷均先红后绿；SunSDR 四模块 240 项 + 3 子测试通过。未重新进行射频验收，AD-019 门禁与释放路径不变。</td>
+</tr>
+<tr>
 <td>SDD V3.40</td>
 <td>2026-12-16</td>
 <td>pi</td>
@@ -1341,7 +1365,7 @@ SDD V2.15 | 2026-07-31 | Codex | <strong>Windows TX end-to-end audit and diagnos
 <footer class="scope-footer" style="margin-top: 0;">
     <div class="container">
         <div class="footer-bottom">
-            <p>&copy; 2026 MRRC Modern Project · V3.40 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
+            <p>&copy; 2026 MRRC Modern Project · V3.44 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
         </div>
     </div>
 </footer>

@@ -31,6 +31,8 @@ The MRRC Modern PTT safety architecture provides multiple independent release la
 
 **Layer 0 (AD-019 plus backend-specific gates): key-up eligibility.** The active backend decides key-up on every attempt. The 11 whole-model-unverified registry entries (experimental Icom/Yaesu, G7250, SunSDR2 DX and FlexRadio) require `MRRC_ALLOW_UNVERIFIED_TX=1`; the settings page can apply that opt-in without a restart, using exact confirmation. This is not a blanket capability override: SCU-LAN10 network mode still refuses PTT/TUNE because its 668-byte TX audio frame is unknown, and a backend that cannot prove a supported mode/path refuses rather than emit a silent carrier. Partial real-radio RX evidence (including FLEX-6600 and FTDX101MP) does not clear the whole-model flag. PTT **releases are never gated**, so every layer below can always unkey.
 
+**SunSDR MCU 97 key-up confirmation (2026-12-18):** SEC PTT uses a 100 ms `0x0010` ACK deadline, matching the vendor `writeRetry` cadence, and a separate epoch-guarded task sends the single allowed retry. It does not wait for the 500 ms stream-keepalive tick. A release, a newer key-up or engine stop cancels the task; PTT0 itself remains fire-and-forget and retains its separate bounded release retry. Real-radio CQ measured confirmation at 103 ms and the first non-zero audio packet at 108 ms.
+
 ### Layer 1: Touch-and-Hold UX
 
 PTT only transmits while the user is actively touching the PTT button:

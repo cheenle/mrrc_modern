@@ -209,6 +209,7 @@
 </figure>
 <h2 id="layer-details">15.2 Layer Details</h2>
 <p><strong>Layer 0 (AD-019 plus backend-specific gates): key-up eligibility.</strong> The active backend decides key-up on every attempt. The 11 whole-model-unverified registry entries (experimental Icom/Yaesu, G7250, SunSDR2 DX and FlexRadio) require <code class="scope-code">MRRC_ALLOW_UNVERIFIED_TX=1</code>; the settings page can apply that opt-in without a restart, using exact confirmation. This is not a blanket capability override: SCU-LAN10 network mode still refuses PTT/TUNE because its 668-byte TX audio frame is unknown, and a backend that cannot prove a supported mode/path refuses rather than emit a silent carrier. Partial real-radio RX evidence (including FLEX-6600 and FTDX101MP) does not clear the whole-model flag. PTT <strong>releases are never gated</strong>, so every layer below can always unkey.</p>
+<p><strong>SunSDR MCU 97 key-up confirmation (2026-12-18):</strong> SEC PTT uses a 100 ms <code class="scope-code">0x0010</code> ACK deadline, matching the vendor <code class="scope-code">writeRetry</code> cadence, and a separate epoch-guarded task sends the single allowed retry. It does not wait for the 500 ms stream-keepalive tick. A release, a newer key-up or engine stop cancels the task; PTT0 itself remains fire-and-forget and retains its separate bounded release retry. Real-radio CQ measured confirmation at 103 ms and the first non-zero audio packet at 108 ms.</p>
 <h3 id="layer-1-touch-and-hold-ux">Layer 1: Touch-and-Hold UX</h3>
 <p>PTT only transmits while the user is actively touching the PTT button:</p>
 <pre class="scope-code javascript"><code>pttBtn.addEventListener(&#39;mousedown&#39;, handlePTTStart);
@@ -468,7 +469,7 @@ Emergency Paths:
 <footer class="scope-footer" style="margin-top: 0;">
     <div class="container">
         <div class="footer-bottom">
-            <p>&copy; 2026 MRRC Modern Project · V3.40 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
+            <p>&copy; 2026 MRRC Modern Project · V3.44 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
         </div>
     </div>
 </footer>

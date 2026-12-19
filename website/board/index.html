@@ -31,7 +31,7 @@ h1{font-size:21px;margin:0 0 4px}
 <h1>🐞 FDE 看板 — 上报 → 分类 → 排期 → 后台迭代</h1>
 <p class="muted">分类即决策：<b>noise</b> → 已答复闭环（无需代码）· <b>bug</b> → 自动排期进入无人值守实施（独立 <code>fde/</code> 分支 + 全量测试绿才提交，main 不受影响）· <b>feature</b> → 待决策（操作员排期）。
 用户侧结论在 <a href="../answers/">答复页</a>；运营排期/退回在 <a href="../support/board/">运营决策</a>（需口令）。
-共 76 条 · 待决 1 · 已排期 3 · 已答复 40 · 已提交 8 · 最后更新 2026-12-17 15:50（自动生成，勿手改）</p>
+共 77 条 · 待决 1 · 已排期 3 · 已答复 41 · 已提交 8 · 最后更新 2026-12-19 09:20（自动生成，勿手改）</p>
 <div class="board">
 <div class='col' id='backlog'><h2>待决策（新需求）<span class='n'>1</span></h2><div class='card' id='20261118-122616-ba95'>
 <div class='tags'><span class='k k-noise'>noise</span><code>20261118-122616-ba95</code><span class='t'>2026-11-18 12:31</span></div>
@@ -54,7 +54,13 @@ h1{font-size:21px;margin:0 0 4px}
 <p class='hint'>ft8/core/worker.py:worker_main（每槽 worker_exit status None，与 v1.28.2 修复同签名、1.28.46/51 记录为未修）＋ ft8/core/supervisor.py:_roundtrip_locked；另查 ALLCALL7.TXT 打包（packaging/pyinstaller/mrrc_modern_server.spec）</p>
 </div></div>
 <div class='col' id='in_progress'><h2>实施中<span class='n'>0</span></h2><p class='empty'>—</p></div>
-<div class='col' id='answered'><h2>已答复（无需代码）<span class='n'>40</span></h2><div class='card' id='20261217-131459-f60d'>
+<div class='col' id='answered'><h2>已答复（无需代码）<span class='n'>41</span></h2><div class='card' id='20261217-195609-5607'>
+<div class='tags'><span class='k k-noise'>noise</span><code>20261217-195609-5607</code><span class='t'>2026-12-17 20:01</span></div>
+<p class='title'>G90 的 VFO-B 与 ATT/PRE 两项行为在代码里都有明确边界：网页端对 G90 只支持 VFO-A（画像显式 has_vfo_b=False，所有调频命令先选 VFO-A），ATT 与 PRE 是 G90 前端互斥的三态开关（O</p>
+<p class='hint'>backends/xiegu/backend.py:G90Backend.capabilities（has_vfo_b=False）/ backends/ic7300/civ_controller.py:set_frequency（强制选 VFO-A）；G90 的 0x25/0x0F 支持需真机验证后再开放</p>
+<p class='note'>决策备注：自动分类：环境/误报，答复页已回</p>
+</div>
+<div class='card' id='20261217-131459-f60d'>
 <div class='tags'><span class='k k-noise'>noise</span><code>20261217-131459-f60d</code><span class='t'>2026-12-17 13:30</span></div>
 <p class='title'>RX/TX 音频设备被配置成高通蓝牙耳机 `QCC3024: USB Audio (hw:2,0)`（不是电台的 USB 声卡）；这导致采集持续无 PCM、每 11 s 触发 `RX capture stalled`、FT8 每个时隙 `S</p>
 <p class='hint'>无需改码：主因是配置/环境（音频设备选成蓝牙耳机 QCC3024；ts590 画像在 backends/kenwood/kenwood_profiles.py 的 audio_name_hints=[&#x27;USB AUDIO CODEC&#x27;,&#x27;USB Audio Device&#x27;,&#x27;TS-590&#x27;] 未在设备表命中）；次生噪音来自 backends/kenwood/cat_core.py:_adopt_c</p>

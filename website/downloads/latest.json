@@ -17,20 +17,20 @@
     "size": 171415253
   },
   "boxLine": {
-    "version": "1.29.28",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.28.tar.gz",
-    "sha256": "1e6ca3bc479ea48b911359709165a91e2e776f69900fcf21f9dca1cce64b2f89",
-    "size": 8876392,
-    "fixpack": "FP114",
-    "notes": "SunSDR2 DX：SPAN 下拉使用真实 48/96/192/384/768 kHz 表，不再误用 FT-710 索引；后端拒绝换档时提示并保持原值。修复 W103D 高采样率下无法正确降档的问题。",
+    "version": "1.29.29",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.29.tar.gz",
+    "sha256": "b34de4c76a413a0bdcab309a3dfd0b9add70a86dee900d2db4348189ca12445f",
+    "size": 8876404,
+    "fixpack": "FP115",
+    "notes": "SunSDR2 DX：AM/NFM/WFM 音频滤波移到 48 kHz 重采样之后，IF=0 跳过相位旋转；W103D WFM 768 kHz 基准从 14.05 降至 4.22 ms/块，减少高带宽 RX 卡顿。",
     "patch": {
-      "version": "1.29.28",
-      "fixpack": "FP114",
-      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.28.tar.gz",
-      "sha256": "0a5e7c764b40da85930622f5b456382fecd4f6b436c38f8b689849348d4fb8e9",
-      "size": 218547,
-      "requires": "1.29.27",
-      "notes": "只在 1.29.27 上用这个 ~214 KB 小包：server.py、SPAN 前端、index 与 service worker。其他版本走整包。"
+      "version": "1.29.29",
+      "fixpack": "FP115",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.29.tar.gz",
+      "sha256": "2faffab14c1fa3d6b94fd875ea3c0a6c3648b109a0362018a28dbf4a565eb667",
+      "size": 15356,
+      "requires": "1.29.28",
+      "notes": "只在 1.29.28 上用这个 ~15 KB 小包：backends/sunsdr/dsp.py。其他版本走整包。"
     }
   }
 }

@@ -176,10 +176,12 @@ A:on F:1234 D:1184640 J:180 G:5.02 T:3 W:6200 E:0 Dr:0 Un:2 S:120 ch:R+ A+ T+ S+
 - 卡片内节奏由 `Panel(spacing=…)` 统一给，**不要**在卡内再写 `padding(top=…)`。
 - M3 的 48dp 最小交互尺寸已在根部关掉（`LocalMinimumInteractiveComponentSize provides 0.dp`），密集仪表盘按档位高度走。
 - **适配下限 = 360×728**（`ScreenFit.SUPPORTED_MIN_HEIGHT_DP`，5.5" 直板机 + 三键导航）。5" 及以下不做保证（用户 2026-10-06 明确"不用考虑"），滚动兜底。
-- **频谱高度是确定值，没有"余量自动填充"**：`round((SpecH + WfH) × spectrumScale) + 16`，紧凑档 `spectrumScale = 0.78` → 默认设置下 **133dp**；标准档（平板）`1.0` → 166dp。
-  - 曾经有过 `spectrumBonus`（把屏幕余量灌给频谱，封顶 80dp），**2026-10-07 已移除**：它会让"把瀑布调矮"这类需求失效 —— 省下的空间立刻被填回去。要改频谱高度就改 `spectrumScale`，别再引入自动填充。
-  - 副作用：高屏机型底部会留白（荣耀 400×832 约 131dp、411×892 约 189dp）。滚动列内容顶对齐，不会被裁切。
-  - `spectrumHeight` 用 `round` 不用 `toInt`：`150 × 0.78f` 在 Float 下是 `116.99999…`，截断会白丢 1dp。
+- **频谱面板按 esp32-watch 布局，高度是确定值，没有"余量自动填充"**：`round(150 × spectrumScale) + 29`（标题 12 + 间隙 3 + 三点标尺 14 = `SPECTRUM_CHROME_DP`），紧凑档 `spectrumScale = 0.74` → **140dp**（迹线+瀑布 111dp），标准档 `1.0` → 179dp。
+  - 面板结构（`MainScreen` 的 `SpectrumPanel` + `Spectrum/WaterfallCanvas.kt`）：`SPECTRUM SCOPE` + span 标题行 → 上迹线（蓝色连续阶梯线 + 暗蓝下沿 + 中心虚线，占迹线+瀑布区 46%）→ 3dp 间隙 → 瀑布（**最新一行在最上**、每行固定 2dp、Jet 64 级）→ 底部三点频率标尺（左/中/右 `MHz.kHz`）。发射中中间区域换成 TX 面板（TRANSMIT/POWER/SWR/ID/VD/ALC），标题与标尺仍在。
+  - 归一化对齐 `mrrc-watch` 的 `spec_frame`（`Spectrum/ScopeLevels.kt`，JVM 单测）：850 bins → 410 列，迹线按**列均值**、瀑布按**列最大值**；每帧 floor = 列值 20 百分位 EMA 3/4、peak = 列最大值 EMA 7/8，`peak-floor ≥ 24` 兜底；迹线高度 EMA 3/4；瀑布与迹线**共用**同一 floor/peak → "高"与"亮"同义。
+  - 设置页已移除 **配色 / Floor / Ceil / Spec H / WF H** 五项（固定 Jet + 自适应归一化 + 固定比例）；`UiPrefs` 不再收集这些偏好。
+  - 曾经有过 `spectrumBonus`（余量灌给频谱，封顶 80dp）已移除；要改面板总高改 `ScreenFit.spectrumScale(compact)`（当前 0.74），别再引入自动填充。副作用：高屏机型底部留白（内容顶对齐不裁切）。
+  - `spectrumHeight` 用 `round` 不用 `toInt`（Float 截断会白丢 1dp）。
 - 改了任何高度/间距 → 跑 **`OneScreenFitTest`**（权威：Robolectric 在 7 个真机档位上真 measure/layout，读 `VerticalScrollAxisRange.maxValue`，>0 就是要滚动）+ `ScreenFitTest`（算术模型）。两者不一致时**以实测为准**，回去改 `ScreenFit` 的常量。
 - **`ScreenFit` 是模型，不是真相**：v1.1.18~v1.1.21 期间 `MainScreen` 里留着内联的 `(maxWidth*0.44f)`/`(meterW*0.64f)`，`ScreenMetrics.headerHeight` 是死代码 —— 手机上顶栏一直用标准档比例，比模型高 22~26dp，360dp 宽的机器实际超出 20dp 要滚动，而 `ScreenFitTest` 全绿（模型自己跟自己一致）。**任何尺寸都必须从 `LocalScreenMetrics` 取，禁止在 Composable 里就地算比例。**
 - 分区都带 `testTag`（`secToolRow`/`secHeader`/`secSpectrum`/`secMeters`/`secControls`/`secTuning`/`secMemory`，Panel 走 `tag=` 参数），量高度靠它们；`OneScreenFitTest` 逐区打印到 `build/screenshots/one-screen-fit.txt`。
@@ -202,8 +204,8 @@ A:on F:1234 D:1184640 J:180 G:5.02 T:3 W:6200 E:0 Dr:0 Un:2 S:120 ch:R+ A+ T+ S+
   判定，配置变更不松手；真正的退后台仍无条件释放。松手实现只有这一处，别再复制。
 - 尺寸给**显式高度**（`landscapeCardsHeight` / `landscapeInstrumentHeight`），绝不 `IntrinsicSize`；
   卡片里可能有 `BoxWithConstraints`（`UiLayoutSafetyTest` 盯这条）。
-- 实测（`OneScreenFitTest`，`build/screenshots/one-screen-fit.txt`）：728×360 滚 23dp（定案接受），
-  832×384 / 892×411 / 1200×800 一屏。横屏图：`main-landscape-phone-*.png`、`main-landscape-tablet-*.png`。
+- 实测（`OneScreenFitTest`，`build/screenshots/one-screen-fit.txt`）：728×360 滚 30dp（定案接受，上限 32dp），
+  832×384 滚 6dp / 892×411 / 1200×800 一屏。横屏图：`main-landscape-phone-*.png`、`main-landscape-tablet-*.png`。
 
 ## 频谱/标尺不变量
 
@@ -261,8 +263,10 @@ A:on F:1234 D:1184640 J:180 G:5.02 T:3 W:6200 E:0 Dr:0 Un:2 S:120 ch:R+ A+ T+ S+
   - 与参考图**有意不同**（用户要求）：去掉 `S7` 的 lime 黄圆角底牌（`#c9d92b`），读数用本 App 橘色 `Accent`；参考图角落的大 `S`/`dB` 由**实际读数**取代（`S9` + `+12 dB`）
   - 弧几何是纯函数（`SMeter.arcX/arcY`），字号/线宽按区域短边比例算（`labelFs`/`readFs`），手机与平板同一份代码；标签不重叠由 `SMeterTest` 的逐标签宽度断言守着。ALC/COMP 归仪表卡那一格，S 表不重复。
 
-- **绝不用 `scope_start_freq` 当显示范围**：服务端恒 CENTER 模式（EX040200），调谐后该字段滞后。范围恒为 `VFO ± span/2`（`Data/FreqScale.kt`，对齐 web `_computeFreqRange`）。点击 QSY 同样用 VFO 居中公式（`FreqInput.qsy`），两者必须同源。
-- 标尺步进/格式随 span 自适应（`FreqScale.step/label`，对齐 web `_freqStep`/`_formatFreqLabel`）；刻度按真实频率位置绘制，不做等分摆放。
+- **绝不用 `scope_start_freq` 当显示范围**：服务端恒 CENTER 模式（EX040200），调谐后该字段滞后。范围恒为 `VFO ± span/2`（`Data/FreqScale.kt` 的 `leftHz/rightHz`）。点击 QSY 同样用 VFO 居中公式（`FreqInput.qsy`），两者必须同源。
+- 标尺是 watch 的**三点式**（`FreqScale.fmtMhz`：按 kHz 整数截断 `7.029`；中间 = VFO，左右 = VFO ± span/2）；不再画 Web 那种多刻度尺（旧的 `ticks/step/label` 已删）。
+- **scope 渲染对齐 esp32-watch**（`Spectrum/WaterfallCanvas.kt` + `ScopeLevels.kt`）：迹线/瀑布共享自适应 floor/peak、列均值/列最大值分工、瀑布最新在上且固定 2dp 行；`WaterfallRing.visibleSlots` 给"最新在上"的环下标（有单测）。TX 时由 `ScopeTxPanel` 替换中间区域（秒数由界面自己计时，服务端状态没有 `tx_secs`）。
+- **strong skipping 注意**：`SpectrumPanel` 不订阅 `vm.version`（避免每次状态刷新都重画瀑布），TX 读数以原始类型参数传入；若要在里面读 `vm.state`，必须按 strong skipping 规则自己订阅 version（`UiLayoutSafetyTest`）。
 
 ## 音频/Compose 不变量（改这块必看）
 
@@ -296,4 +300,4 @@ A:on F:1234 D:1184640 J:180 G:5.02 T:3 W:6200 E:0 Dr:0 Un:2 S:120 ch:R+ A+ T+ S+
 - **Cloud Hub REST**（认证 Cookie）：`GET /api/cloud/state`（connected/callsign/has_token/entry/cert/portal/tunnel_running/tunnel_error/cert_reload_required/autoconnect{status,at,error}）、`POST /api/cloud/apply {callsign,contact,secret}`、`POST /api/cloud/refresh`、`POST /api/cloud/restart`（返回 `{restarting:true}`，重启后需重连）。见 `Network/CloudApi.kt`、`UI/CloudHubDialog.kt`。
 - **支持页**：`<baseUrl>/support.html`（服务端静态目录，AD-021），App 只负责用系统浏览器打开。
 - **音频增益**：RX 播放增益 = `min(10, vol/255 × capabilities.audio_gain_boost)`，TX/TUNE 时 0；TX 采集 48k 优先、44.1k 时 882→960 后编码（`Audio/RxGain.kt`、`Audio/Resampler.kt`、`Audio/TxFraming.kt`）。
-- **本地偏好（DataStore）**：`afVol 0..255=128`、`micVol 0..400=150`、`micGain 0..100`（收到 fullState 且与服务端不一致时回推一次，web `_applySavedMicGain` 同义）、`scopeTheme=jet`、`scopeFloor=5`、`scopeCeil=220`、`fftHeight=40`、`wfHeight=110`、`keepScreenOn=true`、`backgroundRx=true`（`Data/SettingsStore.kt`）。
+- **本地偏好（DataStore）**：`afVol 0..255=128`、`micVol 0..400=150`、`micGain 0..100`（收到 fullState 且与服务端不一致时回推一次，web `_applySavedMicGain` 同义）、`keepScreenOn=true`、`backgroundRx=true`（`Data/SettingsStore.kt`）。scopeTheme/scopeFloor/scopeCeil/fftHeight/wfHeight 旧键仍在 DataStore 里但不再读取——面板固定 Jet + 自适应归一化。

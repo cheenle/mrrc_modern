@@ -35,24 +35,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hamradio.ft710android.BuildConfig
 import com.hamradio.ft710android.Data.SettingsStore
-import com.hamradio.ft710android.Spectrum.Palettes
 import com.hamradio.ft710android.Spectrum.SpectrumTiers
 import com.hamradio.ft710android.ViewModel.MainViewModel
 import kotlinx.coroutines.launch
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import java.util.Locale
 
 /**
- * 设置页 —— 逐项对齐手机端 Web 菜单：Scope 面板（SPAN/SPD/配色/Floor/Ceil/高度）、
- * RF PWR/RF Gain/Mic Gain/🎙 Vol/🔊 Vol、NR/NB 电平、常亮/后台接收开关、机型与版本、
- * 连接设置（浏览器）与 🐞 支持入口、重连/退出。
+ * 设置页 —— Scope 面板（SPAN/SPD/流量档；配色/Floor/Ceil/高度已随 esp32-watch 布局移除，
+ * 改由面板内自适应归一化与固定比例接管）、RF PWR/RF Gain/Mic Gain/🎙 Vol/🔊 Vol、
+ * NR/NB 电平、常亮/后台接收开关、机型与版本、连接设置（浏览器）与 🐞 支持入口、重连/退出。
  */
 @Composable
 fun SettingsScreen(
@@ -70,17 +69,18 @@ fun SettingsScreen(
     val stateVersion by vm.version.collectAsState()
     val state = vm.state
     // 服务端侧取值统一在这里按版本号重算（拖动中的本地值仍由 PrefSlider 自己记住）
-    val radio = remember(stateVersion) {
-        RadioSettingsValues(
-            rfPower = state.rfPower.toFloat(),
-            rfGainPct = state.rfGain * 100f / 255f,
-            micGain = state.micGain.toFloat(),
-            nrLevel = state.nrLevel.toFloat(),
-            nbLevel = state.nbLevel.toFloat(),
-            scopeSpan = state.scopeSpan,
-            scopeSpeed = state.scopeSpeed,
-        )
-    }
+    val radio =
+        remember(stateVersion) {
+            RadioSettingsValues(
+                rfPower = state.rfPower.toFloat(),
+                rfGainPct = state.rfGain * 100f / 255f,
+                micGain = state.micGain.toFloat(),
+                nrLevel = state.nrLevel.toFloat(),
+                nbLevel = state.nbLevel.toFloat(),
+                scopeSpan = state.scopeSpan,
+                scopeSpeed = state.scopeSpeed,
+            )
+        }
     val caps by vm.caps.collectAsState()
     val displayName by vm.displayName.collectAsState()
     val listenOnly by vm.listenOnly.collectAsState()
@@ -94,7 +94,8 @@ fun SettingsScreen(
         // 返回主屏（也有系统返回键兜底，见 RootScreen.BackHandler）
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.border(1.dp, MrrcColors.Border, RoundedCornerShape(6.dp))
+                Modifier
+                    .border(1.dp, MrrcColors.Border, RoundedCornerShape(6.dp))
                     .clickable { onBack() }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             ) { Text("← 返回", color = MrrcColors.Accent, fontSize = 13.sp) }
@@ -109,7 +110,9 @@ fun SettingsScreen(
         if (!caps.verified) {
             Text(
                 if (caps.txGated) "实验性机型 — 发射已禁用" else "实验性机型 — 发射已由环境变量放行",
-                color = MrrcColors.Warning, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp),
+                color = MrrcColors.Warning,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(top = 4.dp),
             )
         }
         Spacer(Modifier.height(10.dp))
@@ -138,20 +141,6 @@ fun SettingsScreen(
             }
         }
         Spacer(Modifier.height(4.dp))
-        Text("配色", fontSize = 11.sp, color = MrrcColors.TextSecondary, modifier = Modifier.fillMaxWidth())
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Palettes.NAMES.forEach { name ->
-                FilterChip(
-                    selected = prefs.scopeTheme == name,
-                    onClick = { scope.launch { settings.putScopeTheme(name) } },
-                    label = { Text(name, fontSize = 10.sp) },
-                )
-            }
-        }
-        PrefSlider("Floor", prefs.scopeFloor.toFloat(), 0f..200f) { scope.launch { settings.putScopeFloor(it) } }
-        PrefSlider("Ceil", prefs.scopeCeil.toFloat(), 50f..255f) { scope.launch { settings.putScopeCeil(it) } }
-        PrefSlider("Spec H", prefs.fftHeight.toFloat(), 20f..120f) { scope.launch { settings.putFftHeight(it) } }
-        PrefSlider("WF H", prefs.wfHeight.toFloat(), 30f..200f) { scope.launch { settings.putWfHeight(it) } }
 
         // 频谱带宽档位（服务端 AD-025）：形状 × 帧率分频，由服务端执行。
         // 只写偏好，**不直接调 VM** —— 推送由 RootScreen 的 LaunchedEffect 统一做，
@@ -214,34 +203,47 @@ fun SettingsScreen(
             if (!caps.verified) {
                 Spacer(Modifier.width(6.dp))
                 Box(
-                    Modifier.background(Color(0xFF78350F), RoundedCornerShape(8.dp))
+                    Modifier
+                        .background(Color(0xFF78350F), RoundedCornerShape(8.dp))
                         .padding(horizontal = 6.dp, vertical = 1.dp)
                         .clickable {
                             vm.showNotice(
-                                if (caps.txGated) "该机型未硬件实测 — 发射已禁用（MRRC_ALLOW_UNVERIFIED_TX=1 可放行）"
-                                else "该机型未硬件实测 — 发射已由环境变量放行"
+                                if (caps.txGated) {
+                                    "该机型未硬件实测 — 发射已禁用（MRRC_ALLOW_UNVERIFIED_TX=1 可放行）"
+                                } else {
+                                    "该机型未硬件实测 — 发射已由环境变量放行"
+                                },
                             )
-                        }
+                        },
                 ) { Text("实验性", color = Color(0xFFFBBF24), fontSize = 10.sp) }
             }
         }
         if (listenOnly) {
             Spacer(Modifier.height(4.dp))
-            Text("只读登录（listen-only）：发射与设备设置已被服务端禁用",
-                color = MrrcColors.Accent, fontSize = 11.sp)
+            Text(
+                "只读登录（listen-only）：发射与设备设置已被服务端禁用",
+                color = MrrcColors.Accent,
+                fontSize = 11.sp,
+            )
         }
         Spacer(Modifier.height(6.dp))
         Text("诊断（排查问题时把这行发给我）", color = MrrcColors.TextMuted, fontSize = 10.sp)
         Text(
             diag.ifEmpty { "（未连接）" },
-            color = MrrcColors.TextSecondary, fontSize = 9.sp, fontFamily = FontFamily.Monospace,
+            color = MrrcColors.TextSecondary,
+            fontSize = 9.sp,
+            fontFamily = FontFamily.Monospace,
         )
 
         Spacer(Modifier.height(16.dp))
         TextButton(onClick = { vm.connectionManager.reconnectAll() }) { Text("重连") }
         TextButton(onClick = { onBack() }) { Text("返回主屏") }
         Button(onClick = {
-            scope.launch { vm.logout(); settings.clearCredentials(); onLoggedOut() }
+            scope.launch {
+                vm.logout()
+                settings.clearCredentials()
+                onLoggedOut()
+            }
         }) { Text("退出登录") }
         Spacer(Modifier.height(24.dp))
     }
@@ -263,13 +265,20 @@ private data class RadioSettingsValues(
 @Composable
 internal fun Section(title: String) {
     Text(
-        title, color = MrrcColors.Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+        title,
+        color = MrrcColors.Accent,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Bold,
         modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp),
     )
 }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(
+    label: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, fontSize = 13.sp, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)
@@ -277,9 +286,15 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 }
 
 @Composable
-private fun LinkRow(label: String, onClick: () -> Unit) {
+private fun LinkRow(
+    label: String,
+    onClick: () -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { onClick() }
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .clickable { onClick() }
             .border(1.dp, MrrcColors.Border, RoundedCornerShape(6.dp))
             .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -290,7 +305,12 @@ private fun LinkRow(label: String, onClick: () -> Unit) {
 
 /** 拖动中显示本地值、松手才 onCommit（D3 的“松手提交”统一实现）。 */
 @Composable
-private fun PrefSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onCommit: (Int) -> Unit) {
+private fun PrefSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onCommit: (Int) -> Unit,
+) {
     var local by remember { mutableStateOf<Float?>(null) }
     val shown = local ?: value
     Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -304,15 +324,18 @@ private fun PrefSlider(label: String, value: Float, range: ClosedFloatingPointRa
             },
             valueRange = range,
             modifier = Modifier.weight(1f),
-            colors = SliderDefaults.colors(
-                thumbColor = MrrcColors.Accent,
-                activeTrackColor = MrrcColors.Accent,
-                inactiveTrackColor = MrrcColors.Border,
-            ),
+            colors =
+                SliderDefaults.colors(
+                    thumbColor = MrrcColors.Accent,
+                    activeTrackColor = MrrcColors.Accent,
+                    inactiveTrackColor = MrrcColors.Border,
+                ),
         )
         Text(
             "%.0f".format(Locale.US, shown),
-            fontSize = 11.sp, color = MrrcColors.Accent, modifier = Modifier.width(34.dp),
+            fontSize = 11.sp,
+            color = MrrcColors.Accent,
+            modifier = Modifier.width(34.dp),
         )
     }
 }

@@ -1,51 +1,31 @@
 package com.hamradio.ft710android.Data
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FreqScaleTest {
-    @Test fun `step matches the web ladder`() {
-        assertEquals(200L, FreqScale.step(1_000))
-        assertEquals(200L, FreqScale.step(2_000))
-        assertEquals(500L, FreqScale.step(5_000))
-        assertEquals(1_000L, FreqScale.step(10_000))
-        assertEquals(2_500L, FreqScale.step(20_000))
-        assertEquals(5_000L, FreqScale.step(50_000))
-        assertEquals(10_000L, FreqScale.step(100_000))
-        assertEquals(25_000L, FreqScale.step(200_000))
-        assertEquals(50_000L, FreqScale.step(500_000))
-        assertEquals(100_000L, FreqScale.step(1_000_000))
+    @Test fun `scope scale edges are vfo plus or minus half span`() {
+        assertEquals(14_220_000L, FreqScale.leftHz(14_270_000, 100_000))
+        assertEquals(14_320_000L, FreqScale.rightHz(14_270_000, 100_000))
+        assertEquals(13_770_000L, FreqScale.leftHz(14_270_000, 1_000_000))
+        assertEquals(14_770_000L, FreqScale.rightHz(14_270_000, 1_000_000))
     }
 
-    @Test fun `label format follows the step`() {
-        assertEquals("7050.0k", FreqScale.label(7_050_000, 200))
-        assertEquals("7050k", FreqScale.label(7_050_000, 5_000))
-        assertEquals("7.05", FreqScale.label(7_050_000, 25_000))
-        assertEquals("7.050", FreqScale.label(7_050_000, 100_000))
+    @Test fun `fmtMhz follows watch integer kHz truncation`() {
+        assertEquals("7.029", FreqScale.fmtMhz(7_029_000))
+        // watch 格式按 kHz 截断，不四舍五入
+        assertEquals("7.116", FreqScale.fmtMhz(7_116_950))
+        assertEquals("14.270", FreqScale.fmtMhz(14_270_000))
+        assertEquals("438.500", FreqScale.fmtMhz(438_500_000))
+        // 左边缘越过 0 时按 0 显示（watch `if (hz < 0) hz = 0`）
+        assertEquals("0.000", FreqScale.fmtMhz(-5))
     }
 
-    @Test fun `left edge is the vfo minus half span (never scope_start_freq)`() {
-        assertEquals(14_220_000.0, FreqScale.leftEdge(14_270_000, 100_000), 0.001)
-        assertEquals(13_770_000.0, FreqScale.leftEdge(14_270_000, 1_000_000), 0.001)
-    }
-
-    @Test fun `ticks are centered on the vfo and about 8-12 across`() {
-        val t = FreqScale.ticks(14_270_000, 100_000)   // step 10k → 11 marks
-        assertEquals(11, t.size)
-        assertEquals(14_220_000L, t.first().first)
-        assertEquals(14_320_000L, t.last().first)
-        assertEquals(0f, t.first().second, 0.0001f)
-        assertEquals(1f, t.last().second, 0.0001f)
-        // 中间必有一个正好在 VFO 上的刻度（100k / 10k = 10 段）
-        assertTrue(t.any { it.first == 14_270_000L && kotlin.math.abs(it.second - 0.5f) < 0.0001f })
-    }
-
-    @Test fun `ticks stay inside the visible range when the edge falls between marks`() {
-        val t = FreqScale.ticks(14_270_000, 200_000)   // step 25k，左边缘 14.17M 不被 25k 整除
-        assertTrue(t.size in 8..12)
-        assertTrue(t.all { it.second in 0f..1f })
-        assertTrue(t.first().first >= 14_170_000L)
-        assertTrue(t.last().first <= 14_370_000L)
+    @Test fun `span label matches watch suffix rules`() {
+        assertEquals("1K", FreqScale.spanLabel(1_000))
+        assertEquals("100K", FreqScale.spanLabel(100_000))
+        assertEquals("500K", FreqScale.spanLabel(500_000))
+        assertEquals("1M", FreqScale.spanLabel(1_000_000))
+        assertEquals("2M", FreqScale.spanLabel(2_000_000))
     }
 }

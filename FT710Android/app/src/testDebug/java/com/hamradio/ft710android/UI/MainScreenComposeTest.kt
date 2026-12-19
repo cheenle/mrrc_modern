@@ -1,13 +1,21 @@
 package com.hamradio.ft710android.UI
 
 import android.app.Application
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.printToLog
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onChildren
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToLog
+import com.hamradio.ft710android.Data.ScreenFit
 import com.hamradio.ft710android.ViewModel.MainViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,14 +26,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.onChildren
-import androidx.compose.ui.test.onNodeWithTag
-import com.hamradio.ft710android.Data.ScreenFit
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onNodeWithContentDescription
 import org.robolectric.annotation.Config
 
 /**
@@ -97,7 +97,7 @@ class MainScreenComposeTest {
             }
         }
         rule.waitForIdle()
-        rule.onNodeWithText("TUNE", useUnmergedTree = true).assertExists()   // 电台内置 ATU 的 TUNE 仍在
+        rule.onNodeWithText("TUNE", useUnmergedTree = true).assertExists() // 电台内置 ATU 的 TUNE 仍在
         rule.onNodeWithText("ATR 离线", useUnmergedTree = true).assertDoesNotExist()
     }
 
@@ -165,14 +165,19 @@ class MainScreenComposeTest {
     /** 取某个记忆格内所有文本节点的宽度（dp）与行数。 */
     private fun cellChildrenTexts(index: Int): List<Triple<String, Float, Int>> {
         val density = rule.density.density
-        return rule.onNodeWithTag("memCell$index", useUnmergedTree = true)
-            .onChildren().fetchSemanticsNodes()
+        return rule
+            .onNodeWithTag("memCell$index", useUnmergedTree = true)
+            .onChildren()
+            .fetchSemanticsNodes()
             .map { n ->
-                val text = n.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }.orEmpty()
+                val text =
+                    n.config
+                        .getOrNull(SemanticsProperties.Text)
+                        ?.joinToString("") { it.text }
+                        .orEmpty()
                 val lines = n.config.getOrNull(SemanticsProperties.Text)?.size ?: 0
                 Triple(text, n.boundsInRoot.width / density, lines)
-            }
-            .filter { it.first.isNotEmpty() }
+            }.filter { it.first.isNotEmpty() }
     }
 
     /**
@@ -237,35 +242,46 @@ class MainScreenComposeTest {
         val recBox = rule.onNodeWithTag("btnRec", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue("REC 不在底栏内", recBox.top >= bar.top - 1f && recBox.bottom <= bar.bottom + 1f)
         // 底栏那个 TUNE（ATR 行也有一个同名键，所以按"在底栏内"筛）
-        val tune = rule.onAllNodesWithText("TUNE", useUnmergedTree = true).fetchSemanticsNodes()
-            .map { it.boundsInRoot }
-            .first { it.top >= bar.top - 1f }
+        val tune =
+            rule
+                .onAllNodesWithText("TUNE", useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .map { it.boundsInRoot }
+                .first { it.top >= bar.top - 1f }
         assertEquals(
             "REC 与 TUNE 不在同一行",
-            (tune.top + tune.bottom) / 2f / density, (recBox.top + recBox.bottom) / 2f / density, 2f,
+            (tune.top + tune.bottom) / 2f / density,
+            (recBox.top + recBox.bottom) / 2f / density,
+            2f,
         )
         assertTrue("REC 应该在 TUNE 右边（网页顺序 CQ · TUNE · REC）", recBox.left > tune.right - 1f)
         // PTT 仍是底栏最宽的一块（网页 `.ptt-button` 是 flex:1）
-        val ptt = rule.onNodeWithTag("btnPtt", useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot
+        val ptt =
+            rule
+                .onNodeWithTag("btnPtt", useUnmergedTree = true)
+                .fetchSemanticsNode()
+                .boundsInRoot
         assertTrue("PTT 应比 REC 宽（网页 .ptt-button 是 flex:1）", ptt.width > recBox.width)
         assertTrue("底栏内容不得溢出页宽", recBox.right <= bar.right + 1f)
     }
 
     /** 语音识别/测试用：取某个 testTag 节点里的按键文字（子节点，未合并树）。 */
     private fun labelOf(tag: String): String =
-        rule.onNodeWithTag(tag, useUnmergedTree = true).onChildren().fetchSemanticsNodes()
+        rule
+            .onNodeWithTag(tag, useUnmergedTree = true)
+            .onChildren()
+            .fetchSemanticsNodes()
             .mapNotNull { n ->
                 n.config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
-            }
-            .firstOrNull().orEmpty()
+            }.firstOrNull()
+            .orEmpty()
 
     /** 断开状态下电源图标语义要翻过来（否则用户点下去不知道会发生什么）。 */
     @Test
     fun `power icon description flips when the user has disconnected`() {
         val scope = CoroutineScope(Dispatchers.Unconfined)
         val vm = fixtureVm(scope)
-        vm.disconnect()          // 用户主动断开 → userOff=true，电源图标语义翻转成"连接电台"
+        vm.disconnect() // 用户主动断开 → userOff=true，电源图标语义翻转成"连接电台"
         rule.setContent {
             AppTheme { ProvideScreenMetrics { MainScreen(vm = vm, prefs = UiPrefs(), onOpenSettings = {}) } }
         }
@@ -327,8 +343,9 @@ class MainScreenComposeTest {
         assertTrue("横屏不该再单独占一块频谱", spectrum.top >= header.top - 1f)
 
         // ② 四卡一排
-        val cards = listOf("secMeters", "secControls", "secTuning", "secMemory")
-            .map { rule.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot }
+        val cards =
+            listOf("secMeters", "secControls", "secTuning", "secMemory")
+                .map { rule.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot }
         cards.zipWithNext().forEach { (a, b) ->
             assertEquals("卡片不在同一行", a.top, b.top, 1f)
             assertTrue("卡片没有左右排开", b.left >= a.right - 1f)
@@ -336,9 +353,10 @@ class MainScreenComposeTest {
         assertEquals("四张卡片不等高", cards[0].height, cards[3].height, 1f)
 
         // ③ 记忆格 3×2：前三格同一行，第四格落到下一行
-        val cells = (0 until 6).map {
-            rule.onNodeWithTag("memCell$it", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        }
+        val cells =
+            (0 until 6).map {
+                rule.onNodeWithTag("memCell$it", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            }
         (0..2).forEach { assertEquals("memCell$it 不在第一行", cells[0].top, cells[it].top, 1f) }
         (3..5).forEach { assertEquals("memCell$it 不在第二行", cells[3].top, cells[it].top, 1f) }
         assertTrue("第二行应在第一行下面", cells[3].top >= cells[0].bottom - 1f)
@@ -362,7 +380,13 @@ class MainScreenComposeTest {
         val bar = rule.onNodeWithTag("secPtt").fetchSemanticsNode().boundsInRoot
         val ptt = rule.onNodeWithTag("btnPtt", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue("PTT 应是底栏最宽的一块", ptt.width > cells[0].width * 3)
-        assertTrue("底栏应横跨页宽", bar.width >= rule.onRoot().fetchSemanticsNode().boundsInRoot.width - 1f)
+        assertTrue(
+            "底栏应横跨页宽",
+            bar.width >= rule
+                .onRoot()
+                .fetchSemanticsNode()
+                .boundsInRoot.width - 1f,
+        )
     }
 
     /**
@@ -383,8 +407,11 @@ class MainScreenComposeTest {
 
         val density = rule.density.density
         val bezel = rule.onNodeWithTag("freqBezel").fetchSemanticsNode().boundsInRoot
-        val freq = rule.onNodeWithText("07.116.95", useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot
+        val freq =
+            rule
+                .onNodeWithText("07.116.95", useUnmergedTree = true)
+                .fetchSemanticsNode()
+                .boundsInRoot
 
         val bezelCx = (bezel.left + bezel.right) / 2f / density
         val bezelCy = (bezel.top + bezel.bottom) / 2f / density
@@ -402,5 +429,41 @@ class MainScreenComposeTest {
         // 主频必须真的落在显示屏内（居中不能把它推出边界）
         assertTrue("主频顶边超出显示屏", freq.top >= bezel.top - 1f)
         assertTrue("主频底边超出显示屏", freq.bottom <= bezel.bottom + 1f)
+    }
+
+    /** esp32-watch 布局守卫：顶部标题行（`SPECTRUM SCOPE` + span），RX/TX 两块共用。 */
+    @Test
+    fun `scope panel shows the watch-style header and span label`() {
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val vm = fixtureVm(scope)
+        rule.setContent {
+            AppTheme { ProvideScreenMetrics { MainScreen(vm = vm, prefs = UiPrefs(), onOpenSettings = {}) } }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("SPECTRUM SCOPE", useUnmergedTree = true).assertExists()
+        // fixture scope_span=6 → 100 kHz → watch 写法 "100K"
+        rule.onNodeWithText("100K", useUnmergedTree = true).assertExists()
+        // 发射面板不应在 RX 出现
+        rule.onAllNodesWithText("TRANSMIT", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    /** 发射中 scope 区换成 watch 的 TX 面板（功率/SWR/ID/VD/ALC）。 */
+    @Test
+    fun `transmitting replaces the scope plot with the watch TX panel`() {
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val vm = fixtureVm(scope, tx = true)
+        rule.setContent {
+            AppTheme { ProvideScreenMetrics { MainScreen(vm = vm, prefs = UiPrefs(), onOpenSettings = {}) } }
+        }
+        rule.waitForIdle()
+        listOf("TRANSMIT", "POWER", "ALC 35", "ID 12.50 A   VD 13.8 V").forEach {
+            rule.onNodeWithText(it, useUnmergedTree = true).assertExists()
+        }
+        // SWR 有三处：仪表卡、ATR 行、以及新加的 TX 面板
+        rule.onAllNodesWithText("SWR", useUnmergedTree = true).assertCountEquals(3)
+        rule.onNodeWithText("48.5", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("1.40", useUnmergedTree = true).assertExists()
+        // 标题行/标尺仍在，只替换了中间区域
+        rule.onNodeWithText("SPECTRUM SCOPE", useUnmergedTree = true).assertExists()
     }
 }

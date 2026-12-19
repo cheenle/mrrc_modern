@@ -2,6 +2,29 @@
 
 App 版本独立于服务端版本；全功能需服务端 ≥ v1.22（txhb 闸门），更低版本自动降级。
 
+## [1.1.37] — 2026-12-18
+
+### 📺 频谱/瀑布按 esp32-watch 布局重排
+
+按用户定案 A 把 scope 面板整套对齐 `esp32-watch`（`mrrc-watch/main/ui.c`）：
+
+- **布局**：顶部 `SPECTRUM SCOPE` + span（`100K`/`1M`）→ 上频谱迹线（蓝色连续阶梯线 +
+  暗蓝下沿 + 中心虚线，占迹线+瀑布区 46%）→ 3dp 间隙 → 瀑布（**最新一行在最上**、
+  每行固定 2dp、Jet 64 级）→ 底部三点频率标尺（左/中/右 `MHz.kHz`，按 kHz 截断）。
+- **渲染**：新增 `Spectrum/ScopeLevels.kt`（逐帧自适应归一化，照搬 watch `spec_frame`）——
+  850 bins 聚成 410 列，迹线取列均值、瀑布取列最大值；floor = 列值 20 百分位 EMA 3/4、
+  peak = 列最大值 EMA 7/8、`peak-floor≥24` 兜底；迹线高度 EMA 3/4；频谱与瀑布共用
+  同一 floor/peak（"高"与"亮"同义）。
+- **TX**：发射中中间区域换成 TX 面板（TRANSMIT / POWER / SWR / ID / VD / ALC），
+  标题与标尺保留；频谱与瀑布隐藏。
+- **设置精简**：移除 配色 / Floor / Ceil / Spec H / WF H 五项；面板固定 Jet + 自适应归一化
+  + 固定比例，`UiPrefs` 不再收集旧偏好。面板高度 = `round(150 × spectrumScale) + 29`
+  （标题 12 + 间隙 3 + 标尺 14），紧凑档 140dp、标准档 179dp。
+- **验证**：`./gradlew test assembleDebug lintDebug` 全绿；新增 `ScopeLevelsTest`、
+  `FreqScaleTest`（watch 格式/span 标签）、`WaterfallRingTest`（最新在上）、
+  `MainScreenComposeTest`（标题/span 与 TX 面板）；`OneScreenFitTest` 360×728 仍一屏、
+  横屏 728×360 滚动 30dp（上限 32dp）。
+
 ## [1.1.36] — 2026-11-09
 
 ### 🎙 物理 PTT：侧键 / 音量键 / 蓝牙手咪（海能达 PNC 系、RugGear、Inrico、车机方向盘键）

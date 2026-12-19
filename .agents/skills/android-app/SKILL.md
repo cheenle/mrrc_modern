@@ -73,7 +73,7 @@ cd FT710Android
 - ⚠️ **验证别信 curl 的 200**：别名被删后 nginx `open_file_cache` 仍会用**已删除文件的旧 inode** 回 200 + 旧内容（一直被访问就一直不失效）。判真伪要用 `ssh sha256sum` 看真实文件，或 curl 下载后核对 SHA。
 - 站点 nginx 开了 `open_file_cache`（valid 60s）：换文件后**必须** `systemctl reload nginx`，否则最长 60 秒仍在服务旧 inode（表现为"服务器文件已是新版、外网还回旧版"）。
 - 稳定别名 `MRRC-Modern-Android.apk` 永远指向最新 APK，卡片文字滞后不影响下载。
-- 版本号：`app/build.gradle.kts` 的 `versionCode`/`versionName` 递增（**当前 v1.1.9 / versionCode 12**）；`CHANGELOG.md` 顶部加条目（中文，写"症状→根因→修法"）。
+- 版本号：`app/build.gradle.kts` 的 `versionCode`/`versionName` 递增（**当前 v1.1.37 / versionCode 40**）；`CHANGELOG.md` 顶部加条目（中文，写"症状→根因→修法"）。
 
 ## 服务端协议事实（会咬人的那些）
 
@@ -111,8 +111,10 @@ cd FT710Android
   ③ 四卡与仪表行都**显式给高度**（`landscapeCardsHeight` / `landscapeInstrumentHeight`），绝不 `IntrinsicSize`。
   旋转**保持发射**：`MainActivity.onStop()` 用 `shouldReleaseOnStop(isChangingConfigurations)` 判定——
   配置变更不松手（否则"说着一半转手机 = 断话"），真退后台仍无条件释放；松手实现只有这一处。
-  实测：728×360 滚 23dp（用户定案"尽量一屏、不够就滚"），832×384 及以上一屏；平板横屏富余很大。
-- **频谱高度是确定值，禁止"余量自动填充"**：`round((SpecH+WfH) × spectrumScale) + 16`，紧凑档 `spectrumScale = 0.78` → 默认 **133dp**，标准档 166dp。曾有 `spectrumBonus`（余量灌给频谱，封顶 80dp），2026-10-07 移除 —— 它会让"把瀑布调矮"直接失效（省下的空间立刻被填回，荣耀上砍基准后仍是 198dp）。要调频谱高度就改 `spectrumScale`。副作用是高屏机型底部留白（荣耀 131dp / 411×892 189dp），内容顶对齐不裁切。
+  实测：728×360 滚 30dp（用户定案"尽量一屏、不够就滚"，上限 32dp），832×384 滚 6dp，892×411 及以上一屏；平板横屏富余很大。
+- **频谱面板按 esp32-watch 布局**（用户 2026-12-18 定案 A：整套照搬）：顶部 `SPECTRUM SCOPE` + span 标题行 → 上迹线（蓝色连续阶梯线 + 暗蓝下沿 + 中心虚线，占迹线+瀑布区 46%）→ 3dp 间隙 → 瀑布（**最新一行在最上**、每行固定 **2dp**、Jet 64 级）→ 底部三点频率标尺（左/中/右 `MHz.kHz`）。发射中中间区域换成 TX 面板（TRANSMIT/POWER/SWR/ID/VD/ALC），秒数由 `LaunchedEffect`/`mutableIntStateOf` 自己计时。
+  归一化对齐 watch `spec_frame`（`Spectrum/ScopeLevels.kt` + `ScopeLevelsTest`）：850 bins→410 列，迹线列均值 / 瀑布列最大值；floor=列值 p20 EMA 3/4、peak=列最大值 EMA 7/8、`peak-floor≥24` 兜底；迹线高度 EMA 3/4；两者共用 floor/peak。设置页已删 **配色/Floor/Ceil/Spec H/WF H** 五项（固定 Jet + 自适应）；`UiPrefs` 不再收集。
+  **频谱高度是确定值**：`round(150 × spectrumScale) + 29`（`SCOPE_HEADER_DP 12 + SCOPE_GAP_DP 3 + SCOPE_SCALE_DP 14`），紧凑档 `spectrumScale = 0.74` → **140dp**，标准档 179dp。曾有 `spectrumBonus` 已移除；要调总高改 `spectrumScale`，别再自动填充。副作用高屏底部留白，内容顶对齐不裁切。
 - 加新卡片/新行之前先看 `build/screenshots/one-screen-fit.txt` 的实测余量：小米三键 360×728 只剩 **36dp**，中档 384×816 剩 119dp，荣耀 400×832 剩 131dp —— **下限机型几乎没有余量**，再加东西就会开始滚动。
 - **`IntrinsicSize` 绝不能包住 `BoxWithConstraints` / `Lazy*` / `TabRow`**（都是 `SubcomposeLayout`，不支持 intrinsic 测量）→ 布局阶段抛 `IllegalStateException` = **装上打开就退出**（v1.1.16 事故）。要跟固定尺寸的兄弟等高就**显式给高度**。异常原文可在 `~/.gradle/caches` 的 `ui-release.aar` 里字节级搜到（`LayoutNodeSubcompositionsState`）——**查崩溃先拿证据，别猜**。门槛：`UiLayoutSafetyTest`。
   - 写这类源码级门槛测试有三个静默失效坑：① 提取函数体要先配对跳过参数列表（`() -> Unit = {}` 的 `{}` 会被当成整个体）；② 扫描前剥注释（否则注释里提一嘴就误报）；③ Gradle 要给 Test 任务声明 `inputs.dir("src/main/java")`，否则改源码后判 UP-TO-DATE **跳过测试**。
@@ -139,8 +141,8 @@ cd FT710Android
   - **主频字号取 `min(byWidth, byHeight)`**（夹 16~62sp）：只按宽算会超高被裁（"频率缺一截"）。
   - 工具行**不在** `DisplayBezel` 内 → 语义未被合并，`onNodeWithTag("secToolRow")` **不需要** `useUnmergedTree`（v1.1.27 那条坑已消失；但若把东西放回带 `clickable` 的 bezel 里就会复现，报错信息会明说 "unmerged tree contains 1 node"）。RTT·J 在设置页诊断行，不占工具行。
 - **S 表按参考图 `smeter-s7.svg` 画**（用户给的；**SVG 是文本可直接读**，PNG 截图当前模型看不了 → 要设计参考请让用户给 SVG 或文字描述）：弧线**两段两色**（S1–S9 近白、+20/+40/+60 用 `Danger` 红，分界 = `SMeter.MARKERS[9]` 即参考图的 "S9+10 mark"）；刻度从弧线**向外辐射**、两端略外倾，主长次短，dB 区刻度红；数字 `1 3 5 7 9 +20 +40 +60` 在刻度**上方**跟着弧度走；指针 = 橘色细线从弧上垂到面板底；**无彩色填充带**（静态双色刻度 + 指针才叫简洁）。与参考图有意不同：去掉 `S7` 的 lime 黄底牌、读数用 App 橘色 `Accent`、角落大 `S`/`dB` 换成实际读数。弧几何是纯函数（`SMeter.arcX/arcY`）+ `SMeterTest` 逐标签宽度断言（曾当场抓出 `+20/+40` 压字）。**仪表类 UI 一律按屏幕给独立区域**，不要挤在文字行高里。ALC/COMP 归仪表卡，S 表不重复。
-- **频谱标尺**：范围恒 `VFO ± span/2`，**绝不用 `scope_start_freq`**（服务端恒 CENTER，调谐后滞后）；步进/格式用 `Data/FreqScale.kt`（对齐 web `_freqStep`/`_formatFreqLabel`），刻度按真实位置画；QSY 必须同一公式。
-- **主屏不放说明性文字**（用户 2026-10-06 两次强调）：分区标题**全档位取消**（`ScreenFit.showSectionLabels()` 恒 false）、频谱下不重复 VFO 频率（标尺已有红线+三角）、工具行只留 `☰ 波段·模式 RX/TX 速率 状态点 ⛶ ⏻ VFO`（内容估宽 246dp）、PTT 无副标、音量行无 `Vol` 标签、记忆格无「空」字。诊断数字（RTT/J）进设置页诊断行，不占工具行。机型名/徽章/诊断行也都在设置页。
+- **频谱标尺（watch 三点式）**：范围恒 `VFO ± span/2`，**绝不用 `scope_start_freq`**（服务端恒 CENTER，调谐后滞后）；`Data/FreqScale.kt` 的 `leftHz/rightHz/fmtMhz/spanLabel`（`fmtMhz` 按 kHz 整数截断 `7.029`，`spanLabel` = `100K`/`1M`）；旧 Web 多刻度函数已删；QSY 必须用同一 VFO 居中公式。
+- **主屏不放说明性文字**（用户 2026-10-06 两次强调）：分区标题**全档位取消**（`ScreenFit.showSectionLabels()` 恒 false）、工具行只留 `☰ 波段·模式 RX/TX 速率 状态点 ⛶ ⏻ VFO`（内容估宽 246dp）、PTT 无副标、音量行无 `Vol` 标签、记忆格无「空」字。诊断数字（RTT/J）进设置页诊断行，不占工具行。机型名/徽章/诊断行也都在设置页。**唯一例外**是用户指定的 watch scope 面板：`SPECTRUM SCOPE` + span 标题行与底部三点标尺（不再有 VFO 红字/红线，中间点即 VFO）。
 - **任何入口不得藏在分区标题的 `trailing` 里**：v1.1.18 把记忆「管理」写在 `SectionLabel(trailing=…)`，紧凑档标题一隐藏 → 手机上 `MemoryManagerDialog` 彻底打不开（`showMemManager=true` 只有一个触发点）。要入口就给图标按钮（现在是记忆格行末的 `⋯`，26dp 无文字；标准档第二行用等宽 `Spacer` 保持列对齐），并在 Compose 冒烟测试里断言它存在。
 - **记忆格只显示频率**（2026-10-07 用户定案：标签太挤会变形）：格内单个 `%.3f`，空槽 `M1`…`M6`；标签只在行末 `⋯` 管理对话框里看。字号上限 11sp（紧凑）/13sp（标准），格高 34dp/40dp。
 - **记忆格文字：按格宽反推字号 + 强制单行省略号**。紧凑档一行 6 格 + `⋯`，360dp 屏上每格只剩 **47dp** → **绝不能写死字号、绝不能换行**（格高固定，一换行整格顶变形）。做法：`ScreenFit.memoryFreqFontSize(text, cellWidth, compact)` = `格宽/(字符数×0.62)`（等宽数字恒半角），夹在 5.5sp~上限；配 `maxLines=1 + softWrap=false + TextOverflow.Ellipsis`。守卫两层：`ScreenFitTest` 不变量（要么放得下、要么已到下限交给省略号）+ `MainScreenComposeTest` 实测（逐格：只有一个文本节点、内容等于预期频率、宽度 ≤ 格宽、单行；长/中文标签在主屏一处都不出现）。⚠️ 要恢复显示标签的话 `memoryLabelFontSize` 已删，需重新实现并按 **CJK 1.0em / 半角 0.62em** 估宽。
@@ -149,7 +151,7 @@ cd FT710Android
 - 记忆格列数由 `m.memoryColumns` 决定（紧凑 1×6 / 标准 2×3），索引必须 `row * m.memoryColumns + col`，别写死 3。管理入口是行末 `⋯`（`ScreenFit.MEMORY_MANAGE_W`=22dp）。
 - **底部留白是有意保留的**（用户在三选一中选了"就这样"）：频谱高度是确定值，多余空间不再自动灌给任何区域，滚动列内容顶对齐。
 - **字号**：`☰` 15sp、模式徽章 9sp、状态行 VFO 芯片 9sp（`PadBtn(fontSize=…)`）；用户嫌顶栏字大。
-- **对齐手机端 Web，不发明**：令牌唯一来源 `static/ft710.css :root`（`UI/Theme.kt` 的 `MrrcColors`）；瀑布配色 = `WF_PALETTES`；S 表刻度 = `renderSMeter`；QSY 公式 = `wireScopeQSY`；频率输入解析 = `commitFreq`。
+- **对齐手机端 Web，不发明**：令牌唯一来源 `static/ft710.css :root`（`UI/Theme.kt` 的 `MrrcColors`）；S 表刻度 = `renderSMeter`；QSY 公式 = `wireScopeQSY`；频率输入解析 = `commitFreq`。**例外**：scope 面板（迹线/瀑布/标尺/TX 面板）按用户要求对齐 `esp32-watch` —— 固定 Jet（`WaterfallCanvas.JET64`）、自适应归一化、瀑布最新在上。
 - 大字号（如主频）要**按可用宽度自适应**（`BoxWithConstraints` 算 `maxWidth/字符数/0.62`），手机上不溢出、平板吃满。
 - 松手才提交的滑块：本地 `local` 值显示中、`onValueChangeFinished` 提交，服务端值由版本号驱动重算——三者缺一就会"拖完弹回"。
 - 新页面/新面板：`onBack`、insets、错误可见（禁止静默失败）三件套。
@@ -159,7 +161,7 @@ cd FT710Android
 1. 官网下载 + SHA-256 与卡片一致；安装后版本号在设置页可见
 2. 登录（LAN / Hub），频率·波段·模式·记忆**立即出现**
 3. RX 有声音；按 PTT 有话音（`pk` 有读数）、功率/SWR 表动；松手回 RX
-4. 频谱滚动 + 点击 QSY；配色/量程/SPD 生效
+4. 频谱滚动 + 点击 QSY；频谱/瀑布为 watch 布局（最新在上、2dp 行）+ 三点标尺；TX 时显示 TX 面板；量程/SPD 生效（配色固定 Jet）
 5. 设置里 RF PWR/RF Gain/Mic Gain/NR/NB 拖动**留在新值**；能返回主屏
 6. 连续跑 10 分钟以上：`J:` 稳定（100~300ms），无秒级累积
 7. 后台接收：退后台仍有声、通知常驻可断开；TX 在退后台时立即释放

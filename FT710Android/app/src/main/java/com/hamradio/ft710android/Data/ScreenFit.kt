@@ -31,8 +31,30 @@ object ScreenFit {
     /** 滚动区上下内边距（每侧）。 */
     const val PAGE_PAD_V = 6
 
-    /** 频谱显示屏除瀑布外的固定开销：标尺 15 + 分隔 1（VFO 红字已删，与主频重复）。 */
-    const val SPECTRUM_CHROME_DP = 16
+    // ── 频谱面板（对齐 esp32-watch 的 scope 布局）─────────────────────────
+    // 顶部标题行（SPECTRUM SCOPE + span）→ 迹线 → 间隙 → 瀑布（最新在上、2dp 行）
+    // → 底部三点频率标尺（左/中/右）。
+
+    /** 顶部标题行高度。 */
+    const val SCOPE_HEADER_DP = 12
+
+    /** 迹线与瀑布之间的间隙（watch 4px，按手机密度取 3dp）。 */
+    const val SCOPE_GAP_DP = 3
+
+    /** 底部三点频率标尺高度。 */
+    const val SCOPE_SCALE_DP = 14
+
+    /** 面板侧边留白（标题/标尺文字不贴边）。 */
+    const val SCOPE_SIDE_PAD_DP = 6
+
+    /** 瀑布每一行的固定高度（watch 2px，手机按 2dp）。 */
+    const val SCOPE_ROW_HEIGHT_DP = 2
+
+    /** 迹线占「迹线+瀑布」区的比例（watch 82:96 ≈ 0.46）。 */
+    const val SCOPE_TRACE_RATIO = 0.46f
+
+    /** 频谱面板除「迹线+瀑布」外的固定开销：标题 12 + 间隙 3 + 标尺 14。 */
+    const val SPECTRUM_CHROME_DP = SCOPE_HEADER_DP + SCOPE_GAP_DP + SCOPE_SCALE_DP
 
     /** 显示屏内边距（每侧）与显示屏/S 表之间的间隙。 */
     const val BEZEL_PAD_H = 10
@@ -172,8 +194,6 @@ object ScreenFit {
     fun wideBudget(
         screenWidthDp: Int,
         screenHeightDp: Int,
-        fftH: Int,
-        wfH: Int,
         hasAtr: Boolean,
         bottomBarVisible: Boolean,
     ): WideBudget {
@@ -181,7 +201,7 @@ object ScreenFit {
         return WideBudget(
             toolRow = headerRowHeight(c),
             // 三者等高：主频显示屏 / S 表 / 瀑布都吃这个高度
-            instrument = spectrumHeight(c, fftH, wfH),
+            instrument = spectrumHeight(c),
             cards = landscapeCardsHeight(c, hasAtr),
             // 工具行→仪表行→四卡行 之间两个间隔（`Arrangement.spacedBy`）
             gaps = gap(c) * 2,
@@ -226,25 +246,19 @@ object ScreenFit {
     const val TOOL_ROW_CONTENT_W = 246
 
     /**
-     * 频谱区高度比例：用户在设置里调的 Spec H / WF H 是基准，紧凑档按比例压一档。
+     * 频谱区内容（迹线+瀑布）高度比例：紧凑档压低一档。
      *
-     * 0.78 是 2026-10-07 用户看过荣耀档位截图后定的（"瀑布区再减小 30%"）：
-     * 之前紧凑档是 0.68 但**屏幕余量会自动灌回频谱**（bonus 最多 80dp），
-     * 荣耀上实际是 198dp；砍掉 bonus 后用 0.78 得到 133dp ≈ 原来的 0.7 倍。
+     * 0.74 是接入 esp32-watch 布局后的取值：面板多了 12dp 标题行 + 3dp 间隙，
+     * 紧凑档总高仍是 **140dp**（原 133dp + 7dp），守住 360×728 一屏与横屏 32dp 滚动上限。
      */
-    fun spectrumScale(compact: Boolean): Float = if (compact) 0.78f else 1f
+    fun spectrumScale(compact: Boolean): Float = if (compact) 0.74f else 1f
 
     /**
-     * 频谱显示屏高度 = 瀑布/FFT 高度（按档位缩放）+ 标尺等固定开销。
+     * 频谱显示屏高度 = 「迹线+瀑布」基准 150dp × 档位比例 + 固定开销（标题/间隙/标尺）。
      * 这就是它在页面里的**实际占位**（UI 用 `.height(X).padding(top=6)`，padding 在 X 内部）。
+     * 紧凑档 140dp（迹线+瀑布 111dp），标准档 179dp（150dp）。
      */
-    fun spectrumHeight(
-        compact: Boolean,
-        fftH: Int,
-        wfH: Int,
-    ): Int =
-        // roundToInt 而非 toInt：`150 * 0.78f` 在 Float 下是 116.99999…，截断会白丢 1dp
-        kotlin.math.round((fftH + wfH) * spectrumScale(compact)).toInt() + SPECTRUM_CHROME_DP
+    fun spectrumHeight(compact: Boolean): Int = kotlin.math.round(150 * spectrumScale(compact)).toInt() + SPECTRUM_CHROME_DP
 
     fun meterCellHeight(compact: Boolean): Int = if (compact) 26 else 30
 
@@ -373,8 +387,6 @@ object ScreenFit {
     fun budget(
         screenWidthDp: Int,
         screenHeightDp: Int,
-        fftH: Int,
-        wfH: Int,
         hasAtr: Boolean,
         hasVdId: Boolean,
         bottomBarVisible: Boolean,
@@ -396,7 +408,7 @@ object ScreenFit {
             header = headerHeight(c, screenWidthDp),
             // 注意：UI 是 .height(X).padding(top=6)，footprint 就是 X（padding 在里面吃掉），
             // 所以这里**不加** PAGE_PAD_V，否则模型会比真实布局多算 6dp
-            spectrum = spectrumHeight(c, fftH, wfH),
+            spectrum = spectrumHeight(c),
             // 仪表卡：PWR/ALC + SWR/Id/Vd (+ATR) 行
             meters = card(meterRows) { cell },
             // 控制卡：五键行 + 芯片行

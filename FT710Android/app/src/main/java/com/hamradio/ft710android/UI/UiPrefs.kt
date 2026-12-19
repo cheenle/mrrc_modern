@@ -8,11 +8,6 @@ import kotlinx.coroutines.flow.combine
 
 /** MainScreen 与 SettingsScreen 共用的本地偏好快照（默认值与 SettingsStore 一致）。 */
 data class UiPrefs(
-    val scopeTheme: String = "jet",
-    val scopeFloor: Int = 5,
-    val scopeCeil: Int = 220,
-    val fftHeight: Int = 40,
-    val wfHeight: Int = 110,
     val afVol: Int = 128,
     val micVol: Int = 150,
     val keepScreenOn: Boolean = true,
@@ -25,15 +20,13 @@ data class UiPrefs(
 
 /** 把 SettingsStore 的偏好流合成一个快照（逐层 combine，避开 5 流以上的重载限制）。 */
 fun UiPrefsFlow(settings: SettingsStore): Flow<UiPrefs> {
-    val base = combine(
-        settings.scopeTheme, settings.scopeFloor, settings.scopeCeil,
-        settings.fftHeight, settings.wfHeight,
-    ) { theme, floor, ceil, fftH, wfH -> UiPrefs(theme, floor, ceil, fftH, wfH) }
-    val withVol = combine(base, settings.afVol, settings.micVol, settings.scopeProfile) { p, af, mic, prof ->
-        p.copy(afVol = af, micVol = mic, spectrumProfile = prof)
-    }
-    val withBg = combine(withVol, settings.keepScreenOn, settings.backgroundRx) { p, keepOn, bgRx ->
-        p.copy(keepScreenOn = keepOn, backgroundRx = bgRx)
-    }
+    val base =
+        combine(settings.afVol, settings.micVol, settings.scopeProfile) { af, mic, prof ->
+            UiPrefs(afVol = af, micVol = mic, spectrumProfile = prof)
+        }
+    val withBg =
+        combine(base, settings.keepScreenOn, settings.backgroundRx) { p, keepOn, bgRx ->
+            p.copy(keepScreenOn = keepOn, backgroundRx = bgRx)
+        }
     return combine(withBg, settings.hwPtt) { p, hw -> p.copy(hwPtt = hw) }
 }

@@ -14,24 +14,38 @@ import org.junit.Test
  */
 class ScreenFitTest {
     /** 名称, 可用宽 dp, 可用高 dp。 */
-    private val mainland = listOf(
-        Triple("小米/红米 6.5\" 1080×2400 手势导航", 360, 744),
-        Triple("小米/红米 6.5\" 三键导航", 360, 728),
-        Triple("荣耀 6.7\" 1200×2664", 400, 832),
-        Triple("华为 Mate 6.7\" 1260×2720", 432, 880),
-        Triple("小米12 / Pixel 6.1\" 1080×2400@2.75", 393, 817),
-        Triple("三星 / Pixel 412×892", 412, 892),
-    )
+    private val mainland =
+        listOf(
+            Triple("小米/红米 6.5\" 1080×2400 手势导航", 360, 744),
+            Triple("小米/红米 6.5\" 三键导航", 360, 728),
+            Triple("荣耀 6.7\" 1200×2664", 400, 832),
+            Triple("华为 Mate 6.7\" 1260×2720", 432, 880),
+            Triple("小米12 / Pixel 6.1\" 1080×2400@2.75", 393, 817),
+            Triple("三星 / Pixel 412×892", 412, 892),
+        )
 
-    private fun fits(w: Int, h: Int, atr: Boolean = true, extraChips: Int = 0) =
-        ScreenFit.budget(w, h, fftH = 40, wfH = 110, hasAtr = atr, hasVdId = true,
-            bottomBarVisible = true, extraStatusChips = extraChips).total <= h
+    private fun fits(
+        w: Int,
+        h: Int,
+        atr: Boolean = true,
+        extraChips: Int = 0,
+    ) = ScreenFit
+        .budget(
+            w,
+            h,
+            hasAtr = atr,
+            hasVdId = true,
+            bottomBarVisible = true,
+            extraStatusChips = extraChips,
+        ).total <= h
 
     @Test fun `mainstream mainland phones fit the whole main screen without scrolling`() {
         mainland.forEach { (name, w, h) ->
-            val b = ScreenFit.budget(w, h, 40, 110, hasAtr = true, hasVdId = true, bottomBarVisible = true)
-            assertTrue("$name：总高 ${b.total}dp > 可用 ${h}dp（滚动区 ${b.scrollArea} + 底栏 ${b.bottomBar}）",
-                b.total <= h)
+            val b = ScreenFit.budget(w, h, hasAtr = true, hasVdId = true, bottomBarVisible = true)
+            assertTrue(
+                "$name：总高 ${b.total}dp > 可用 ${h}dp（滚动区 ${b.scrollArea} + 底栏 ${b.bottomBar}）",
+                b.total <= h,
+            )
         }
     }
 
@@ -50,13 +64,13 @@ class ScreenFitTest {
         assertTrue(ScreenFit.isCompact(744))
         assertTrue(ScreenFit.isCompact(892))
         assertTrue(!ScreenFit.isCompact(1200))
-        assertTrue(ScreenFit.budget(800, 1200, 40, 110, true, true, true).total <= 1200)
+        assertTrue(ScreenFit.budget(800, 1200, true, true, true).total <= 1200)
     }
 
     @Test fun `compact profile really is shorter than the standard one`() {
-        val compact = ScreenFit.budget(360, 744, 40, 110, true, true, true)
+        val compact = ScreenFit.budget(360, 744, true, true, true)
         // 同样内容按标准档算（假装屏高够）
-        val std = ScreenFit.budget(360, 1200, 40, 110, true, true, true)
+        val std = ScreenFit.budget(360, 1200, true, true, true)
         assertTrue("紧凑档 ${compact.total} 应明显小于标准档 ${std.total}", compact.total + 100 < std.total)
         // 分区标题已整体移除：预算里不含 label 项（守卫见 MainScreenComposeTest 的标题数断言）
     }
@@ -66,37 +80,41 @@ class ScreenFitTest {
      * 5" 及以下（360×584）不在适配范围（用户 2026-10-06 明确），滚动兜底即可。
      */
     @Test fun `the supported floor is a 360x728 handset and it still fits`() {
-        val b = ScreenFit.budget(360, 728, 40, 110, hasAtr = true, hasVdId = true, bottomBarVisible = true)
+        val b = ScreenFit.budget(360, 728, hasAtr = true, hasVdId = true, bottomBarVisible = true)
         assertTrue("支持下限 360×728 放不下：${b.total}", b.total <= 728)
         assertEquals(728, ScreenFit.SUPPORTED_MIN_HEIGHT_DP)
     }
 
     /**
-     * 频谱高度是**确定值**，不再自动吃掉屏幕余量。
+     * 频谱高度是**确定值**（对齐 esp32-watch 布局后的固定档位，不再有 Spec H / WF H 滑条）。
      *
-     * 2026-10-07 用户看过荣耀档位截图后要求"瀑布区再减小 30%"：
-     * 旧的 bonus 机制会把省下的空间立刻灌回频谱（荣耀上 118+80=198dp），
-     * 只改比例是无效的，所以整个机制被移除。现在紧凑档 = 133dp、标准档 = 166dp，
-     * 荣耀上相当于 198 → 133（**-33%**）。剩余高度就是留白（内容顶对齐，不是被裁切）。
+     * 面板 = 标题行 12 + 间隙 3 + 标尺 14 = 29dp 固定开销 +「迹线+瀑布」内容：
+     * 紧凑档 round(150 × 0.74) = 111dp → 140dp；标准档 150dp → 179dp。
+     * 比接入前（133/166）只多 7/13dp，守住 360×728 一屏与横屏 32dp 滚动上限。
      */
     @Test fun `spectrum height is deterministic, with no leftover refill`() {
-        // 紧凑档：int((40+110) * 0.78) + 16 = 117 + 16
-        assertEquals(133, ScreenFit.spectrumHeight(compact = true, fftH = 40, wfH = 110))
-        // 标准档（平板）：150 * 1.0 + 16
-        assertEquals(166, ScreenFit.spectrumHeight(compact = false, fftH = 40, wfH = 110))
+        assertEquals(29, ScreenFit.SPECTRUM_CHROME_DP)
+        assertEquals(140, ScreenFit.spectrumHeight(compact = true))
+        assertEquals(179, ScreenFit.spectrumHeight(compact = false))
         // 预算里的频谱项就是它本身，没有任何附加
         mainland.forEach { (name, _, h) ->
-            val b = ScreenFit.budget(360, h, 40, 110, true, true, true)
-            assertEquals("$name：预算频谱项应等于确定高度",
-                ScreenFit.spectrumHeight(ScreenFit.isCompact(h), 40, 110), b.spectrum)
+            val b = ScreenFit.budget(360, h, true, true, true)
+            assertEquals(
+                "$name：预算频谱项应等于确定高度",
+                ScreenFit.spectrumHeight(ScreenFit.isCompact(h)),
+                b.spectrum,
+            )
         }
-        // 用户在设置里调 Spec H / WF H 仍然生效（比例不变，绝对高度跟着走）
-        assertTrue(ScreenFit.spectrumHeight(true, 20, 200) > ScreenFit.spectrumHeight(true, 40, 110))
+        // watch 布局参数：迹线占比 ≈ 82:96，行高 2dp，标题/间隙/标尺固定
+        assertEquals(82f / 178f, ScreenFit.SCOPE_TRACE_RATIO, 0.001f)
+        assertEquals(2, ScreenFit.SCOPE_ROW_HEIGHT_DP)
+        assertEquals(12, ScreenFit.SCOPE_HEADER_DP)
+        assertEquals(14, ScreenFit.SCOPE_SCALE_DP)
     }
 
     @Test fun `every profile fits with headroom now that the spectrum is shorter`() {
         mainland.forEach { (name, w, h) ->
-            val b = ScreenFit.budget(w, h, 40, 110, hasAtr = true, hasVdId = true, bottomBarVisible = true)
+            val b = ScreenFit.budget(w, h, hasAtr = true, hasVdId = true, bottomBarVisible = true)
             assertTrue("$name：总高 ${b.total} > 可用 $h", b.total <= h)
             // 支持下限（360×728）也应还有一点余量，不能刚好顶满
             if (h == 728) assertTrue("支持下限余量过小：${h - b.total}", h - b.total >= 8)
@@ -104,10 +122,10 @@ class ScreenFitTest {
     }
 
     @Test fun `meter width tracks screen width within bounds`() {
-        assertEquals(132, ScreenFit.meterWidth(300))    // 下限
+        assertEquals(132, ScreenFit.meterWidth(300)) // 下限
         assertEquals(151, ScreenFit.meterWidth(360))
         assertEquals(183, ScreenFit.meterWidth(432))
-        assertEquals(240, ScreenFit.meterWidth(900))    // 上限
+        assertEquals(240, ScreenFit.meterWidth(900)) // 上限
     }
 
     /**
@@ -177,14 +195,22 @@ class ScreenFitTest {
     @Test fun `every memory text either fits its cell or falls back to the ellipsis floor`() {
         // 这是"不变形"的真正保证：要么放得下，要么已经到下限（此时 UI 用 Ellipsis 收尾，
         // 且 maxLines=1 + softWrap=false 保证绝不换行把固定高度的格子顶变形）
-        val texts = listOf(
-            "M1", "M6", "7.117", "14.270", "438.500", "1234.567", "0.137", "50.313",
-        )
+        val texts =
+            listOf(
+                "M1",
+                "M6",
+                "7.117",
+                "14.270",
+                "438.500",
+                "1234.567",
+                "0.137",
+                "50.313",
+            )
         listOf(360 to true, 384 to true, 411 to true, 432 to true, 800 to false).forEach { (w, compact) ->
             val cell = ScreenFit.memoryCellWidth(w, compact)
             texts.forEach { text ->
                 val fs = ScreenFit.memoryFreqFontSize(text, cell, compact)
-                val need = text.length * 0.62f * fs          // 等宽数字/字母，恒半角
+                val need = text.length * 0.62f * fs // 等宽数字/字母，恒半角
                 assertTrue(
                     "${w}dp/$text：${fs}sp 需要 ${"%.1f".format(need)}dp > 格宽 ${"%.1f".format(cell)}dp",
                     need <= cell + 0.5f || fs <= ScreenFit.MEMORY_LABEL_MIN_SP + 0.001f,
@@ -203,18 +229,22 @@ class ScreenFitTest {
     //   ③ 横屏的一切开关都**不能**改变竖屏档位的取值。
 
     /** 名称, 宽 dp, 可用高 dp（横屏）。 */
-    private val landscape = listOf(
-        Triple("小米/红米 6.5\" 横屏", 728, 360),
-        Triple("荣耀 6.7\" 横屏", 832, 384),
-        Triple("Pixel 6.1\" 横屏", 892, 411),
-        Triple("平板 1200×800 横屏", 1200, 800),
-    )
+    private val landscape =
+        listOf(
+            Triple("小米/红米 6.5\" 横屏", 728, 360),
+            Triple("荣耀 6.7\" 横屏", 832, 384),
+            Triple("Pixel 6.1\" 横屏", 892, 411),
+            Triple("平板 1200×800 横屏", 1200, 800),
+        )
 
     /** 最紧的手机横屏允许滚一点（用户选的 B：不够就滚），但不能滚出一大截。 */
     private val landscapeScrollAllowance = 32
 
-    private fun wideBudget(w: Int, h: Int, atr: Boolean = true) =
-        ScreenFit.wideBudget(w, h, fftH = 40, wfH = 110, hasAtr = atr, bottomBarVisible = true)
+    private fun wideBudget(
+        w: Int,
+        h: Int,
+        atr: Boolean = true,
+    ) = ScreenFit.wideBudget(w, h, hasAtr = atr, bottomBarVisible = true)
 
     @Test fun `landscape has its own compact ceiling so a tablet does not get phone sizes`() {
         assertTrue(ScreenFit.isWide(728, 360))
@@ -230,22 +260,25 @@ class ScreenFitTest {
 
     @Test fun `the landscape axis leaves every portrait number alone`() {
         // 竖屏常量与公式一个都没变（横屏是纯增量）—— 这是七台真机"一屏放得下"的前提
-        assertEquals(133, ScreenFit.spectrumHeight(compact = true, fftH = 40, wfH = 110))
-        assertEquals(166, ScreenFit.spectrumHeight(compact = false, fftH = 40, wfH = 110))
+        assertEquals(140, ScreenFit.spectrumHeight(compact = true))
+        assertEquals(179, ScreenFit.spectrumHeight(compact = false))
         assertEquals(151, ScreenFit.meterWidth(360))
         assertEquals(132, ScreenFit.meterWidth(300))
         assertEquals(240, ScreenFit.meterWidth(900))
         assertEquals(6, ScreenFit.memoryColumns(compact = true))
         assertEquals(3, ScreenFit.memoryColumns(compact = false))
         mainland.forEach { (name, w, h) ->
-            val b = ScreenFit.budget(w, h, 40, 110, hasAtr = true, hasVdId = true, bottomBarVisible = true)
+            val b = ScreenFit.budget(w, h, hasAtr = true, hasVdId = true, bottomBarVisible = true)
             assertTrue("$name 竖屏预算被横屏改动波及：${b.total} > $h", b.total <= h)
         }
         // 记忆格宽度的重构（拆出 memoryCellWidthInCard）必须逐值等价
         listOf(360 to true, 411 to true, 800 to false).forEach { (w, c) ->
-            val old = (ScreenFit.contentWidth(w) - ScreenFit.panelPadH(c) * 2
-                - ScreenFit.MEMORY_MANAGE_W - ScreenFit.memoryColumns(c) * ScreenFit.innerGap(c)).toFloat() /
-                ScreenFit.memoryColumns(c)
+            val old =
+                (
+                    ScreenFit.contentWidth(w) - ScreenFit.panelPadH(c) * 2 -
+                        ScreenFit.MEMORY_MANAGE_W - ScreenFit.memoryColumns(c) * ScreenFit.innerGap(c)
+                ).toFloat() /
+                    ScreenFit.memoryColumns(c)
             assertEquals("${w}dp 记忆格宽度拼错了", old, ScreenFit.memoryCellWidth(w, c), 0.001f)
         }
     }
@@ -269,7 +302,7 @@ class ScreenFitTest {
             val overflow = b.total - h
             assertTrue("$name：超出 ${overflow}dp 超过允许的 ${landscapeScrollAllowance}dp", overflow <= landscapeScrollAllowance)
         }
-        // 最紧的 728×360 是唯一真的需要滚的档位（约 23dp），其余都应一屏放得下
+        // 最紧的 728×360 是唯一真的需要滚的档位（约 30dp），其余都应一屏放得下
         assertTrue(wideBudget(892, 411).total <= 411)
         assertTrue(wideBudget(1200, 800).total <= 800)
     }
@@ -280,11 +313,12 @@ class ScreenFitTest {
         assertEquals(136, ScreenFit.landscapeCardsHeight(compact = false, hasAtr = true))
         // 记忆卡在横屏只占屏宽的一列，格宽必须按**卡片**算，否则字号会估大一倍
         landscape.forEach { (name, w, h) ->
-            val cell = ScreenFit.memoryCellWidthInCard(
-                ScreenFit.landscapeMemoryCardWidth(w),
-                ScreenFit.WIDE_MEMORY_COLUMNS,
-                ScreenFit.isCompactFor(w, h),
-            )
+            val cell =
+                ScreenFit.memoryCellWidthInCard(
+                    ScreenFit.landscapeMemoryCardWidth(w),
+                    ScreenFit.WIDE_MEMORY_COLUMNS,
+                    ScreenFit.isCompactFor(w, h),
+                )
             assertTrue("$name：横屏记忆格只剩 ${"%.1f".format(cell)}dp，太窄", cell >= 30f)
             // "438.500" 在横屏记忆格里仍然放得下（到下限就交给省略号，但这里还没到）
             val fs = ScreenFit.memoryFreqFontSize("438.500", cell, true)
@@ -302,7 +336,9 @@ class ScreenFitTest {
             val sum = widths.sum() + ScreenFit.LANDSCAPE_CARD_GAP * 3
             assertEquals(
                 "$name：四卡 + 间隙 应正好等于内容宽（${ScreenFit.contentWidth(w)}dp）",
-                ScreenFit.contentWidth(w).toFloat(), sum, 0.6f,
+                ScreenFit.contentWidth(w).toFloat(),
+                sum,
+                0.6f,
             )
             // 记忆卡最窄，但仍要放得下 3 列格子
             assertTrue("$name：记忆卡 ${widths.last()}dp 太窄", widths.last() >= 120f)
@@ -314,8 +350,9 @@ class ScreenFitTest {
         // 所以 S 表在横屏要再夹一次（不超过剩余宽度的一半）。
         listOf(400 to 300, 480 to 320, 640 to 360, 728 to 360).forEach { (w, h) ->
             val content = ScreenFit.contentWidth(w)
-            val used = ScreenFit.landscapeFreqWidth(w) + ScreenFit.landscapeMeterWidth(w) +
-                ScreenFit.BEZEL_GAP * 2
+            val used =
+                ScreenFit.landscapeFreqWidth(w) + ScreenFit.landscapeMeterWidth(w) +
+                    ScreenFit.BEZEL_GAP * 2
             assertTrue("${w}dp 宽：主频+S表 用掉 ${used}dp ≥ 内容宽 ${content}dp", used <= content)
             val waterfall = content - used
             assertTrue("${w}dp 宽：瀑布只剩 ${waterfall}dp", waterfall >= 96)

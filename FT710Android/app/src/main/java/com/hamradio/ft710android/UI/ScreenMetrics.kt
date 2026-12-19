@@ -65,11 +65,16 @@ class ScreenMetrics(
     val bottomBarPadV: Dp get() = ScreenFit.bottomBarPadV(compact).dp
     val spectrumScale: Float get() = ScreenFit.spectrumScale(compact)
 
-    /** 用户设的频谱高度按档位缩放（紧凑档压一档，仍然尊重设置里的滑条）。 */
-    fun spectrumHeight(
-        fftH: Int,
-        wfH: Int,
-    ): Dp = ScreenFit.spectrumHeight(compact, fftH, wfH).dp
+    /** 频谱面板高度（迹线+瀑布+标题/间隙/标尺，固定值，不再有 Spec H/WF H 滑条）。 */
+    fun spectrumHeight(): Dp = ScreenFit.spectrumHeight(compact).dp
+
+    // ── 频谱面板（对齐 esp32-watch 布局）──────────────────────────────
+    val scopeHeaderHeight: Dp get() = ScreenFit.SCOPE_HEADER_DP.dp
+    val scopeGap: Dp get() = ScreenFit.SCOPE_GAP_DP.dp
+    val scopeScaleHeight: Dp get() = ScreenFit.SCOPE_SCALE_DP.dp
+    val scopeSidePad: Dp get() = ScreenFit.SCOPE_SIDE_PAD_DP.dp
+    val scopeRowHeight: Dp get() = ScreenFit.SCOPE_ROW_HEIGHT_DP.dp
+    val scopeTraceRatio: Float get() = ScreenFit.SCOPE_TRACE_RATIO
 
     // ── 横屏专用（wide=true 时才被用到）─────────────────────────────
 
@@ -80,10 +85,7 @@ class ScreenMetrics(
     val landscapeMeterWidth: Dp get() = ScreenFit.landscapeMeterWidth(screenWidthDp).dp
 
     /** 横屏那一行的高度：主频显示屏 / S 表 / 瀑布 **三者等高** = 频谱高度。 */
-    fun landscapeInstrumentHeight(
-        fftH: Int,
-        wfH: Int,
-    ): Dp = ScreenFit.spectrumHeight(compact, fftH, wfH).dp
+    fun landscapeInstrumentHeight(): Dp = ScreenFit.spectrumHeight(compact).dp
 
     /** 横屏四张卡片的相对宽度（仪表 / 控制 / 调谐 / 记忆）。 */
     val landscapeCardWeights: List<Float> get() = ScreenFit.LANDSCAPE_CARD_WEIGHTS

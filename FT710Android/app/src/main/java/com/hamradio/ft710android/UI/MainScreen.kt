@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -273,7 +274,7 @@ fun MainScreen(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .height(m.landscapeInstrumentHeight(prefs.fftHeight, prefs.wfHeight))
+                        .height(m.landscapeInstrumentHeight())
                         .testTag("secHeader"),
                 ) {
                     FreqBezel(vm, Modifier.width(m.landscapeFreqWidth).fillMaxHeight()) {
@@ -288,11 +289,17 @@ fun MainScreen(
                     )
                     Spacer(Modifier.width(ScreenFit.BEZEL_GAP.dp))
                     SpectrumPanel(
-                        vm,
-                        prefs,
-                        spanHz,
-                        state.activeFrequency,
-                        Modifier.weight(1f).fillMaxHeight(),
+                        vm = vm,
+                        spanHz = spanHz,
+                        vfoFreq = state.activeFrequency,
+                        txStatus = state.txStatus,
+                        powerWatts = state.powerWatts,
+                        swrRatio = state.swrRatio,
+                        alcPct = state.alcPct,
+                        idAmps = state.idAmps,
+                        vdVolts = state.vdVolts,
+                        hasVdId = caps.hasVdIdMeters,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
             } else {
@@ -333,14 +340,21 @@ fun MainScreen(
             // 横屏时它已经在上面那一行里（与主频/S 表等高并排），只有竖屏才单独占一块
             if (!m.wide) {
                 SpectrumPanel(
-                    vm,
-                    prefs,
-                    spanHz,
-                    state.activeFrequency,
-                    Modifier
-                        .fillMaxWidth()
-                        .height(m.spectrumHeight(prefs.fftHeight, prefs.wfHeight))
-                        .padding(top = ScreenFit.PAGE_PAD_V.dp),
+                    vm = vm,
+                    spanHz = spanHz,
+                    vfoFreq = state.activeFrequency,
+                    txStatus = state.txStatus,
+                    powerWatts = state.powerWatts,
+                    swrRatio = state.swrRatio,
+                    alcPct = state.alcPct,
+                    idAmps = state.idAmps,
+                    vdVolts = state.vdVolts,
+                    hasVdId = caps.hasVdIdMeters,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(m.spectrumHeight())
+                            .padding(top = ScreenFit.PAGE_PAD_V.dp),
                 )
             }
 
@@ -1019,18 +1033,28 @@ private fun SmallChip(
 }
 
 /**
- * 频谱显示屏：瀑布 + 频率标尺 + VFO 红标，一体装在内凹玻璃罩里。
+ * 频谱显示屏 —— 布局照搬 esp32-watch（`mrrc-esp32/mrrc-watch/main/ui.c`）：
+ * 顶部 `SPECTRUM SCOPE` + span → 上迹线 / 下瀑布（最新在上、2dp 行）→ 底部三点频率标尺；
+ * 发射中整块换成 TX 面板（功率/SWR/Id/Vd/ALC），迹线与瀑布留白。
  *
- * **单独成组件是性能要求**：`waterfall`/`fft` 每帧（20~30Hz）都变，若在主屏顶层
+ * **单独成组件是性能要求**：`waterfall`/`fft` 每帧都变，若在主屏顶层
  * `collectAsState()`，每帧都会重组整个主屏（顶栏、S 表弧、仪表、记忆格…）——
  * 中端机（荣耀）就是这么卡到把音频线程饿死的。收进子组件后每帧只重组这一块。
+ * 注意：TX 读数以**原始类型**参数传入（不是 `vm.state`），既满足 strong skipping
+ * 的值比较，也不让 SpectrumPanel 订阅 `vm.version` 而每次状态刷新都重画瀑布。
  */
 @Composable
 private fun SpectrumPanel(
     vm: MainViewModel,
-    prefs: UiPrefs,
     spanHz: Long,
     vfoFreq: Long,
+    txStatus: Int,
+    powerWatts: Double,
+    swrRatio: Double,
+    alcPct: Double,
+    idAmps: Double,
+    vdVolts: Double,
+    hasVdId: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val waterfall by vm.waterfall.collectAsState()
@@ -1040,21 +1064,149 @@ private fun SpectrumPanel(
     // 两种摆位共用**同一份**内容，不存在第二条瀑布渲染路径。
     DisplayBezel(modifier = modifier.testTag("secSpectrum")) {
         Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f)) {
-                WaterfallCanvas(
-                    rows = waterfall,
-                    fft = fft,
-                    theme = prefs.scopeTheme,
-                    floor = prefs.scopeFloor,
-                    ceil = prefs.scopeCeil,
-                    fftFraction = prefs.fftHeight.toFloat() / (prefs.fftHeight + prefs.wfHeight).coerceAtLeast(1),
-                    modifier = Modifier.fillMaxSize(),
-                    onQsyFraction = { vm.qsy(it) },
+            ScopeHeader(
+                spanHz = spanHz,
+                modifier = Modifier.fillMaxWidth().height(m.scopeHeaderHeight).padding(horizontal = m.scopeSidePad),
+            )
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (txStatus > 0) {
+                    ScopeTxPanel(
+                        txStatus = txStatus,
+                        powerWatts = powerWatts,
+                        swrRatio = swrRatio,
+                        alcPct = alcPct,
+                        idAmps = idAmps,
+                        vdVolts = vdVolts,
+                        hasVdId = hasVdId,
+                    )
+                } else {
+                    WaterfallCanvas(
+                        rows = waterfall,
+                        fft = fft,
+                        traceRatio = m.scopeTraceRatio,
+                        gap = m.scopeGap,
+                        rowHeight = m.scopeRowHeight,
+                        modifier = Modifier.fillMaxSize(),
+                        onQsyFraction = { vm.qsy(it) },
+                    )
+                }
+            }
+            ScopeScaleCanvas(
+                vfoFreq = vfoFreq,
+                spanHz = spanHz,
+                modifier = Modifier.fillMaxWidth().height(m.scopeScaleHeight).padding(horizontal = m.scopeSidePad),
+            )
+        }
+    }
+}
+
+/** watch `draw_scope_label`：左 `SPECTRUM SCOPE`，右 span（100K / 1M）。 */
+@Composable
+private fun ScopeHeader(
+    spanHz: Long,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "SPECTRUM SCOPE",
+            color = MrrcColors.TextSecondary,
+            fontSize = 8.sp,
+            fontFamily = MonoFont,
+            letterSpacing = 0.4.sp,
+            maxLines = 1,
+        )
+        Text(
+            FreqScale.spanLabel(spanHz),
+            color = MrrcColors.TextSecondary,
+            fontSize = 8.sp,
+            fontFamily = MonoFont,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * 发射中的 scope 区（watch `draw_tx_panel`）：POWER / SWR 大数字 + ID / VD / ALC。
+ * 秒数由界面自己计时（服务端状态没有 tx_secs），松键离开组合即取消。
+ */
+@Composable
+private fun ScopeTxPanel(
+    txStatus: Int,
+    powerWatts: Double,
+    swrRatio: Double,
+    alcPct: Double,
+    idAmps: Double,
+    vdVolts: Double,
+    hasVdId: Boolean,
+) {
+    val m = LocalScreenMetrics.current
+    var secs by remember(txStatus) { mutableIntStateOf(0) }
+    LaunchedEffect(txStatus) {
+        if (txStatus > 0) {
+            secs = 0
+            while (true) {
+                delay(1000)
+                secs = secs + 1
+            }
+        }
+    }
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = m.scopeSidePad, vertical = m.innerGap),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("TRANSMIT", color = MrrcColors.Danger, fontSize = 8.sp, fontFamily = MonoFont, fontWeight = FontWeight.Bold)
+            Text("TX $secs s", color = MrrcColors.Danger, fontSize = 8.sp, fontFamily = MonoFont)
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(m.innerGap),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("POWER", color = MrrcColors.TextSecondary, fontSize = 8.sp, fontFamily = MonoFont)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        "%.1f".format(Locale.US, powerWatts),
+                        color = MrrcColors.Accent,
+                        fontSize = 22.sp,
+                        fontFamily = MonoFont,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(Modifier.width(m.innerGap))
+                    Text("W", color = MrrcColors.Accent, fontSize = 10.sp, fontFamily = MonoFont)
+                }
+            }
+            Column {
+                Text("SWR", color = MrrcColors.TextSecondary, fontSize = 8.sp, fontFamily = MonoFont)
+                Text(
+                    "%.2f".format(Locale.US, swrRatio),
+                    color = if (swrRatio > 2.0) MrrcColors.Danger else MrrcColors.Success,
+                    fontSize = 18.sp,
+                    fontFamily = MonoFont,
+                    fontWeight = FontWeight.Bold,
                 )
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(MrrcSurfaces.Hairline))
-            // 标尺本身就标了 VFO（红线+三角），不再重复一行频率数字
-            FreqScaleCanvas(vfoFreq, spanHz, Modifier.fillMaxWidth().height(15.dp))
+        }
+        Column {
+            if (hasVdId) {
+                Text(
+                    "ID %.2f A   VD %.1f V".format(Locale.US, idAmps, vdVolts),
+                    color = MrrcColors.TextPrimary,
+                    fontSize = 9.sp,
+                    fontFamily = MonoFont,
+                )
+            }
+            Text(
+                "ALC %.0f".format(Locale.US, alcPct),
+                color = MrrcColors.TextSecondary,
+                fontSize = 9.sp,
+                fontFamily = MonoFont,
+            )
         }
     }
 }
@@ -1455,30 +1607,29 @@ internal fun fmtFilter(hz: Int): String = if (hz >= 1000) "%.1fk".format(Locale.
 internal fun fmtStep(hz: Long): String = if (hz >= 1000) "${hz / 1000}k" else "${hz}Hz"
 
 /**
- * 频谱标尺：刻度按**真实频率位置**画（Web `renderFreqScale`），范围恒为 VFO ± span/2。
+ * 频谱标尺（watch `draw_scale`）：左/中/右三个频率点，范围恒为 VFO ± span/2。
  * 用 `scope_start_freq` 会滞后（服务端恒 CENTER 模式，该字段不跟手）。
  */
 @Composable
-internal fun FreqScaleCanvas(
+internal fun ScopeScaleCanvas(
     vfoFreq: Long,
     spanHz: Long,
     modifier: Modifier = Modifier,
 ) {
-    if (spanHz <= 0) return
     val measurer = rememberTextMeasurer()
-    val ticks = remember(vfoFreq, spanHz) { FreqScale.ticks(vfoFreq, spanHz) }
-    val step = remember(spanHz) { FreqScale.step(spanHz) }
-    val tickStyle = remember { TextStyle(color = MrrcColors.Accent, fontSize = 9.sp, fontFamily = MonoFont) }
-    Canvas(modifier.fillMaxWidth().height(14.dp)) {
+    val leftText = remember(vfoFreq, spanHz) { FreqScale.fmtMhz(FreqScale.leftHz(vfoFreq, spanHz)) }
+    val centerText = remember(vfoFreq) { FreqScale.fmtMhz(vfoFreq) }
+    val rightText = remember(vfoFreq, spanHz) { FreqScale.fmtMhz(FreqScale.rightHz(vfoFreq, spanHz)) }
+    val dimStyle = remember { TextStyle(color = MrrcColors.TextSecondary, fontSize = 8.sp, fontFamily = MonoFont) }
+    val centerStyle = remember { TextStyle(color = MrrcColors.TextPrimary, fontSize = 8.sp, fontFamily = MonoFont) }
+    Canvas(modifier.fillMaxWidth()) {
         val w = size.width
-        ticks.forEach { (f, frac) ->
-            val x = frac * w
-            drawLine(MrrcColors.Border, Offset(x, 0f), Offset(x, 4.dp.toPx()), 1f)
-            val layout = measurer.measure(AnnotatedString(FreqScale.label(f, step)), tickStyle)
-            drawText(
-                layout,
-                topLeft = Offset((x - layout.size.width / 2f).coerceIn(0f, (w - layout.size.width).coerceAtLeast(0f)), 4.dp.toPx()),
-            )
-        }
+        val l = measurer.measure(AnnotatedString(leftText), dimStyle)
+        val c = measurer.measure(AnnotatedString(centerText), centerStyle)
+        val r = measurer.measure(AnnotatedString(rightText), dimStyle)
+        val y = ((size.height - l.size.height) / 2f).coerceAtLeast(0f)
+        drawText(l, topLeft = Offset(0f, y))
+        drawText(c, topLeft = Offset(((w - c.size.width) / 2f).coerceAtLeast(0f), y))
+        drawText(r, topLeft = Offset((w - r.size.width).coerceAtLeast(0f), y))
     }
 }

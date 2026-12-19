@@ -22,11 +22,13 @@ internal fun fixtureVm(
     connected: Boolean = true,
     /** 录音中：⏺ 图标变实心红圆，状态行显示时长（截图/断言用）。 */
     recording: Boolean = false,
+    /** 可注入真实 SpectrumProcessor，用于喂频谱帧做渲染回归。 */
+    spectrumProcessor: com.hamradio.ft710android.Spectrum.SpectrumProcessor? = null,
 ): MainViewModel {
     val cm = ConnectionManager(OkHttpClient(), scope, {}, {}, {}, {}, {}, {}, sendOverride = {})
     val vm = MainViewModel(
         authApi = null, connectionManager = cm, rxPlayer = null, txCapture = null,
-        spectrumProcessor = null, memoryChannelsStore = null,
+        spectrumProcessor = spectrumProcessor, memoryChannelsStore = null,
         pttManager = PTTManager(
             sendPTT = {}, sendTXAudioStop = {}, sendHeartbeat = {},
             startTxAudio = {}, stopTxAudio = {}, serverTXStatus = { if (tx) 1 else 0 },

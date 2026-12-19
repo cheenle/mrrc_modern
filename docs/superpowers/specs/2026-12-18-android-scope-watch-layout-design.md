@@ -114,3 +114,23 @@
 | `FT710Android/CHANGELOG.md` | v1.1.37 条目 |
 | `FT710Android/CLAUDE.md`、`.agents/skills/android-app/SKILL.md` | 不变量、尺寸与发布事实同步 |
 | `FT710Android/docs/scope-watch-layout.md`、`ui-mockup-v1.1.37.svg`/`.png`、`docs/README.md` | 布局说明与当前 mockup（旧 v1.0.0/v1.1.0 留作历史） |
+
+
+## 6. v1.1.38 修订：绘制失效修复（现场反馈）
+
+v1.1.37 装上后用户反馈「瀑布和频谱不正常/不动」。根因是 Compose 的 lambda 记忆化：
+`WaterfallCanvas` 的 `Canvas { ... }` draw lambda 只捕获 `levels`/`ring` 两个 `remember`
+同一实例，`rows`/`fft` 只在 `remember(rows, fft)` 的副作用里用到、没有进入 draw lambda
+的捕获键 → Compose 复用上一帧的 `onDraw`，`Canvas` 的 modifier 完全不变，真机
+RenderNode 不失效（数据在更新、画面冻住）。Robolectric 的手动 `view.draw()` 绕过
+RenderNode 缓存，所以 v1.1.37 的 UI 测试未发现。
+
+修复（v1.1.38）：
+
+- draw lambda 显式引用 `rows`/`fft`（每帧新实例），强制每帧重建 `onDraw` 并使
+  `drawBehind` 失效；`UiLayoutSafetyTest` 增加源码守卫。
+- 合批绘制：迹线 2 次 `drawPath`（两条复用 Path，取代 410 列 × 2 次 `drawRect`）；
+  瀑布环改为 `head` = 最新行、较旧行 `head+1…`，可见行恒为两段连续行 →
+  2 次 `drawImage`（`WaterfallRing.visibleSegments`，取代逐行 30~40 次 drawImage）。
+- 回归：`ScopeRenderTest`（不同帧 → scope 像素变化；瀑布每帧向下滚一行）、
+  `WaterfallRingTest`（两段语义）、`UiLayoutSafetyTest`（draw lambda 必须引用帧输入）。

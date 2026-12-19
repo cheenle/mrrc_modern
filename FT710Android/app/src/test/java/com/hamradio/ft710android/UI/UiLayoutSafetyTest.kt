@@ -156,6 +156,36 @@ class UiLayoutSafetyTest {
     }
 
     /**
+     * WaterfallCanvas 的 draw lambda 必须引用每帧变化的 rows/fft（v1.1.37 真机事故）。
+     *
+     * Compose 会记忆化非 composable lambda：如果 `Canvas { ... }` 只捕获
+     * `levels`/`ring` 这两个 `remember` 出来的同一实例，`onDraw` 与 modifier
+     * 永远不变，真机 RenderNode 不失效 → 数据在更新但画面冻住。Robolectric 的
+     * 手动 `view.draw()` 会绕过 RenderNode 缓存，测不出来，只能靠源码级守卫。
+     */
+    @Test
+    fun `waterfall canvas draw lambda is keyed to the per-frame inputs`() {
+        val file = File("src/main/java/com/hamradio/ft710android/Spectrum/WaterfallCanvas.kt")
+        assertTrue("找不到 WaterfallCanvas.kt（单元测试工作目录应为 app/）", file.isFile)
+        val src = stripComments(file.readText())
+        val call = src.indexOf("Canvas(")
+        assertTrue("WaterfallCanvas 里找不到 Canvas(...) 调用", call >= 0)
+        val parenEnd = matchParen(src, call + "Canvas".length)
+        assertTrue("Canvas(...) 参数列表括号不配对", parenEnd != null)
+        var i = parenEnd!! + 1
+        while (i < src.length && src[i].isWhitespace()) i++
+        assertTrue("Canvas(...) 后面没有 draw lambda", i < src.length && src[i] == '{')
+        val end = matchBrace(src, i)
+        assertTrue("Canvas draw lambda 花括号不配对", end != null)
+        val body = src.substring(i, end!! + 1)
+        assertTrue(
+            "Canvas 的 draw lambda 没有引用 rows/fft —— Compose 会复用上一帧的 onDraw，" +
+                "真机上频谱/瀑布会冻住（只捕获 levels/ring 这种不换实例的 remember 对象不够）",
+            body.contains("rows") || body.contains("fft"),
+        )
+    }
+
+    /**
      * 把注释替成等长空格（**保持字符偏移**，这样括号配对的下标仍然有效）。
      * 不剥的话，KDoc/行注释里写一句"不能用 IntrinsicSize"就会被判成违规（实测踩到）。
      */

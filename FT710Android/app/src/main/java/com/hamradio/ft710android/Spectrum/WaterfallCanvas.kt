@@ -9,8 +9,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -33,7 +36,14 @@ import kotlin.math.roundToInt
  *  - 点击回调按 x 比例 QSY（横跨整个画布）。
  *
  * **性能**：瀑布仍是环形位图增量绘制（[WaterfallRingBuffer]）——每帧只把新到的行
- * （410 列，列最大值聚合）写进固定位图，draw 阶段按 2dp 行高逐行贴图；永不整幅重建。
+ * （410 列，列最大值聚合）写进固定位图；draw 阶段按 2dp 行高只用**两次** drawImage
+ * 贴出可见行（环按「最新在 head、较旧在 head+1...」存放，总是两段连续行）；迹线用
+ * 两条复用 Path 绘制（不再每列 800 多次 drawRect）。
+ *
+ * **绘制失效（v1.1.37 真机事故）**：Canvas 的 draw lambda 必须引用 `rows`/`fft`
+ * 或每帧变化的值。若它只捕获 `levels`/`ring` 这两个 `remember` 出来的**同一实例**，
+ * Compose 的 lambda 记忆化会复用上一帧的 `onDraw`，`Canvas` 的 modifier 完全不变 →
+ * 真机 RenderNode 不失效，数据在更新而画面冻住（用户报「瀑布和频谱不动」）。
  */
 @Composable
 fun WaterfallCanvas(
@@ -47,6 +57,8 @@ fun WaterfallCanvas(
 ) {
     val levels = remember { ScopeLevels() }
     val ring = remember { WaterfallRingBuffer() }
+    val tracePath = remember { Path() }
+    val traceDimPath = remember { Path() }
     // 组合阶段就把新行写进环里：draw 阶段只贴图，不做副作用
     remember(rows, fft) {
         val pushed = ring.push(rows, levels)
@@ -65,6 +77,12 @@ fun WaterfallCanvas(
             }
         },
     ) {
+        // ⚠️ 必须在这里引用 rows/fft：它们是每帧换实例的 Compose remember key，
+        // 只有把本帧输入纳入 draw lambda 的捕获，lambda 才会每帧重建、Canvas 的
+        // drawBehind 才会失效。只捕获 levels/ring 会让 Compose 复用旧 lambda，
+        // 真机画面永远停在第一帧（见文件头注释）。
+        if (rows.isEmpty() && fft.size == 0) return@Canvas
+
         val gapPx = gap.toPx()
         val usable = (size.height - gapPx).coerceAtLeast(1f)
         val traceH = usable * traceRatio.coerceIn(0.2f, 0.8f)
@@ -72,7 +90,7 @@ fun WaterfallCanvas(
         val wfH = (size.height - wfTop).coerceAtLeast(1f)
 
         drawCenterMarker(traceH)
-        drawTrace(levels, traceH)
+        drawTrace(levels, traceH, tracePath, traceDimPath)
         drawWaterfall(ring, wfTop, wfH, rowHeight.toPx())
     }
 }
@@ -93,13 +111,20 @@ private fun DrawScope.drawCenterMarker(traceH: Float) {
  * watch `draw_plot`：每列从上一列的高度纵向连到本列高度（连续不断线），
  * 下沿再压一行暗蓝像素（2 px 视觉厚度）。列数固定 [ScopeLevels.cols]，
  * 宽度按画布拉伸，所以任意屏宽/密度下形状一致。
+ *
+ * 用两条复用的 [Path] 合并所有竖段（1 次 drawPath 画蓝线 + 1 次画暗蓝下沿），
+ * 而不是每列 2 次 drawRect（410 列 = 820 次绘制调用/帧）。
  */
 private fun DrawScope.drawTrace(
     levels: ScopeLevels,
     traceH: Float,
+    bluePath: Path,
+    dimPath: Path,
 ) {
     val cols = levels.cols
     if (cols <= 0 || size.width <= 0f) return
+    bluePath.reset()
+    dimPath.reset()
     val step = size.width / cols
     val lineH = max(1f, step)
     val travel = (traceH - lineH).coerceAtLeast(1f)
@@ -107,24 +132,29 @@ private fun DrawScope.drawTrace(
     for (c in 0 until cols) {
         val h = levels.heights[c].coerceIn(0f, 1f)
         val y = (1f - h) * travel
-        val left = c * step
-        val w = step + 0.5f // 相邻列轻微重叠，避免物理像素间漏缝
+        val cx = (c + 0.5f) * step
         if (prevY.isNaN()) {
-            drawRect(MrrcColors.ScopeTrace, Offset(left, y), Size(w, lineH))
+            bluePath.moveTo(cx, y)
+            bluePath.lineTo(cx, y + lineH)
         } else {
             val top = min(prevY, y)
             val bottom = max(prevY, y)
-            drawRect(MrrcColors.ScopeTrace, Offset(left, top), Size(w, bottom - top + lineH))
+            bluePath.moveTo(cx, top)
+            bluePath.lineTo(cx, bottom + lineH)
         }
         val edge = (if (prevY.isNaN()) y else max(prevY, y)) + lineH
         if (edge < traceH) {
-            drawRect(MrrcColors.ScopeTraceDim, Offset(left, edge), Size(w, min(lineH, traceH - edge)))
+            dimPath.moveTo(cx, edge)
+            dimPath.lineTo(cx, min(edge + lineH, traceH))
         }
         prevY = y
     }
+    val stroke = Stroke(width = step + 0.5f, cap = StrokeCap.Butt)
+    drawPath(bluePath, MrrcColors.ScopeTrace, style = stroke)
+    drawPath(dimPath, MrrcColors.ScopeTraceDim, style = stroke)
 }
 
-/** watch `draw_waterfall`：最新一行在最上，每行固定 [rowHeight]（2dp）。 */
+/** watch `draw_waterfall`：最新一行在最上，每行固定 [rowHeight]（2dp）；两段 drawImage。 */
 private fun DrawScope.drawWaterfall(
     ring: WaterfallRingBuffer,
     top: Float,
@@ -134,21 +164,32 @@ private fun DrawScope.drawWaterfall(
     if (ring.filled <= 0 || ring.width <= 0) return
     val row = rowPx.coerceAtLeast(1f)
     val maxRows = (height / row).toInt().coerceAtLeast(1)
-    val slots = WaterfallRing.visibleSlots(ring.head, ring.filled, ring.capacity, maxRows)
-    if (slots.isEmpty()) return
+    val (n1, n2) = WaterfallRing.visibleSegments(ring.head, ring.filled, ring.capacity, maxRows)
+    if (n1 + n2 == 0) return
     val img = ring.image()
     val cw = size.width.roundToInt().coerceAtLeast(1)
     val dh = row.roundToInt().coerceAtLeast(1)
-    val topPx = top.roundToInt()
-    slots.forEachIndexed { r, slot ->
-        val y = topPx + r * dh
-        if (y >= size.height.toInt()) return@forEachIndexed
+    val limit = size.height.toInt()
+    var y = top.roundToInt()
+    if (n1 > 0 && y < limit) {
+        val hPx = minOf(n1 * dh, limit - y).coerceAtLeast(1)
         drawImage(
             img,
-            srcOffset = IntOffset(0, slot),
-            srcSize = IntSize(ring.width, 1),
+            srcOffset = IntOffset(0, ring.head),
+            srcSize = IntSize(ring.width, n1),
             dstOffset = IntOffset(0, y),
-            dstSize = IntSize(cw, dh),
+            dstSize = IntSize(cw, hPx),
+        )
+        y += n1 * dh
+    }
+    if (n2 > 0 && y < limit) {
+        val hPx = minOf(n2 * dh, limit - y).coerceAtLeast(1)
+        drawImage(
+            img,
+            srcOffset = IntOffset(0, 0),
+            srcSize = IntSize(ring.width, n2),
+            dstOffset = IntOffset(0, y),
+            dstSize = IntSize(cw, hPx),
         )
     }
 }
@@ -171,7 +212,7 @@ private class WaterfallRingBuffer(
     private var cached: ImageBitmap? = null
     private var lastRows: List<IntArray>? = null
 
-    /** 下一个要写入的环槽位；最新一行在 head - 1（见 [WaterfallRing.visibleSlots]）。 */
+    /** 最新一行所在的环槽位；较旧的行在 head+1、head+2…回绕（见 [WaterfallRing.visibleSegments]）。 */
     var head = 0
         private set
 
@@ -194,12 +235,14 @@ private class WaterfallRingBuffer(
             val row = rows[start + k]
             levels.update(row)
             val cols = ScopeColumns.max(row, width)
+            // 新行放在 head-1（第一行在 0）：较旧的行永远在 head+1、head+2…
+            // 这样「最新在上」的可见行是位图里两段升序连续行，绘制只需 2 次 drawImage。
+            if (filled > 0) head = (head - 1 + capacity) % capacity
             val base = head * width
             for (x in 0 until width) {
                 backing[base + x] = JET64[levels.waterfallLevel(cols[x])]
             }
             bmp.setPixels(backing, base, width, 0, head, width, 1)
-            head = (head + 1) % capacity
             if (filled < capacity) filled++
         }
         return n

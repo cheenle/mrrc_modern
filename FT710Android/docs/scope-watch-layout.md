@@ -67,6 +67,17 @@ SPECTRUM SCOPE ........................ 100K   ← 标题行 12dp
 （`SettingsStore` 旧键仍在 DataStore 但不再读取）。设置页 Scope 区只剩
 SPAN（量程）、SPD（速度）、流量档（AD-025）。
 
+## 绘制失效与性能（v1.1.38 修正）
+
+- **Compose draw lambda 必须捕获每帧变化的输入**：`Canvas { ... }` 只捕获 `levels`/`ring`
+  （`remember` 的同一实例）时，Compose 会记忆化 `onDraw`，`Canvas` 的 modifier 与上一帧相同，
+  真机 RenderNode 不失效 → 数据在更新但画面冻住。现在 draw lambda 显式引用 `rows`/`fft`
+  （每帧新实例），并由 `UiLayoutSafetyTest` 源码守卫。
+- **合批绘制**：迹线用两条复用 `Path`（1 次 `drawPath` 蓝线 + 1 次暗蓝下沿，取代 820 次
+  `drawRect`）；瀑布环以 `head` 为最新行、较旧行在 `head+1…`，可见行恒为两段连续行，
+  固定 2 次 `drawImage`（`WaterfallRing.visibleSegments`，取代逐行 30~40 次贴图）。
+- 回归：`ScopeRenderTest`（帧变化 → scope 像素变化；瀑布每帧向下滚一行）+ 静态守卫。
+
 ## 验证
 
 | 项 | 结果 |
@@ -74,5 +85,5 @@ SPAN（量程）、SPD（速度）、流量档（AD-025）。
 | `./gradlew test assembleDebug lintDebug` | 全绿 |
 | `OneScreenFitTest` | `360×728` 一屏；横屏 `728×360` 滚 30dp（≤32dp） |
 | 单测 | `ScopeLevelsTest`、`WaterfallRingTest`、`FreqScaleTest`、`ScreenFitTest`、`MainScreenComposeTest`（标题/span + TX 面板） |
-| 发布产物 | `MRRC-Modern-v1.1.37-Android.apk` · 9,455,538 B · SHA-256 `ad496d69d5f9f48cec94e728557e6272dd762d2e94d127f0c8bfb7ac26ad7f00` |
+| 发布产物 | `MRRC-Modern-v1.1.37-Android.apk` · 9,455,538 B · SHA-256 `ad496d69d5f9f48cec94e728557e6272dd762d2e94d127f0c8bfb7ac26ad7f00`（v1.1.38 为绘制失效修复版） |
 | 真机 | 未做安装验收 |

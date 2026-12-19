@@ -9,8 +9,9 @@ package com.hamradio.ft710android.Spectrum
  * 中端机（荣耀）直接卡到音频线程被饿死。
  *
  * 改成环形：位图固定 410×capacity（列最大值聚合后的行），新行只写自己那一格。
- * 画法对齐 esp32-watch：**最新一行在最上**，显示第 r 行（r=0 最新）取环槽
- * `head-1-r`（[visibleSlots]）；每行固定 2dp（不再是整幅缩放）。
+ * 画法对齐 esp32-watch：**最新一行在最上**；`head` 指最新一行，较旧的行在
+ * `head+1, head+2, ...`（回绕）。这样可见的 N 行总是位图里两段连续行，
+ * 绘制只需两次 `drawImage`（旧实现逐行 30~40 次 drawImage）。
  */
 object WaterfallRing {
     /**
@@ -31,20 +32,21 @@ object WaterfallRing {
     }
 
     /**
-     * 最新在上：显示第 0..n-1 行（0 = 最新）对应的环槽位，n = min([filled], [maxRows])。
-     * [head] 是"下一个要写入的格子"，所以最新一行在 `head - 1`。
+     * 最新在上：从 `head` 起连续取 n = min([filled], [maxRows]) 行（较旧的行在
+     * `head+1, head+2, ...`，回绕）。返回 `(第一段行数, 回绕后的第二段行数)`，
+     * 两段都对应位图里的升序连续行 —— 绘制时每段一次 drawImage。
      */
-    fun visibleSlots(
+    fun visibleSegments(
         head: Int,
         filled: Int,
         capacity: Int,
         maxRows: Int,
-    ): List<Int> {
+    ): Pair<Int, Int> {
         require(capacity > 0) { "capacity must be > 0" }
+        val h = ((head % capacity) + capacity) % capacity
         val n = minOf(filled, maxRows).coerceAtLeast(0)
-        return List(n) { r ->
-            val raw = head - 1 - r
-            ((raw % capacity) + capacity) % capacity
-        }
+        if (n <= 0) return 0 to 0
+        val first = minOf(n, capacity - h)
+        return first to (n - first)
     }
 }

@@ -266,7 +266,9 @@ A:on F:1234 D:1184640 J:180 G:5.02 T:3 W:6200 E:0 Dr:0 Un:2 S:120 ch:R+ A+ T+ S+
 
 - **绝不用 `scope_start_freq` 当显示范围**：服务端恒 CENTER 模式（EX040200），调谐后该字段滞后。范围恒为 `VFO ± span/2`（`Data/FreqScale.kt` 的 `leftHz/rightHz`）。点击 QSY 同样用 VFO 居中公式（`FreqInput.qsy`），两者必须同源。
 - 标尺是 watch 的**三点式**（`FreqScale.fmtMhz`：按 kHz 整数截断 `7.029`；中间 = VFO，左右 = VFO ± span/2）；不再画 Web 那种多刻度尺（旧的 `ticks/step/label` 已删）。
-- **scope 渲染对齐 esp32-watch**（`Spectrum/WaterfallCanvas.kt` + `ScopeLevels.kt`）：迹线/瀑布共享自适应 floor/peak、列均值/列最大值分工、瀑布最新在上且固定 2dp 行；`WaterfallRing.visibleSlots` 给"最新在上"的环下标（有单测）。TX 时由 `ScopeTxPanel` 替换中间区域（秒数由界面自己计时，服务端状态没有 `tx_secs`）。
+- **scope 渲染对齐 esp32-watch**（`Spectrum/WaterfallCanvas.kt` + `ScopeLevels.kt`）：迹线/瀑布共享自适应 floor/peak、列均值/列最大值分工、瀑布最新在上且固定 2dp 行；`WaterfallRing.visibleSegments` 给"最新在上"的两段连续行下标（有单测）。TX 时由 `ScopeTxPanel` 替换中间区域（秒数由界面自己计时，服务端状态没有 `tx_secs`）。
+- 🔴 **Compose draw lambda 必须捕获每帧变化的输入（v1.1.37 真机事故）**：`Canvas { ... }` 的 lambda 如果只捕获 `levels`/`ring` 这种 `remember` 出来的同一实例，Compose 会记忆化整个 `onDraw`，`Canvas` 的 modifier/onDraw 两帧完全相同 → 真机 RenderNode 不失效，数据在更新但画面冻住（用户报「频谱/瀑布不动」）。`WaterfallCanvas` 的 draw lambda 显式引用 `rows`/`fft`（每帧新实例），`UiLayoutSafetyTest` 有源码守卫；Robolectric 的手动 `view.draw()` 绕过 RenderNode 缓存，测不出这类冻结，必须靠源码守卫 + 真机验收。
+- **绘制调用要合批**：迹线用 2 次 `drawPath`（两条复用 Path：蓝线 + 暗蓝下沿），瀑布用 2 次 `drawImage`（环形位图按「最新在 head、较旧在 head+1…」存，可见行恒为两段连续行），不要每列 `drawRect` / 每行 `drawImage`；低端机上 820 次 drawRect/帧就是卡死。
 - **strong skipping 注意**：`SpectrumPanel` 不订阅 `vm.version`（避免每次状态刷新都重画瀑布），TX 读数以原始类型参数传入；若要在里面读 `vm.state`，必须按 strong skipping 规则自己订阅 version（`UiLayoutSafetyTest`）。
 
 ## 音频/Compose 不变量（改这块必看）

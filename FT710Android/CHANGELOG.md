@@ -2,6 +2,37 @@
 
 App 版本独立于服务端版本；全功能需服务端 ≥ v1.22（txhb 闸门），更低版本自动降级。
 
+## [1.1.38] — 2026-12-19
+
+### 🐞 频谱/瀑布画面冻住不动（v1.1.37 现场反馈）
+
+**症状**：安装 v1.1.37 后频谱和瀑布不更新/像冻住（"不正常/不动"）。
+
+**根因（Compose 绘制 Lambda 记忆化）**：`WaterfallCanvas` 的 `Canvas { ... }` 绘制
+lambda 只捕获 `levels` / `ring` 这两个 `remember` 出来的**同一实例**；每帧变化的
+`rows` / `fft` 只在前面的 `remember(rows, fft)` 里用了，没有进 draw lambda 的捕获。
+Kotlin 2.0 Compose 编译器会把非 composable lambda 也记忆化，于是 `onDraw` 与
+`Canvas` 的 modifier 永远和上一帧一样 → 真机 RenderNode 不失效、绘制不重画，
+数据一直在更新而画面冻住。Robolectric 的手动 `view.draw()` 会重新执行绘制，绕过
+RenderNode 缓存，原有 UI 冒烟测试因此没抓到这个问题。
+同时新绘制每帧 820 次 `drawRect`（410 列 × 2）+ 30~40 次 `drawImage`（逐行贴瀑布），
+低端机上还有性能退化风险。
+
+**修法**：
+
+- `Canvas` 的 draw lambda 显式引用 `rows` / `fft`（每帧都是新实例的 Compose key）→
+  每帧重建 lambda 并使 `drawBehind` 失效；`UiLayoutSafetyTest` 增加源码守卫：
+  draw lambda 必须引用 `rows` 或 `fft`。
+- 绘制定量化：迹线用两条复用 `Path` 合并为 2 次 `drawPath`（蓝线 + 暗蓝下沿），
+  取代 820 次 `drawRect`；瀑布环改为 `head` 指最新行、较旧行在 `head+1…`，可见行
+  恒为位图里两段连续行 → 固定 2 次 `drawImage`（`WaterfallRing.visibleSegments`），
+  取代 30~40 次逐行贴图。
+- 回归测试：新增 `ScopeRenderTest`（喂入不同频谱帧，scope 面板像素必须变化；且瀑布
+  每帧向下滚一行）、`UiLayoutSafetyTest` 静态守卫、更新 `WaterfallRingTest`（两段语义）。
+
+**验证**：`./gradlew test assembleDebug lintDebug assembleRelease` 全绿；
+`ScopeRenderTest`、`WaterfallRingTest`、`UiLayoutSafetyTest` 通过。
+
 ## [1.1.37] — 2026-12-18
 
 ### 📺 频谱/瀑布按 esp32-watch 布局重排

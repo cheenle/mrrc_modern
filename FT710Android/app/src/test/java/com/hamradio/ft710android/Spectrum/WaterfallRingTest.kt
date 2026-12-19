@@ -41,21 +41,22 @@ class WaterfallRingTest {
         assertEquals(3, WaterfallRing.newRowCount(listOf(a, b), listOf(a, b, c, d, e)))
     }
 
-    @Test fun `visible slots start at newest row, on top`() {
-        // head 是下一个写入格：写了 0,1,2 三格后 head=3，最新在 2
-        assertEquals(listOf(2, 1, 0), WaterfallRing.visibleSlots(head = 3, filled = 3, capacity = 120, maxRows = 10))
+    @Test fun `visible segments start at the newest row, on top`() {
+        // head = 最新一行所在槽位；较旧的行在 head+1...
+        assertEquals(3 to 0, WaterfallRing.visibleSegments(head = 0, filled = 3, capacity = 120, maxRows = 10))
         // 没写满/没有数据
-        assertEquals(emptyList<Int>(), WaterfallRing.visibleSlots(head = 0, filled = 0, capacity = 120, maxRows = 10))
+        assertEquals(0 to 0, WaterfallRing.visibleSegments(head = 0, filled = 0, capacity = 120, maxRows = 10))
         // 超过可见行数只取最新几行
-        assertEquals(listOf(2, 1), WaterfallRing.visibleSlots(head = 3, filled = 3, capacity = 120, maxRows = 2))
+        assertEquals(2 to 0, WaterfallRing.visibleSegments(head = 0, filled = 3, capacity = 120, maxRows = 2))
     }
 
-    @Test fun `visible slots wrap around the ring correctly`() {
-        // 写满后 head=0（最后写入的是 119），最新在上应是 119,118,…
-        assertEquals(listOf(119, 118, 117), WaterfallRing.visibleSlots(head = 0, filled = 120, capacity = 120, maxRows = 3))
-        // head=57 → 最新 56，向前回绕
-        assertEquals(listOf(56, 55, 54), WaterfallRing.visibleSlots(head = 57, filled = 120, capacity = 120, maxRows = 3))
-        // head=1，填了 120 行（容量 120）→ 最新 0，再往前是 119,118
-        assertEquals(listOf(0, 119, 118), WaterfallRing.visibleSlots(head = 1, filled = 120, capacity = 120, maxRows = 3))
+    @Test fun `visible segments wrap around the ring correctly`() {
+        // 写了 3 行后 head=0，较旧的在 1,2；再新写一行 head 递减到 119
+        assertEquals(3 to 0, WaterfallRing.visibleSegments(head = 0, filled = 4, capacity = 120, maxRows = 3))
+        assertEquals(1 to 2, WaterfallRing.visibleSegments(head = 119, filled = 4, capacity = 120, maxRows = 3))
+        // 写满后 head=57：槽位 57..59 只有 3 行，但要看 5 行 → 3 + 2
+        assertEquals(3 to 2, WaterfallRing.visibleSegments(head = 57, filled = 120, capacity = 60, maxRows = 5))
+        // head=59, capacity=60：第一段 1，回绕段 4
+        assertEquals(1 to 4, WaterfallRing.visibleSegments(head = 59, filled = 60, capacity = 60, maxRows = 5))
     }
 }

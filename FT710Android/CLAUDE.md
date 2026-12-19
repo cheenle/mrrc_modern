@@ -179,7 +179,7 @@ A:on F:1234 D:1184640 J:180 G:5.02 T:3 W:6200 E:0 Dr:0 Un:2 S:120 ch:R+ A+ T+ S+
 - **频谱面板按 esp32-watch 布局，高度是确定值，没有"余量自动填充"**：`round(150 × spectrumScale) + 29`（标题 12 + 间隙 3 + 三点标尺 14 = `SPECTRUM_CHROME_DP`），紧凑档 `spectrumScale = 0.74` → **140dp**（迹线+瀑布 111dp），标准档 `1.0` → 179dp。
   - 面板结构（`MainScreen` 的 `SpectrumPanel` + `Spectrum/WaterfallCanvas.kt`）：`SPECTRUM SCOPE` + span 标题行 → 上迹线（蓝色连续阶梯线 + 暗蓝下沿 + 中心虚线，占迹线+瀑布区 46%）→ 3dp 间隙 → 瀑布（**最新一行在最上**、每行固定 2dp、Jet 64 级）→ 底部三点频率标尺（左/中/右 `MHz.kHz`）。发射中中间区域换成 TX 面板（TRANSMIT/POWER/SWR/ID/VD/ALC），标题与标尺仍在。
   - 归一化对齐 `mrrc-watch` 的 `spec_frame`（`Spectrum/ScopeLevels.kt`，JVM 单测）：850 bins → 410 列，迹线按**列均值**、瀑布按**列最大值**；每帧 floor = 列值 20 百分位 EMA 3/4、peak = 列最大值 EMA 7/8，`peak-floor ≥ 24` 兜底；迹线高度 EMA 3/4；瀑布与迹线**共用**同一 floor/peak → "高"与"亮"同义。
-  - 设置页已移除 **配色 / Floor / Ceil** 三项（固定 Jet + 自适应归一化）；**Spec H / WF H 高度滑块保留**（默认 69/81 = 46%:54%，v1.1.40 恢复）。面板高度 = `round((Spec H + WF H) × spectrumScale) + 29`，迹线占比 = `Spec H / (Spec H + WF H)`。`UiPrefs` 收集 `fftHeight`/`wfHeight`。
+  - 设置页保留 **Floor / Ceil**（默认 5/220 = watch 自适应；拖动后按手工范围映射，迹线/瀑布共用；`Ceil <= Floor` 回退自适应）与 **Spec H / WF H**（默认 69/81 = 46%:54%，v1.1.40 恢复）。仅 **配色** 固定 Jet（v1.1.37 移除）。面板高度 = `round((Spec H + WF H) × spectrumScale) + 29`，迹线占比 = `Spec H / (Spec H + WF H)`。`UiPrefs` 收集 `fftHeight`/`wfHeight`/`scopeFloor`/`scopeCeil`。
   - 曾经有过 `spectrumBonus`（余量灌给频谱，封顶 80dp）已移除；面板总高由设置里的 Spec H + WF H 与 `ScreenFit.spectrumScale(compact)`（当前 0.74）共同决定，别再引入自动填充。副作用：高屏机型底部留白（内容顶对齐不裁切）。
   - `spectrumHeight` 用 `round` 不用 `toInt`（Float 截断会白丢 1dp）。
 - 改了任何高度/间距 → 跑 **`OneScreenFitTest`**（权威：Robolectric 在 7 个真机档位上真 measure/layout，读 `VerticalScrollAxisRange.maxValue`，>0 就是要滚动）+ `ScreenFitTest`（算术模型）。两者不一致时**以实测为准**，回去改 `ScreenFit` 的常量。

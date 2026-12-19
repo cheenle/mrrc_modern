@@ -63,11 +63,13 @@ SPECTRUM SCOPE ........................ 100K   ← 标题行 12dp
 
 ## 设置页精简
 
-移除 **配色 / Floor / Ceil** 三项；`UiPrefs` 不再收集这些偏好。
+仅 **配色** 固定 Jet（v1.1.37 移除）。**Floor / Ceil 保留**（v1.1.41 恢复）：默认 **5 / 220**
+= watch 自适应归一化；拖动任一滑块后按手工 `(Floor, Ceil)` 固定范围映射（迹线/瀑布共用，
+回到 5/220 恢复自适应；`Ceil <= Floor` 回退自适应）。
 **Spec H / WF H 高度滑块保留**（v1.1.37 曾误删，v1.1.40 恢复）：默认 **69 / 81**
 （合计 150，比例 0.46），面板高度 = `round((Spec H + WF H) × spectrumScale) + 29`，
 迹线占比 = `Spec H / (Spec H + WF H)`。设置页 Scope 区为
-SPAN（量程）、SPD（速度）、Spec H、WF H、流量档（AD-025）。
+SPAN（量程）、SPD（速度）、Floor、Ceil、Spec H、WF H、流量档（AD-025）。
 SPAN / SPD / 流量档三组 chip 用 `FlowRow` 自动换行（FT-710 的 10 档 SPAN 在普通 `Row` 里会溢出被裁掉，v1.1.39 修复）。
 
 ## 绘制失效与性能（v1.1.38 修正）

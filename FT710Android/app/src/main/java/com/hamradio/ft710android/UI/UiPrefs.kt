@@ -15,6 +15,9 @@ data class UiPrefs(
     /** 频谱/瀑布高度（dp 基准）：默认 69/81 = watch 46%:54%，合计 150。 */
     val fftHeight: Int = 69,
     val wfHeight: Int = 81,
+    /** Floor/Ceil（默认 5/220 = watch 自适应；拖动后按手工范围映射）。 */
+    val scopeFloor: Int = 5,
+    val scopeCeil: Int = 220,
     /** 频谱带宽档位（服务端 AD-025）；high = 与旧服务端逐字节相同的流。 */
     val spectrumProfile: String = SpectrumTiers.DEFAULT,
     /** 物理 PTT（侧键/音量键/蓝牙咪）：键值由用户学习，见 `PTT/HardwarePtt.kt`。 */
@@ -33,8 +36,12 @@ fun UiPrefsFlow(settings: SettingsStore): Flow<UiPrefs> {
         ) { af, mic, prof, fftH, wfH ->
             UiPrefs(afVol = af, micVol = mic, spectrumProfile = prof, fftHeight = fftH, wfHeight = wfH)
         }
+    val withLevels =
+        combine(base, settings.scopeFloor, settings.scopeCeil) { p, fl, ce ->
+            p.copy(scopeFloor = fl, scopeCeil = ce)
+        }
     val withBg =
-        combine(base, settings.keepScreenOn, settings.backgroundRx) { p, keepOn, bgRx ->
+        combine(withLevels, settings.keepScreenOn, settings.backgroundRx) { p, keepOn, bgRx ->
             p.copy(keepScreenOn = keepOn, backgroundRx = bgRx)
         }
     return combine(withBg, settings.hwPtt) { p, hw -> p.copy(hwPtt = hw) }

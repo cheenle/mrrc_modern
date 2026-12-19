@@ -61,6 +61,25 @@ class ScopeLevelsTest {
         assertEquals(31, lv.waterfallLevel(22))
     }
 
+    @Test fun `manual floor and ceil override the adaptive range, defaults keep adaptive`() {
+        val lv = ScopeLevels()
+        // 默认 5/220 → 自适应
+        lv.update(bins(100))
+        assertEquals(100, lv.floor)
+        assertEquals(124, lv.peak) // min span 24
+        // 拖动 Floor/Ceil（非默认值）→ 固定范围（旧版语义）
+        lv.update(bins(100), manualFloor = 50, manualCeil = 150)
+        assertEquals(50, lv.floor)
+        assertEquals(150, lv.peak)
+        // 非法范围（ceil <= floor）回退自适应，不会除零
+        lv.update(bins(100), manualFloor = 180, manualCeil = 100)
+        assertTrue(lv.peak > lv.floor)
+        // 回到默认值 → 恢复自适应（EMA 状态一直在跟随）
+        lv.update(bins(100))
+        assertEquals(100, lv.floor)
+        assertEquals(124, lv.peak)
+    }
+
     @Test fun `peak tracks a strong signal while floor stays at the noise mass`() {
         val lv = ScopeLevels()
         val noise = bins(60)

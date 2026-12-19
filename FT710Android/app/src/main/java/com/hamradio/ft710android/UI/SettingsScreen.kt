@@ -51,8 +51,9 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
- * 设置页 —— Scope 面板（SPAN/SPD/Spec H/WF H/流量档；配色/Floor/Ceil 已随 esp32-watch 布局移除，
- * 改由面板内自适应归一化接管；高度仍可调）、RF PWR/RF Gain/Mic Gain/🎙 Vol/🔊 Vol、
+ * 设置页 —— Scope 面板（SPAN/SPD/Floor/Ceil/Spec H/WF H/流量档；配色已随 esp32-watch 布局移除，
+ * Floor/Ceil 默认 5/220 走自适应，拖动后按手工范围映射；高度可调）、
+ * RF PWR/RF Gain/Mic Gain/🎙 Vol/🔊 Vol、
  * NR/NB 电平、常亮/后台接收开关、机型与版本、连接设置（浏览器）与 🐞 支持入口、重连/退出。
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -154,6 +155,15 @@ fun SettingsScreen(
             }
         }
         Spacer(Modifier.height(4.dp))
+        // Floor / Ceil：默认 5 / 220 = watch 自适应归一化；拖动后按手工范围映射（迹线/瀑布共用）。
+        PrefSlider("Floor", prefs.scopeFloor.toFloat(), 0f..200f) { scope.launch { settings.putScopeFloor(it) } }
+        PrefSlider("Ceil", prefs.scopeCeil.toFloat(), 50f..255f) { scope.launch { settings.putScopeCeil(it) } }
+        Text(
+            "Floor / Ceil 默认 5 / 220 = 自适应；拖动后按固定范围映射",
+            color = MrrcColors.TextMuted,
+            fontSize = 9.sp,
+            modifier = Modifier.fillMaxWidth(),
+        )
         // 频谱 / 瀑布高度（默认 69 / 81 = watch 46%:54%）：
         // 面板高度 = (Spec H + WF H) × 档位比例 + 29；迹线占比 = Spec H / (Spec H + WF H)。
         PrefSlider("Spec H", prefs.fftHeight.toFloat(), 20f..120f) { scope.launch { settings.putFftHeight(it) } }

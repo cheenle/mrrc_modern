@@ -145,3 +145,13 @@ v1.1.37 精简设置页时把高度滑块一并移除（固定 46%:54%）。用�
   （默认仍 140dp / 179dp）；`traceRatio = fftH / (fftH + wfH)` 传给 `WaterfallCanvas`；
 - 设置页 Scope 顺序：SPAN（FlowRow）→ SPD（FlowRow）→ Spec H → WF H → 流量档（FlowRow）；
 - 配色 / Floor / Ceil 仍固定（Jet + 自适应归一化）。
+
+
+## 8. v1.1.41 修订：恢复 Floor / Ceil
+
+设置页恢复 Floor（0..200）/ Ceil（50..255）滑块：
+
+- 默认 **5 / 220**：保持 watch 自适应 EMA（p20 / peak）；
+- 拖动任一滑块（非默认值）→ 以 `(Floor, Ceil)` 作为固定映射范围（旧版语义，迹线与瀑布共用）；
+  EMA 状态仍在后台跟随，回到 5/220 即恢复自适应；`Ceil <= Floor` 回退自适应；
+- 设置页 Scope 顺序：SPAN → SPD → Floor → Ceil（默认值提示）→ Spec H → WF H → 流量档。

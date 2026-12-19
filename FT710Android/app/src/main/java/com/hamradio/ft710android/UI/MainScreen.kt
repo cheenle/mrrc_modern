@@ -300,6 +300,8 @@ fun MainScreen(
                         vdVolts = state.vdVolts,
                         hasVdId = caps.hasVdIdMeters,
                         traceRatio = prefs.fftHeight.toFloat() / (prefs.fftHeight + prefs.wfHeight).coerceAtLeast(1),
+                        floor = prefs.scopeFloor,
+                        ceil = prefs.scopeCeil,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
@@ -352,6 +354,8 @@ fun MainScreen(
                     vdVolts = state.vdVolts,
                     hasVdId = caps.hasVdIdMeters,
                     traceRatio = prefs.fftHeight.toFloat() / (prefs.fftHeight + prefs.wfHeight).coerceAtLeast(1),
+                    floor = prefs.scopeFloor,
+                    ceil = prefs.scopeCeil,
                     modifier =
                         Modifier
                             .fillMaxWidth()
@@ -1058,6 +1062,8 @@ private fun SpectrumPanel(
     vdVolts: Double,
     hasVdId: Boolean,
     traceRatio: Float,
+    floor: Int,
+    ceil: Int,
     modifier: Modifier = Modifier,
 ) {
     val waterfall by vm.waterfall.collectAsState()
@@ -1089,6 +1095,8 @@ private fun SpectrumPanel(
                         traceRatio = traceRatio,
                         gap = m.scopeGap,
                         rowHeight = m.scopeRowHeight,
+                        floor = floor,
+                        ceil = ceil,
                         modifier = Modifier.fillMaxSize(),
                         onQsyFraction = { vm.qsy(it) },
                     )

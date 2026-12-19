@@ -2,6 +2,24 @@
 
 App 版本独立于服务端版本；全功能需服务端 ≥ v1.22（txhb 闸门），更低版本自动降级。
 
+## [1.1.41] — 2026-12-19
+
+### 🎚 恢复「Floor / Ceil」滑块
+
+**症状**：设置页有 Spec H / WF H 了，但 Floor / Ceil 没了（v1.1.37 按 watch 布局精简时一并删除）。
+
+**修法**：恢复 Floor（0..200）/ Ceil（50..255）滑块，语义兼容 watch 自适应：
+
+- **默认 5 / 220** → 保持 watch 自适应归一化（p20 本底 + 峰值 EMA，不受影响）；
+- **拖动任一滑块**（非默认值）→ 按手工 `(Floor, Ceil)` 固定映射范围，迹线与瀑布共用，
+  与旧版 Web/安卓的 Floor/Ceil 语义一致；回到 5/220 恢复自适应；
+- 非法的 `Ceil <= Floor` 自动回退自适应，不会除零；
+- 设置页 Scope 顺序：SPAN（FlowRow）→ SPD（FlowRow）→ Floor → Ceil（含默认值提示）→
+  Spec H → WF H → 流量档（FlowRow）。配色仍固定 Jet。
+
+**验证**：`./gradlew test assembleDebug lintDebug assembleRelease` 全绿；`ScopeLevelsTest`
+新增手工范围覆盖 / 非法范围回退 / 回默认恢复自适应 用例。
+
 ## [1.1.40] — 2026-12-19
 
 ### 🎚 恢复「Spec H / WF H」高度滑块（watch 布局下仍可调）

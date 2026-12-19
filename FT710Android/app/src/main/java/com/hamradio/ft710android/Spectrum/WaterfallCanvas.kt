@@ -52,6 +52,8 @@ fun WaterfallCanvas(
     traceRatio: Float,
     gap: Dp,
     rowHeight: Dp,
+    floor: Int = ScopeLevels.AUTO_FLOOR,
+    ceil: Int = ScopeLevels.AUTO_CEIL,
     modifier: Modifier = Modifier,
     onQsyFraction: ((Float) -> Unit)? = null,
 ) {
@@ -61,10 +63,10 @@ fun WaterfallCanvas(
     val traceDimPath = remember { Path() }
     // 组合阶段就把新行写进环里：draw 阶段只贴图，不做副作用
     remember(rows, fft) {
-        val pushed = ring.push(rows, levels)
+        val pushed = ring.push(rows, levels, floor, ceil)
         // 极端情况：只有 fft 流（没有瀑布列表）时也让迹线有数据；有 rows 时绝不能重复喂，
         // 否则同一帧会把 floor/peak/高度再 EMA 一次。
-        if (rows.isEmpty() && pushed == 0 && fft.isNotEmpty()) levels.update(fft)
+        if (rows.isEmpty() && pushed == 0 && fft.isNotEmpty()) levels.update(fft, floor, ceil)
         pushed
     }
 
@@ -226,6 +228,8 @@ private class WaterfallRingBuffer(
     fun push(
         rows: List<IntArray>,
         levels: ScopeLevels,
+        floor: Int = ScopeLevels.AUTO_FLOOR,
+        ceil: Int = ScopeLevels.AUTO_CEIL,
     ): Int {
         val n = WaterfallRing.newRowCount(lastRows, rows)
         lastRows = rows
@@ -233,7 +237,7 @@ private class WaterfallRingBuffer(
         val start = rows.size - n
         for (k in 0 until n) {
             val row = rows[start + k]
-            levels.update(row)
+            levels.update(row, floor, ceil)
             val cols = ScopeColumns.max(row, width)
             // 新行放在 head-1（第一行在 0）：较旧的行永远在 head+1、head+2…
             // 这样「最新在上」的可见行是位图里两段升序连续行，绘制只需 2 次 drawImage。

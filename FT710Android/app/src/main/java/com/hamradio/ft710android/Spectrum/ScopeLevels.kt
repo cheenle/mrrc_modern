@@ -67,6 +67,7 @@ object ScopeColumns {
 class ScopeLevels(
     val cols: Int = ScopeColumns.COLS,
 ) {
+    /** 实际用于归一化的 floor/peak（默认 = 自适应 EMA；Floor/Ceil 拖动后 = 手工范围）。 */
     var floor: Int = 140
         private set
     var peak: Int = 200
@@ -74,13 +75,28 @@ class ScopeLevels(
     var primed: Boolean = false
         private set
 
+    /** 自适应 EMA 状态：手工 Floor/Ceil 生效时也持续跟随，回到默认值即恢复自适应。 */
+    private var emaFloor: Int = 140
+    private var emaPeak: Int = 200
+
     /** 平滑后的迹线高度（0..1），索引 = 逻辑列。 */
     val heights: FloatArray = FloatArray(cols)
 
     private val hist = IntArray(256)
 
-    /** 喂一帧原始 bins（850 点，0..255）。 */
-    fun update(bins: IntArray) {
+    /**
+     * 喂一帧原始 bins（850 点，0..255）。
+     *
+     * [manualFloor] / [manualCeil] 来自设置页 Floor / Ceil：
+     * - 默认 [AUTO_FLOOR] / [AUTO_CEIL]（5 / 220）→ 完全走 watch 自适应 p20/峰值 EMA；
+     * - 任一项被拖动 → 用 (manualFloor, manualCeil) 作为固定映射范围（旧版语义，
+     *   迹线与瀑布共用；非法范围回退自适应）。
+     */
+    fun update(
+        bins: IntArray,
+        manualFloor: Int = AUTO_FLOOR,
+        manualCeil: Int = AUTO_CEIL,
+    ) {
         if (bins.isEmpty()) return
         val mean = ScopeColumns.mean(bins, cols)
         hist.fill(0)
@@ -101,14 +117,22 @@ class ScopeLevels(
             }
         }
         if (!primed) {
-            floor = p20
-            peak = mx
+            emaFloor = p20
+            emaPeak = mx
             primed = true
         } else {
-            floor = (floor * 3 + p20) / 4
-            peak = (peak * 7 + mx) / 8
+            emaFloor = (emaFloor * 3 + p20) / 4
+            emaPeak = (emaPeak * 7 + mx) / 8
         }
-        if (peak - floor < MIN_SPAN) peak = floor + MIN_SPAN
+        if (emaPeak - emaFloor < MIN_SPAN) emaPeak = emaFloor + MIN_SPAN
+        val manual = manualFloor != AUTO_FLOOR || manualCeil != AUTO_CEIL
+        if (manual && manualCeil > manualFloor) {
+            floor = manualFloor.coerceIn(0, 254)
+            peak = manualCeil.coerceIn(floor + 1, 255)
+        } else {
+            floor = emaFloor
+            peak = emaPeak
+        }
         val span = (peak - floor).coerceAtLeast(1)
         for (x in 0 until cols) {
             val h = ((mean[x].coerceIn(0, 255) - floor).toFloat() / span).coerceIn(0f, 1f)
@@ -123,6 +147,9 @@ class ScopeLevels(
     }
 
     companion object {
+        /** 设置页 Floor / Ceil 的默认值：保持默认即启用自适应归一化。 */
+        const val AUTO_FLOOR = 5
+        const val AUTO_CEIL = 220
         const val MIN_SPAN = 24
         const val TRACE_KEEP = 3
         const val WATERFALL_LEVELS = 64

@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,6 +55,7 @@ import java.util.Locale
  * 改由面板内自适应归一化与固定比例接管）、RF PWR/RF Gain/Mic Gain/🎙 Vol/🔊 Vol、
  * NR/NB 电平、常亮/后台接收开关、机型与版本、连接设置（浏览器）与 🐞 支持入口、重连/退出。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     vm: MainViewModel,
@@ -120,7 +123,13 @@ fun SettingsScreen(
         // ── Scope（S1）───────────────────────────────────────────
         Section("频谱 Scope")
         Text("SPAN", fontSize = 11.sp, color = MrrcColors.TextSecondary, modifier = Modifier.fillMaxWidth())
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        // FlowRow 自动换行：FT-710 有 10 档 span（1 kHz … 1 MHz），单行 Row 会溢出被裁掉一半，
+        // 后面的 500K/1M 根本点不到（v1.1.37 精简设置后暴露的菜单布局问题）。
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             caps.spans.forEach { sp ->
                 FilterChip(
                     selected = radio.scopeSpan == sp.idx,
@@ -131,7 +140,11 @@ fun SettingsScreen(
         }
         Spacer(Modifier.height(4.dp))
         Text("SPD", fontSize = 11.sp, color = MrrcColors.TextSecondary, modifier = Modifier.fillMaxWidth())
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             caps.speeds.forEachIndexed { idx, name ->
                 FilterChip(
                     selected = radio.scopeSpeed == idx,
@@ -146,7 +159,11 @@ fun SettingsScreen(
         // 只写偏好，**不直接调 VM** —— 推送由 RootScreen 的 LaunchedEffect 统一做，
         // 否则启动/重连/用户改档三条路各自为政，会出现“UI 显示 Quarter、线上仍拿满帧”。
         Text("流量档", fontSize = 11.sp, color = MrrcColors.TextSecondary, modifier = Modifier.fillMaxWidth())
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             SpectrumTiers.NAMES.forEach { name ->
                 FilterChip(
                     selected = prefs.spectrumProfile == name,

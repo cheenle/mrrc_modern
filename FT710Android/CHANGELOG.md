@@ -2,6 +2,18 @@
 
 App 版本独立于服务端版本；全功能需服务端 ≥ v1.22（txhb 闸门），更低版本自动降级。
 
+## [1.1.39] — 2026-12-19
+
+### 🐞 设置页「频谱 Scope」的 SPAN/SPD 选项被裁掉
+
+**症状**：打开 ☰ → 设置 → 频谱 Scope，SPAN 只有前几档能看到，200 kHz / 500 kHz / 1 MHz 被裁到屏幕外，点不到。
+
+**根因**：SPAN 是普通 `Row`，FT-710 的 10 档量程 chip 加起来远超手机宽度，`Row` 不换行也不滚动，溢出部分直接被裁掉；v1.1.37 精简 Scope 区块后只剩 SPAN/SPD/流量档，问题更明显。
+
+**修法**：SPAN / SPD / 流量档三组 chip 改用 `FlowRow` 自动换行（`ExperimentalLayoutApi`），任何屏宽下所有档位都可见可点。
+
+**验证**：`./gradlew test assembleDebug lintDebug assembleRelease` 全绿。
+
 ## [1.1.38] — 2026-12-19
 
 ### 🐞 频谱/瀑布画面冻住不动（v1.1.37 现场反馈）

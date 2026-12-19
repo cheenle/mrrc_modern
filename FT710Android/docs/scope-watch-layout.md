@@ -65,7 +65,7 @@ SPECTRUM SCOPE ........................ 100K   ← 标题行 12dp
 
 移除 **配色 / Floor / Ceil / Spec H / WF H** 五项；`UiPrefs` 不再收集这些偏好
 （`SettingsStore` 旧键仍在 DataStore 但不再读取）。设置页 Scope 区只剩
-SPAN（量程）、SPD（速度）、流量档（AD-025）。
+SPAN（量程）、SPD（速度）、流量档（AD-025）。三组 chip 用 `FlowRow` 自动换行（FT-710 的 10 档 SPAN 在普通 `Row` 里会溢出被裁掉，v1.1.39 修复）。
 
 ## 绘制失效与性能（v1.1.38 修正）
 

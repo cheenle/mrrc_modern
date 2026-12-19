@@ -1,6 +1,6 @@
 # MRRC Web Control — 完整文档索引
 
-**最后更新**: 2026-11-15（登记 SCU-LAN10 网络传输：设计记录 + 现场说明 `docs/scu_lan.md` + 上游规范原文 `docs/vendor/sculan10-protocol/`）  
+**最后更新**: 2026-12-19（登记安卓 v1.1.37 频谱/瀑布对齐 esp32-watch 布局设计；以及 2026-11-15 SCU-LAN10 网络传输）  
 **版本权威**: `CHANGELOG.md` 首条 —— 本索引**不再复述版本号**：
 复述过的那一行曾停在 v1.16.0，跨了十来个发布而无人察觉。  
 **入口**: 想知道「改了这个要同步哪些文档」→ 直接看 [PROJECT_MAP.md](PROJECT_MAP.md)
@@ -146,6 +146,7 @@
 | [FT710Android/CLAUDE.md](FT710Android/CLAUDE.md) | 协议事实、PTT 安全铁律、构建与测试 | 开发者/代理 |
 | [FT710Android/BUILD_GUIDE.md](FT710Android/BUILD_GUIDE.md) | 工具链与构建步骤 | 开发者 |
 | [docs/superpowers/specs/2026-08-16-ft710-android-app-design.md](docs/superpowers/specs/2026-08-16-ft710-android-app-design.md) | Android 设计 spec | 架构师 |
+| [docs/superpowers/specs/2026-12-18-android-scope-watch-layout-design.md](docs/superpowers/specs/2026-12-18-android-scope-watch-layout-design.md) | **Android 频谱/瀑布对齐 esp32-watch 布局**（v1.1.37：自适应归一化、最新在上、2dp 行、三点标尺、TX 面板、设置精简） | 架构师/开发 |
 
 ### 📐 设计规范
 

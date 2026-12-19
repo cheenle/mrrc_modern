@@ -1,0 +1,115 @@
+# 安卓客户端频谱/瀑布对齐 esp32-watch 布局 —— 设计
+
+日期：2026-12-18
+状态：已实施（`FT710Android/`，**v1.1.37** / versionCode 40）
+参考实现：`~/HAM/mrrc-esp32/mrrc-watch/main/ui.c`（`draw_plot` / `draw_waterfall` /
+`draw_scale` / `draw_tx_panel` / `spec_frame`）
+
+## 1. 目标
+
+把 `FT710Android` 的 scope 面板（频谱迹线 + 瀑布 + 标尺 + 发射态）整套对齐
+**esp32-watch**（watch 的 scope 数学又来自 mrrc-touch）：
+
+- 顶部一行 `SPECTRUM SCOPE`（左）+ span（右，`100K` / `1M`）；
+- 上半区是频谱迹线（蓝色连续阶梯线，相邻列纵向连线、下沿暗蓝一像素、中心虚线标记）；
+- 3dp 间隙后是瀑布：**最新一行在最上**，每行固定 **2dp**，固定 Jet 64 级色表；
+- 底部频率标尺改为 watch 的**三点式**（左 = VFO − span/2、中 = VFO、右 = VFO + span/2，
+  格式 `MHz.kHz` 整数截断，如 `7.029`）；
+- 频谱与瀑布**共用**逐帧自适应归一化（每帧 p20 本底 + 跑动峰值 EMA），不再依赖
+  手工 Floor / Ceil / 配色 / 高度滑条；
+- 发射中整块中间区域换成 TX 面板（TRANSMIT / POWER / SWR / ID / VD / ALC），
+  标题行与标尺保留。
+
+## 2. 方案选择（用户定案 A）
+
+| 方案 | 内容 | 结果 |
+| --- | --- | --- |
+| **A（选定）** | 整套照搬：布局 + 迹线样式 + 瀑布方向/行高/Jet + 自适应归一化 + 三点标尺 + TX 面板；移除设置里的配色 / Floor / Ceil / Spec H / WF H | 观感与 watch 一致；设置页精简 5 项 |
+| B（未选） | 只搬布局（标题行/比例/最新在上/三点标尺/蓝线），保留现有固定 Floor/Ceil、配色与 Spec H/WF H 滑块 | 只像外壳，本底/亮度仍要手调 |
+
+## 3. 设计
+
+### 3.1 面板结构与尺寸（`Data/ScreenFit.kt`、`UI/ScreenMetrics.kt`）
+
+```
+标题行 SPECTRUM SCOPE .................. 100K     SCOPE_HEADER_DP = 12
+┌ 迹线（蓝色，占迹线+瀑布区 46%）──────────────────┐
+└──────────────────────────────────────────────────┘
+                 SCOPE_GAP_DP = 3
+┌ 瀑布（最新在上，固定 2dp/行，Jet 64 级）───────────┐
+└──────────────────────────────────────────────────┘
+7.029                7.079                7.129     SCOPE_SCALE_DP = 14
+```
+
+- `SPECTRUM_CHROME_DP = 12 + 3 + 14 = 29`（旧的 16 = 标尺 15 + 分隔 1）。
+- 面板总高 = `round(150 × spectrumScale(compact)) + 29`：
+  - 紧凑档 `spectrumScale = 0.74` → `111 + 29 = 140dp`；
+  - 标准档（平板）`1.0` → `150 + 29 = 179dp`。
+- 紧凑档只比接入前（133dp）多 7dp：`360×728` 仍一屏；横屏 `728×360` 滚动 30dp
+  （`ScreenFitTest` 上限 32dp）。所有尺寸仍由 `ScreenFit` 经 `LocalScreenMetrics` 下发。
+- 面板侧边留白 `SCOPE_SIDE_PAD_DP = 6`，瀑布行高 `SCOPE_ROW_HEIGHT_DP = 2`，
+  迹线占比 `SCOPE_TRACE_RATIO = 0.46`（watch 82:96 ≈ 0.46）。
+
+### 3.2 自适应归一化（`Spectrum/ScopeLevels.kt`，纯逻辑 JVM 单测）
+
+逐行照搬 watch 的 `spec_frame`：
+
+1. `ScopeColumns.mean(bins)` / `.max(bins)`：850 bins → 410 列；迹线用**列均值**、
+   瀑布用**列最大值**（瀑布是历史，均值会吞掉短促信号）。
+2. 对迹线列求 256 桶直方图，取累计到 `cols/5` 的值为 **p20 本底**；取列最大值为**当前峰**。
+3. EMA：`floor = (floor*3 + p20)/4`、`peak = (peak*7 + max)/8`；首帧直接使用实测值；
+   `peak - floor < 24` 时令 `peak = floor + 24`（防止底噪平稳时把噪声放大成满屏）。
+4. 迹线高度：`h = clamp((mean[x]-floor)/span, 0, 1)`，再按 `(old*3 + h)/4` 平滑（`TRACE_KEEP=3`）。
+5. 瀑布索引：`(max_col[x]-floor)*63/span` 夹到 `0..63`，喂固定的 Jet 64 级表（`JET64`）。
+   迹线与瀑布共用同一组 floor/peak → 「高」与「亮」表达同一件事。
+
+### 3.3 渲染（`Spectrum/WaterfallCanvas.kt`）
+
+- 单个 `Canvas` 画迹线 + 间隙 + 瀑布；点击回调按 x 比例 QSY（发射中由 TX 面板替换，不能点）。
+- 迹线：按 410 逻辑列画，每列从上一列高度纵向连到本列高度（不断线），蓝色
+  `ScopeTrace`（#3b82f6）主色 + 下沿 `ScopeTraceDim` 一行（2px 视觉厚度）；中心只画虚线标记。
+- 瀑布：`WaterfallRingBuffer` 仍是 410×120 环形位图，增量写新行；`WaterfallRing.visibleSlots`
+  按「最新在上」给出显示槽位（`head-1-r` 回绕）；每行固定 2dp 逐行贴图（不再把 120 行缩放进区域）。
+- 色表固定 Jet 64 级（`Palettes.argb("jet", i/63f)`，同一分段公式，无配色选择）。
+- 旧 Web 多刻度标尺 `FreqScaleCanvas` / `FreqScale.ticks/step/label` 删除；
+  `Data/FreqScale.kt` 只保留 watch 三点标尺的 `leftHz/rightHz/fmtMhz/spanLabel`。
+
+### 3.4 TX 面板与设置精简
+
+- `ScopeTxPanel`：`TRANSMIT`（左）+ `TX n s`（右）、POWER（大号橙字 + W）、
+  SWR（>2 红 / 否则绿）、ID / VD（仅在 `hasVdId` 时）、ALC。秒数由界面用
+  `mutableIntStateOf + LaunchedEffect` 自己计时（服务端状态没有 `tx_secs`）。
+- `SpectrumPanel` 不订阅 `vm.version`，TX 读数以原始类型参数传入（strong skipping 值比较，
+  避免每次状态刷新都重画瀑布）。
+- 设置页删除 配色 / Floor / Ceil / Spec H / WF H 五项；`UiPrefs` 不再收集这些偏好
+  （`SettingsStore` 旧键保留但不再读取）。
+
+## 4. 验证（Implementation outcome）
+
+- `./gradlew test assembleDebug lintDebug` 全绿；`assembleRelease` 构建 + 签名校验通过。
+- 新增/更新测试：
+  - `Spectrum/ScopeLevelsTest`：列均值/最大值、首帧 p20/peak 与 min-span、EMA、瀑布索引、
+    强信号跟踪；
+  - `Spectrum/WaterfallRingTest`：最新在上槽位与回绕；
+  - `Data/FreqScaleTest`：VFO±span/2、`fmtMhz` 截断、`spanLabel`；
+  - `Data/ScreenFitTest`：固定高度（140/179dp）、watch 布局常量、各档位预算；
+  - `UI/MainScreenComposeTest`：`SPECTRUM SCOPE` + `100K`、TX 面板文本；
+  - `UI/OneScreenFitTest`：360×728 一屏；横屏 728×360 滚 30dp（上限 32dp）。
+- 发布：APK `MRRC-Modern-v1.1.37-Android.apk`，9,455,538 bytes，
+  SHA-256 `ad496d69d5f9f48cec94e728557e6272dd762d2e94d127f0c8bfb7ac26ad7f00`；
+  官网上传 + 卡片更新已复核。未做真机安装验收。
+
+## 5. 主要文件
+
+| 文件 | 变更 |
+| --- | --- |
+| `Spectrum/ScopeLevels.kt` | 新增：列聚合 + 自适应归一化（floor/peak EMA、迹线高度、瀑布索引） |
+| `Spectrum/WaterfallCanvas.kt` | 重写：watch 迹线/瀑布渲染、JET64、行高与间隙参数 |
+| `Spectrum/WaterfallRing.kt` | `visibleSlots`（最新在上），移除旧的最旧在上下标数学 |
+| `Data/FreqScale.kt` | watch 三点标尺纯函数（旧的 Web 刻度函数删除） |
+| `Data/ScreenFit.kt` / `UI/ScreenMetrics.kt` | 固定面板高度与 watch 布局常量下发 |
+| `UI/MainScreen.kt` | `SpectrumPanel` 新布局、`ScopeHeader`、`ScopeScaleCanvas`、`ScopeTxPanel` |
+| `UI/UiPrefs.kt` / `UI/SettingsScreen.kt` | 移除 5 项 scope 偏好/控件 |
+| `UI/Theme.kt` | 新增 `ScopeTrace` / `ScopeTraceDim` / `ScopeMarker` 令牌 |
+| `FT710Android/CHANGELOG.md` | v1.1.37 条目 |
+| `FT710Android/CLAUDE.md`、`.agents/skills/android-app/SKILL.md` | 不变量、尺寸与发布事实同步 |

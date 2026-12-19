@@ -121,8 +121,10 @@ straight to the radio's LAN address (`192.168.x.x:8888`) or through Cloud Hub
 (`https://<callsign>.mrrc.vlsc.net/`, port 443).
 
 The app covers the same ground as the browser UI: frequency/mode/filter/ATT/PRE, VFO A/B and
-split, memory channels (6 slots — `MEM_CHANNEL_COUNT`), NR/NB/AN/COMP/ATU, RF power and gain sliders, FFT + waterfall
-with click-to-QSY, an arc S-meter, PWR/ALC/SWR/Id/Vd meters, touch-and-hold PTT with the same
+split, memory channels (6 slots — `MEM_CHANNEL_COUNT`), NR/NB/AN/COMP/ATU, RF power and gain sliders,
+an esp32-watch-style scope panel (adaptive floor/peak trace + newest-on-top 2 dp waterfall rows,
+three-point frequency scale, TX meters replace the plot while keying) with click-to-QSY,
+an arc S-meter, PWR/ALC/SWR/Id/Vd meters, touch-and-hold PTT with the same
 safety interlocks as the web client, server-side recordings, the optional ATR-1000 tuner row,
 the Cloud Hub onboarding wizard, and a foreground service so RX audio keeps running in the
 background. Two client-side behaviours worth knowing:
@@ -534,7 +536,7 @@ same server-side rules (a listen-only login is refused identically on all three)
 
 | Client | Stack | Covers | Notes |
 | --------- | ------- | -------- | ------- |
-| **Android** — `FT710Android/` | Kotlin + Jetpack Compose, `minSdk 26` (Android 8.0+), Opus via JNI/NDK | Frequency / mode / filter / ATT / PRE, VFO A/B + split, memory channels, the DSP toggles, RF power and gain sliders, FFT + waterfall with tap-to-QSY, arc S-meter, PWR/ALC/SWR/Id/Vd meters, hold-to-talk PTT, server-side recordings, the ATR-1000 row, Cloud Hub onboarding | Runs a foreground service so RX audio survives backgrounding. Since `/WSspectrum` costs ~180 MB/hour at 30 fps, the app **closes the spectrum channel when it goes to the background** and reopens it on return — RX audio, PTT and control are untouched, and a paused spectrum is deliberately excluded from the “am I connected” predicate so background RX can never be torn down by its own power saving |
+| **Android** — `FT710Android/` | Kotlin + Jetpack Compose, `minSdk 26` (Android 8.0+), Opus via JNI/NDK | Frequency / mode / filter / ATT / PRE, VFO A/B + split, memory channels, the DSP toggles, RF power and gain sliders, esp32-watch-style scope panel (adaptive trace + newest-on-top waterfall, TX panel while keying) with tap-to-QSY, arc S-meter, PWR/ALC/SWR/Id/Vd meters, hold-to-talk PTT, server-side recordings, the ATR-1000 row, Cloud Hub onboarding | Runs a foreground service so RX audio survives backgrounding. Since `/WSspectrum` costs ~180 MB/hour at 30 fps, the app **closes the spectrum channel when it goes to the background** and reopens it on return — RX audio, PTT and control are untouched, and a paused spectrum is deliberately excluded from the “am I connected” predicate so background RX can never be torn down by its own power saving |
 | **iOS** — `FT710Mobile/` | SwiftUI, iOS 17+, iPhone | Same control set over the same four channels | No public distribution yet; build from source — [docs/IOS_BUILD_GUIDE.md](docs/IOS_BUILD_GUIDE.md) |
 
 Both reach the server either directly on the LAN (`http://<host>:8888`) or through Cloud Hub, and both
@@ -694,6 +696,7 @@ The CI-V tests prove documented frame construction/parsing, command order, and a
 | [docs/IOS_OPUS_INTEGRATION.md](docs/IOS_OPUS_INTEGRATION.md) | iOS Opus status & TX enablement |
 | [docs/IOS_TESTING_GUIDE.md](docs/IOS_TESTING_GUIDE.md) | iOS testing guide |
 | [docs/superpowers/specs/2026-08-16-ft710-android-app-design.md](docs/superpowers/specs/2026-08-16-ft710-android-app-design.md) | FT710 Android App 设计 |
+| [docs/superpowers/specs/2026-12-18-android-scope-watch-layout-design.md](docs/superpowers/specs/2026-12-18-android-scope-watch-layout-design.md) | Android 频谱/瀑布对齐 esp32-watch 布局（v1.1.37） |
 | [FT710Android/CLAUDE.md](FT710Android/CLAUDE.md) | Android 客户端开发参考 |
 | [FT710Android/BUILD_GUIDE.md](FT710Android/BUILD_GUIDE.md) | Android 构建指南 |
 | [tests/README.md](tests/README.md) | Authoritative test-suite scope, totals and per-module breakdown |

@@ -48,6 +48,7 @@
 | `tools/support_receiver/**` + `deploy_support_receiver.sh` | AD-021 §9 | `test_support_receiver.py` | SDD 12.5.1、CHANGELOG |
 | `packaging/**` | AD-001、SDD 12 | `test_windows_packaging_files.py`、`test_rpi_packaging.py` | `mac_pack.md` / `win_pack.md` / `pi_pack.md`、安装指南 |
 | `packaging/box/**` + `linux/**`（W103D 通用电台盒子镜像 —— **只有部署层，尚未发版**） | SDD 12（部署形态）、14（V2.74） | `test_box_profiles.py`、`test_mrrc_radio.py`、`test_host_score.py` | `docs/w103d_pack.md`、`packaging/box/README.md`、AGENTS、README |
+| `FT710Android/**`（原生 Android 客户端） | `docs/superpowers/specs/2026-08-16-ft710-android-app-design.md`、`2026-10-22-android-landscape-design.md`、`2026-12-18-android-scope-watch-layout-design.md` | `FT710Android/app/src/test/**`（Gradle JVM）+ `src/testDebug` Robolectric 冒烟/一屏 | `FT710Android/CLAUDE.md`、`CHANGELOG.md`、`.agents/skills/android-app/SKILL.md`、README、网站 Android 卡片 |
 | `ft8/**`（FT8 工作模式；解码默认走快路径 `ft8/dsp/wsjt_fast.c`，按需级联到深路径 `ft8/engine/cascade.py`） | 规格 `docs/superpowers/specs/2026-10-13-ft8-fast-path-cascade-design.md`、计划 `docs/superpowers/plans/2026-10-13-ft8-fast-path-cascade.md`、SDD 09.9 / 13（R14、FT8 可行性行）、perf 分析 §9 | `tests/ft8/`（**pytest 专套件**，54 模块，`unittest discover` 收不到） | AGENTS（FT8 铁律）、`tests/README.md`（§FT8 Suite）、CHANGELOG、perf 分析 |
 
 ### 2.2 设计层
@@ -97,6 +98,7 @@
 | 新环境变量 | 12 | README 环境表、AGENTS、`DEPENDENCIES.md`（若是依赖相关） | `test_config.py` | — |
 | 音频/录音参数变化 | 12、13 | README、`AGENTS.md` | `test_audio.py`、`test_recorder*.py` | — |
 | 前端行为/缓存版本 | 09.7 | AGENTS（勿格式化清单） | 前端契约测试 | — |
+| Android 客户端行为/布局（独立版本线） | —（客户端不在 SDD 15 章内） | `FT710Android/CLAUDE.md`、`CHANGELOG.md`、`.agents/skills/android-app/SKILL.md`、设计 spec、README、网站 Android 卡片 | Gradle 测试（JVM + Robolectric） | 安卓版本随 APK/卡片释放，不并入桌面 app 版本规则 |
 | 新增 WebSocket 端点 | 05（鉴权 NFR）、10 | README、AGENTS | `test_server_security.py`、`test_server_ws_protocol.py` | — |
 | 打包/安装流程 | 12 | `mac_pack.md`/`win_pack.md`/`pi_pack.md`、`docs/w103d_pack.md`、安装指南 | `test_*_packaging*.py` | 规则通常已覆盖 |
 | 架构/能力变化（含图） | 对应章 + 14 | `PROJECT_MAP`、相关指南 | 相关测试 + `release_check` 图规则 | `release-artifacts.json` 的 `diagrams` 段（新图或新关键词） |

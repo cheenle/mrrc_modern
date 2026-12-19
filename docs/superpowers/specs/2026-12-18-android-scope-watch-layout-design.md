@@ -113,3 +113,4 @@
 | `UI/Theme.kt` | 新增 `ScopeTrace` / `ScopeTraceDim` / `ScopeMarker` 令牌 |
 | `FT710Android/CHANGELOG.md` | v1.1.37 条目 |
 | `FT710Android/CLAUDE.md`、`.agents/skills/android-app/SKILL.md` | 不变量、尺寸与发布事实同步 |
+| `FT710Android/docs/scope-watch-layout.md`、`ui-mockup-v1.1.37.svg`/`.png`、`docs/README.md` | 布局说明与当前 mockup（旧 v1.0.0/v1.1.0 留作历史） |

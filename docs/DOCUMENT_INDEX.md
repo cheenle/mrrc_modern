@@ -147,6 +147,8 @@
 | [FT710Android/BUILD_GUIDE.md](FT710Android/BUILD_GUIDE.md) | 工具链与构建步骤 | 开发者 |
 | [docs/superpowers/specs/2026-08-16-ft710-android-app-design.md](docs/superpowers/specs/2026-08-16-ft710-android-app-design.md) | Android 设计 spec | 架构师 |
 | [docs/superpowers/specs/2026-12-18-android-scope-watch-layout-design.md](docs/superpowers/specs/2026-12-18-android-scope-watch-layout-design.md) | **Android 频谱/瀑布对齐 esp32-watch 布局**（v1.1.37：自适应归一化、最新在上、2dp 行、三点标尺、TX 面板、设置精简） | 架构师/开发 |
+| [FT710Android/docs/scope-watch-layout.md](FT710Android/docs/scope-watch-layout.md) | Android 当前 scope 布局实现说明（设计图 `ui-mockup-v1.1.37.svg`/`.png`） | 开发者/设计 |
+| [FT710Android/docs/README.md](FT710Android/docs/README.md) | Android 文档与设计图索引（含 v1.0.0 / v1.1.0 历史 mockup、硬件 PTT 调研） | 开发者/设计 |
 
 ### 📐 设计规范
 

@@ -697,6 +697,7 @@ The CI-V tests prove documented frame construction/parsing, command order, and a
 | [docs/IOS_TESTING_GUIDE.md](docs/IOS_TESTING_GUIDE.md) | iOS testing guide |
 | [docs/superpowers/specs/2026-08-16-ft710-android-app-design.md](docs/superpowers/specs/2026-08-16-ft710-android-app-design.md) | FT710 Android App 设计 |
 | [docs/superpowers/specs/2026-12-18-android-scope-watch-layout-design.md](docs/superpowers/specs/2026-12-18-android-scope-watch-layout-design.md) | Android 频谱/瀑布对齐 esp32-watch 布局（v1.1.37） |
+| [FT710Android/docs/scope-watch-layout.md](FT710Android/docs/scope-watch-layout.md) · [mockup v1.1.37](FT710Android/docs/ui-mockup-v1.1.37.svg) | Android 当前 scope 面板说明与设计图（`FT710Android/docs/README.md` 为索引） |
 | [FT710Android/CLAUDE.md](FT710Android/CLAUDE.md) | Android 客户端开发参考 |
 | [FT710Android/BUILD_GUIDE.md](FT710Android/BUILD_GUIDE.md) | Android 构建指南 |
 | [tests/README.md](tests/README.md) | Authoritative test-suite scope, totals and per-module breakdown |

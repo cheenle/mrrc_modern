@@ -1324,7 +1324,7 @@ MT7663S 起得来 AP 但不发 beacon），引导改走 LAN 网页，本文件�
 
 ### 本轮新增（SunSDR2 DX 原生后端，2026-11-08）
 
-- **`test_sunsdr2dx_protocol.py` / `test_sunsdr2dx_dsp.py` / `test_sunsdr2dx_engine.py`**（179 项；2026-12-19 新增 WDSP 音频实际处理与慢初始化不阻塞事件循环两项先红后绿回归；SPAN 另有 lan_iq 下拉与拒绝不更新状态的跨模块回归）—
+- **`test_sunsdr2dx_protocol.py` / `test_sunsdr2dx_dsp.py` / `test_sunsdr2dx_engine.py`**（181 项；2026-12-19 新增 WDSP 音频实际处理与慢初始化不阻塞事件循环两项先红后绿回归；SPAN 另有 lan_iq 下拉与拒绝不更新状态的跨模块回归）—
   `backends/sunsdr/` 下三层纯逻辑与单 async UDP 引擎：抓包级协议编解码（14 字节控制帧、
   启动序列、0x1F00/0x1F01 遥测、24-bit IQ）、DSP（边带选择性解调、S 表、TX 软限幅）、
   引擎（双 socket 绑定后才 boot、PTT 释放先于关socket且抗取消、有界队列、四档速率）。

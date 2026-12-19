@@ -632,6 +632,24 @@ class WDSPAudioInsertionTests(unittest.TestCase):
         self.assertEqual(processor.sizes, [len(pcm) // 2])
 
 
+class HighRateAudioFilterTests(unittest.TestCase):
+    def test_audio_filters_are_designed_at_audio_rate(self):
+        demod = dsp.AudioDemodulator(sample_rate=768000)
+        self.assertEqual(len(demod._wfm_audio), 65)
+        self.assertEqual(len(demod._nfm_audio), 193)
+        self.assertEqual(len(demod._am_audio), 129)
+
+    def test_empty_resampler_output_does_not_enter_lfilter(self):
+        from unittest import mock
+
+        demod = dsp.AudioDemodulator(sample_rate=768000)
+        demod.set_mode("WFM")
+        with mock.patch.object(dsp, "lfilter", wraps=dsp.lfilter) as calls:
+            demod.demodulate(np.zeros(3200, dtype=np.complex64))
+        for call in calls.call_args_list:
+            self.assertTrue(call.args[2].size)
+
+
 class TXModulatorTests(unittest.TestCase):
     def _mod(self, **kw):
         return dsp.TXModulator(**kw)

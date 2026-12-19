@@ -352,7 +352,7 @@ class AudioDemodulator:
         am_ch = _fir_lowpass(6000.0, 2000.0, fs)
         self._am_ch = am_ch.astype(np.complex128)
         self._fir_am_ch = _FirFilter(self._am_ch)
-        am_audio = _fir_lowpass(5000.0, 1500.0, fs)
+        am_audio = _fir_lowpass(5000.0, 1500.0, float(self.audio_rate))
         self._am_audio = am_audio
         self._st_am_audio = np.zeros(len(am_audio) - 1, dtype=np.float64)
         # Envelope DC blocker: first-order IIR highpass @ 20 Hz with state
@@ -369,7 +369,7 @@ class AudioDemodulator:
         nfm_ch = _fir_lowpass(8000.0, 2500.0, fs)
         self._nfm_ch = nfm_ch.astype(np.complex128)
         self._fir_nfm_ch = _FirFilter(self._nfm_ch)
-        nfm_audio = _fir_lowpass(3400.0, 1000.0, fs)
+        nfm_audio = _fir_lowpass(3400.0, 1000.0, float(self.audio_rate))
         self._nfm_audio = nfm_audio
         self._st_nfm_audio = np.zeros(len(nfm_audio) - 1, dtype=np.float64)
 
@@ -377,7 +377,7 @@ class AudioDemodulator:
         self._wfm_ch = wfm_ch.astype(np.complex128)
         self._fir_wfm_ch = _FirFilter(self._wfm_ch)
         wfm_audio = _fir_lowpass(min(15000.0, 0.46 * float(self.audio_rate)),
-                                 3000.0, fs)
+                                 3000.0, float(self.audio_rate))
         self._wfm_audio = wfm_audio
         self._st_wfm_audio = np.zeros(len(wfm_audio) - 1, dtype=np.float64)
 
@@ -691,11 +691,14 @@ class AudioDemodulator:
         fs = float(self.sample_rate)
         n = x.size
         # Phase-continuous +IF shift: VFO at -IF_OFFSET -> 0 Hz.
-        dphi = 2.0 * math.pi * self.if_offset_hz / fs
-        k = np.arange(n, dtype=np.float64)
-        phases = self._lo_phase + dphi * k
-        self._lo_phase = float((phases[-1] + dphi) % (2.0 * math.pi))
-        bb = x.astype(np.complex128) * np.exp(1j * phases)
+        if self.if_offset_hz == 0.0:
+            bb = x
+        else:
+            dphi = 2.0 * math.pi * self.if_offset_hz / fs
+            k = np.arange(n, dtype=np.float64)
+            phases = self._lo_phase + dphi * k
+            self._lo_phase = float((phases[-1] + dphi) % (2.0 * math.pi))
+            bb = x.astype(np.complex128) * np.exp(1j * phases)
         if self._nb:
             bb = self._apply_noise_blanker(bb)
 
@@ -757,8 +760,6 @@ class AudioDemodulator:
             ch = self._fir_am_ch.filter(bb)
             band = ch
             env = np.abs(ch)
-            env, self._st_am_audio = lfilter(self._am_audio, [1.0], env,
-                                             zi=self._st_am_audio)
             env, zf = lfilter(self._am_dc_b, self._am_dc_a, env,
                               zi=[self._st_am_dc])
             self._st_am_dc = float(zf[0])
@@ -766,10 +767,10 @@ class AudioDemodulator:
         else:  # NFM / FM / WFM
             if mode == "WFM":
                 ch = self._fir_wfm_ch.filter(bb)
-                audio_lpf, st_audio = self._wfm_audio, "st_wfm_audio"
+                st_audio = "st_wfm_audio"
             else:
                 ch = self._fir_nfm_ch.filter(bb)
-                audio_lpf, st_audio = self._nfm_audio, "st_nfm_audio"
+                st_audio = "st_nfm_audio"
             band = ch
             # Polar discriminator: per-sample phase increment, wrapped to
             # (-pi, pi].  The last sample of the previous block seeds the
@@ -781,15 +782,23 @@ class AudioDemodulator:
             shifted[1:] = ch[:-1]
             audio = np.angle(ch * np.conj(shifted)).astype(np.float64)
             self._fm_prev = complex(ch[-1])
-            st = getattr(self, "_" + st_audio)
-            audio, new_st = lfilter(audio_lpf, [1.0], audio, zi=st)
-            setattr(self, "_" + st_audio, new_st)
 
         # S-meter from the passband (channel-filtered) IQ energy.
         self._update_s_meter(float(np.mean(np.abs(band) ** 2)), n)
 
         out = self._rs.resample_chunk(
             audio.astype(np.float32)).astype(np.float64)
+        if out.size == 0:
+            return b""
+        # Audio-rate FIRs are cheaper and independent of the IQ bandwidth.
+        if mode == "AM":
+            out, self._st_am_audio = lfilter(
+                self._am_audio, [1.0], out, zi=self._st_am_audio)
+        elif mode in ("NFM", "FM", "WFM"):
+            st_name = "_st_wfm_audio" if mode == "WFM" else "_st_nfm_audio"
+            taps = self._wfm_audio if mode == "WFM" else self._nfm_audio
+            out, new_st = lfilter(taps, [1.0], out, zi=getattr(self, st_name))
+            setattr(self, st_name, new_st)
 
         if mode in ("NFM", "FM", "WFM"):
             # Fixed de-normalization (NOT AGC — FM is constant-envelope, a

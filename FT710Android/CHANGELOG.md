@@ -2,6 +2,29 @@
 
 App 版本独立于服务端版本；全功能需服务端 ≥ v1.22（txhb 闸门），更低版本自动降级。
 
+## [1.1.46] — 2026-12-21
+
+### 🎛 手机版物理按键升级为车机版同款「多键映射」
+
+**功能**
+- 设置 →「硬件 PTT / 物理按键」→「按键映射」：可现场学习**音量键、侧键、蓝牙手咪**，
+  每个键独立选动作 —— PTT 按住说话 / PTT 点击切换、上一/下一记忆频道、步进 ±、下一波段、
+  下一模式（与车机版共用 `CarKeyAction` / `SettingsStore.carKeys` / `carStepHz` 与
+  `ServiceLocator` 的硬件按键动作分发；音量键不再只能单键 PTT）。
+- 手机端映射页 `HardwarePttKeysOverlay`（全屏页内浮层）：动作+键名列表、删除、步进切换
+  （10/100/1k/10k Hz）、「＋ 添加按键」→ 页内学习浮层 `HardwarePttLearnOverlay` → 选动作落盘；
+  系统热键警告 +「重新学习」；整页期间 `HardwarePtt.setKeyCapture(true)` 吞掉非导航键
+  （不改音量/不漏给系统），退后台/离开释放。
+- **旧单键「硬件 PTT」自动迁移**：启动时把 `hwPttEnabled && keyCode != 0` 的旧配置转为
+  映射表里的 `PttHold` / `PttToggle` 并停用旧单键路由（`CarKeyActions.migrateLegacySingleKey`），
+  老用户不丢已学的键。
+- 设置卡片改为：映射数量/入口、无障碍状态、旧「按下时唤醒并切到前台」开关（对所有映射键生效）、
+  支持说明；学习/选动作都在同一 Activity 窗口内完成（AlertDialog 独立窗口收不到物理键），
+  前台按键由 `MainActivity.dispatchKeyEvent` 先交给 `HardwarePtt.router`。
+
+**验证**：`./gradlew test lintDebug lintCar assembleDebug assembleRelease assembleCar` 全绿
+（新增 `HardwarePttKeysOverlayTest`、`CarKeysTest` 迁移用例）。
+
 ## [1.1.45] — 2026-12-21
 
 ### ⌨️ 前台硬件按键改在 `Activity.dispatchKeyEvent` 先过 Router

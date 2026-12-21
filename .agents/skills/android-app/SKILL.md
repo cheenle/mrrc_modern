@@ -74,7 +74,7 @@ cd FT710Android
 - ⚠️ **验证别信 curl 的 200**：别名被删后 nginx `open_file_cache` 仍会用**已删除文件的旧 inode** 回 200 + 旧内容（一直被访问就一直不失效）。判真伪要用 `ssh sha256sum` 看真实文件，或 curl 下载后核对 SHA。
 - 站点 nginx 开了 `open_file_cache`（valid 60s）：换文件后**必须** `systemctl reload nginx`，否则最长 60 秒仍在服务旧 inode（表现为"服务器文件已是新版、外网还回旧版"）。
 - 稳定别名 `MRRC-Modern-Android.apk`（手机版）与 `MRRC-Car-Android.apk`（车机版，独立包名 `com.hamradio.ft710android.car`）永远指向最新 APK，卡片文字滞后不影响下载；`publish-card.sh` 对两个别名都做自愈。
-- 版本号：`app/build.gradle.kts` 的 `versionCode`/`versionName` 递增（**当前 v1.1.45 / versionCode 48**；手机版与车机版共用同一版本号）；`CHANGELOG.md` 顶部加条目（中文，写"症状→根因→修法"）。
+- 版本号：`app/build.gradle.kts` 的 `versionCode`/`versionName` 递增（**当前 v1.1.46 / versionCode 49**；手机版与车机版共用同一版本号）；`CHANGELOG.md` 顶部加条目（中文，写"症状→根因→修法"）。
 
 ## 服务端协议事实（会咬人的那些）
 

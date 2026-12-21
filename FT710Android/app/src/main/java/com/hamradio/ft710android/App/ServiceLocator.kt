@@ -10,12 +10,14 @@ import com.hamradio.ft710android.Network.RecordingsApi
 import com.hamradio.ft710android.PTT.CarKeyAction
 import com.hamradio.ft710android.PTT.CarKeyActions
 import com.hamradio.ft710android.PTT.HardwarePtt
+import com.hamradio.ft710android.PTT.HardwarePttMode
 import com.hamradio.ft710android.PTT.PTTManager
 import com.hamradio.ft710android.Spectrum.SpectrumProcessor
 import com.hamradio.ft710android.ViewModel.MainViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -102,7 +104,18 @@ object ServiceLocator {
         scope.launch { settings.backgroundRx.collect { vm.setBackgroundRxPref(it) } }
         scope.launch { settings.hwPtt.collect { HardwarePtt.configure(it) } }
 
-        // 车机版：多键绑定表 + 调谐步进 → 硬件按键动作分发（手机版无绑定表，不会生效）。
+        // 手机版旧「单键硬件 PTT」→ 多键映射一次性迁移（保留已学键值/模式，停用旧单键路由）。
+        scope.launch {
+            val legacy = settings.hwPtt.first()
+            val keys = settings.carKeys.first()
+            val migrated = CarKeyActions.migrateLegacySingleKey(legacy, keys)
+            if (migrated != null) {
+                if (migrated.size != keys.size) settings.putCarKeys(migrated)
+                settings.putHwPttEnabled(false)
+            }
+        }
+
+        // 车机版/手机版共用：多键绑定表 + 调谐步进 → 硬件按键动作分发。
         var carStepHz = 1_000L
         scope.launch { settings.carStepHz.collect { carStepHz = it } }
         scope.launch { settings.carKeys.collect { HardwarePtt.configureCarKeys(it) } }

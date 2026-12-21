@@ -133,4 +133,19 @@ object CarKeyActions {
         val idx = modes.indexOf(current)
         return modes[(idx + 1).mod(modes.size)]
     }
+
+    /**
+     * 手机版旧「硬件 PTT」单键配置 → 多键映射的一次性迁移（v1.1.46）：
+     * 旧设置启用且有键值时把它合并进 `carKeys`（同 keyCode 已存在则不重复加入），
+     * 并把旧开关置 false 让单键路由停用。返回 null = 无需迁移。
+     */
+    fun migrateLegacySingleKey(
+        legacy: HardwarePttConfig,
+        keys: List<CarKeyBinding>,
+    ): List<CarKeyBinding>? {
+        if (!legacy.enabled || !legacy.hasKey) return null
+        if (keys.any { it.keyCode == legacy.keyCode }) return keys
+        val action = if (legacy.mode == HardwarePttMode.Tap) CarKeyAction.PttToggle else CarKeyAction.PttHold
+        return keys + CarKeyBinding(legacy.keyCode, legacy.scanCode, action)
+    }
 }

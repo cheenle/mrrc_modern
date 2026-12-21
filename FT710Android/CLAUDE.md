@@ -346,6 +346,13 @@ A:on F:1234 D:1184640 J:180 G:5.02 T:3 W:6200 E:0 Dr:0 Un:2 S:120 ch:R+ A+ T+ S+
   Dialog 是独立窗口，音量键/侧键事件到不了 `MainActivity.onKeyDown`（2026-12-21 手机端学不到音量键、
   PDC680 侧键学不到、键 300 闪烁的根因；车机版页内浮层正常）。浮层打开时
   `HardwarePtt.setKeyCapture(true)` 吞所有非导航键（退后台/离开释放），系统热键显示警告 + 重新学习。
+- **手机版多键映射（v1.1.46）**：手机设置 →「硬件 PTT / 物理按键」→「按键映射」复用**同一套**
+  `CarKeyAction`/`SettingsStore.carKeys`/`carStepHz` 与 `ServiceLocator` 动作分发（与车机版一致）。
+  入口 `UI/HardwarePttSection.kt`（只显示映射数量/无障碍/唤醒开关），页面
+  `UI/HardwarePttKeysOverlay.kt`（列表/删除/步进切换/添加 → `HardwarePttLearnOverlay` 页内学习 →
+  选动作浮层；整页 `setKeyCapture(true)` 直到离开，ON_STOP 释放）。旧单键 `hwPtt*` 启动时
+  通过 `CarKeyActions.migrateLegacySingleKey` 一次性迁入 `carKeys` 并 `putHwPttEnabled(false)`；
+  老用户不丢键。车机版 `CarKeysScreen` 保持自己的大字号界面，两者共用存储与路由。
 - **TX 语音与无功率（v1.1.44）**：`TxAudioCapture` 探测必须见非零样本才接受（全零 `UNPROCESSED`
   是车机数字死路 → 静音帧 → SSB 无功率）；循环用当前协程 `isActive`，LAZY job + finally 清空，
   失败后可重起。`MainViewModel.onPttGesture` 无麦克风权限直接拒绝键控（不再发静默载波）；

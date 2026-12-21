@@ -90,8 +90,8 @@ fun SettingsScreen(
     val listenOnly by vm.listenOnly.collectAsState()
     val diag by vm.diag.collectAsState()
     var showCloud by remember { mutableStateOf(false) }
-    // 学习硬件 PTT 按键的页内浮层（同一窗口；AlertDialog 窗口收不到 Activity 按键）
-    var showHwLearn by remember { mutableStateOf(false) }
+    // 手机版多键映射页（与车机版同一套 carKeys）：全屏页内浮层，不走独立窗口
+    var showHwMapping by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
     Column(
@@ -224,8 +224,7 @@ fun SettingsScreen(
                 settings = settings,
                 prefs = prefs,
                 scope = scope,
-                onNotice = vm::showNotice,
-                onOpenLearn = { showHwLearn = true },
+                onOpenMapping = { showHwMapping = true },
             )
         }
 
@@ -291,17 +290,11 @@ fun SettingsScreen(
         Spacer(Modifier.height(24.dp))
     }
 
-        if (showHwLearn) {
-            HardwarePttLearnOverlay(
-                onDismiss = { showHwLearn = false },
-                onConfirm = { keyCode, scanCode ->
-                    scope.launch {
-                        settings.putHwPttKey(keyCode, scanCode)
-                        settings.putHwPttEnabled(true)
-                    }
-                    showHwLearn = false
-                    vm.showNotice("硬件 PTT 已绑定：${keyLabel(keyCode, scanCode)}（按一下侧键试试）")
-                },
+        if (showHwMapping) {
+            HardwarePttKeysOverlay(
+                settings = settings,
+                prefs = prefs,
+                onBack = { showHwMapping = false },
             )
         }
     }

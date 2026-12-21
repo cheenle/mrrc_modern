@@ -19,11 +19,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -50,75 +48,52 @@ import com.hamradio.ft710android.App.PttAccessibilityService
 import com.hamradio.ft710android.Data.SettingsStore
 import com.hamradio.ft710android.PTT.CarKeyHotkeys
 import com.hamradio.ft710android.PTT.HardwarePtt
-import com.hamradio.ft710android.PTT.HardwarePttMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * 设置页「硬件 PTT」卡片：侧键 / 音量键 / 蓝牙手咪。
+ * 设置页「硬件 PTT / 物理按键」卡片（手机版）。
  *
- * 这里只做配置与学习，真正的按键处理在 `PTT/HardwarePtt.kt`（前台 `MainActivity.onKeyDown/onKeyUp`
- * + 后台 `PttAccessibilityService`）。学习页是 `SettingsScreen` 根部的**页内浮层**
- * (`HardwarePttLearnOverlay`)，不再用 AlertDialog —— Dialog 是独立窗口，键事件到不了
- * `MainActivity.onKeyDown`（手机端音量键 / PDC680 侧键学不到的根因，2026-12-21 客户反馈）。
+ * v1.1.46 起与车机版同一套**多键映射**（`CarKeyAction` / `SettingsStore.carKeys`）：
+ * 可把音量键、侧键、蓝牙手咪映射为 PTT 按住/点按、上一/下一记忆、步进±、下一波段/模式。
+ * 旧的单键「硬件 PTT」配置会在启动时由 `ServiceLocator` 一次性迁移进映射表，不丢已学的键。
+ * 学习页是页内浮层 `HardwarePttLearnOverlay`（不是 AlertDialog：Dialog 窗口收不到 Activity 按键）。
  */
 @Composable
 fun HardwarePttSection(
     settings: SettingsStore,
     prefs: UiPrefs,
     scope: CoroutineScope,
-    onNotice: (String) -> Unit,
-    onOpenLearn: () -> Unit,
+    onOpenMapping: () -> Unit,
 ) {
     val context = LocalContext.current
     val hw = prefs.hwPtt
     val a11yOn = rememberAccessibilityEnabled()
 
-    Section("硬件 PTT")
-    SwitchRowLocal("侧键 / 音量键发射", hw.enabled) { on ->
-        scope.launch { settings.putHwPttEnabled(on) }
-        if (on && !hw.hasKey) onOpenLearn() // 先开却没有键：直接把学习页弹出来
-    }
-
+    Section("硬件 PTT / 物理按键")
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .border(1.dp, MrrcColors.Border, RoundedCornerShape(8.dp))
+            .clickable { onOpenMapping() }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("hwPttMappingEntry"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("按键", fontSize = 13.sp, modifier = Modifier.weight(1f))
-        Text(
-            keyLabel(hw.keyCode, hw.scanCode),
-            color = if (hw.hasKey) MrrcColors.Accent else MrrcColors.TextMuted,
-            fontSize = 12.sp,
-        )
-        Spacer(Modifier.width(8.dp))
-        Box(
-            Modifier
-                .border(1.dp, MrrcColors.Border, RoundedCornerShape(6.dp))
-                .clickable { onOpenLearn() }
-                .padding(horizontal = 10.dp, vertical = 5.dp),
-        ) { Text(if (hw.hasKey) "重新学习" else "学习", color = MrrcColors.Accent, fontSize = 12.sp) }
-    }
-
-    Text("模式", fontSize = 11.sp, color = MrrcColors.TextSecondary, modifier = Modifier.fillMaxWidth())
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        FilterChip(
-            selected = hw.mode == HardwarePttMode.Hold,
-            onClick = { scope.launch { settings.putHwPttMode(HardwarePttMode.Hold) } },
-            label = { Text("按住说话", fontSize = 10.sp) },
-        )
-        FilterChip(
-            selected = hw.mode == HardwarePttMode.Tap,
-            onClick = { scope.launch { settings.putHwPttMode(HardwarePttMode.Tap) } },
-            label = { Text("点按切换", fontSize = 10.sp) },
-        )
-    }
-    if (hw.mode == HardwarePttMode.Tap) {
-        Text(
-            "点按模式：离开界面/息屏后可能再也解不开，只在对端设了 TX 超时兜底时使用",
-            color = MrrcColors.Warning,
-            fontSize = 10.sp,
-            modifier = Modifier.padding(top = 2.dp),
-        )
+        Column(Modifier.weight(1f)) {
+            Text("按键映射", fontSize = 13.sp)
+            Text(
+                if (prefs.carKeys.isEmpty()) {
+                    "未绑定 · 支持音量键 / 侧键 / 蓝牙手咪"
+                } else {
+                    "${prefs.carKeys.size} 个按键 · PTT 按住/点按、上下记忆、步进、波段/模式"
+                },
+                color = if (prefs.carKeys.isEmpty()) MrrcColors.TextMuted else MrrcColors.Accent,
+                fontSize = 11.sp,
+            )
+        }
+        Text("管理 ›", color = MrrcColors.Accent, fontSize = 12.sp)
     }
 
     // 无障碍只能由用户在系统里开，这里如实显示状态并跳转，绝不在 UI 上假装已开启
@@ -136,7 +111,7 @@ fun HardwarePttSection(
         Column(Modifier.weight(1f)) {
             Text("后台与息屏生效", fontSize = 13.sp)
             Text(
-                if (a11yOn) "无障碍服务已开启 ✓" else "未开启 — 目前只有 App 在前台时认这个键",
+                if (a11yOn) "无障碍服务已开启 ✓" else "未开启 — 目前只有 App 在前台时认这些键",
                 color = if (a11yOn) MrrcColors.Accent else MrrcColors.TextMuted,
                 fontSize = 10.sp,
             )
@@ -153,7 +128,8 @@ fun HardwarePttSection(
     }
 
     Text(
-        "支持侧键、音量键、蓝牙手咪与车机方向盘键；键值由「学习」现抓，不认固定码表。",
+        "支持音量键、侧键、蓝牙手咪：PTT 按住说话 / 点击切换、上一/下一记忆、步进±、下一波段 / 下一模式。" +
+            "键值由「学习」现抓，不认固定码表。",
         color = MrrcColors.TextMuted,
         fontSize = 10.sp,
         modifier = Modifier.padding(top = 2.dp),
@@ -161,17 +137,18 @@ fun HardwarePttSection(
 }
 
 /**
- * 学习 PTT 按键的页内浮层（同一 Activity 窗口）。
+ * 学习物理按键的页内浮层（同一 Activity 窗口）。
  *
- * 关键：必须盖在整个 SettingsScreen 上而不是 AlertDialog 里 —— Dialog 窗口会吃掉/分流键事件，
- * `MainActivity.onKeyDown` 收不到音量键和多数侧键（手机端「无法设置音量键为发射键」的根因）。
- * 同时 `HardwarePtt.setKeyCapture(true)` 吞掉学习期间的所有非导航键：音量键不会同时改音量，
- * 捕获后的多余连发事件也不会漏给系统触发应用。
+ * 关键：不要改回 AlertDialog —— Dialog 是独立窗口，音量键/侧键事件到不了
+ * `MainActivity.dispatchKeyEvent`（2026-12-21 客户反馈根因）。浮层默认自己管理
+ * `HardwarePtt.setKeyCapture(true)`；嵌在 `HardwarePttKeysOverlay` 里时传
+ * `manageCapture = false`，由外层在整张映射页期间持有吞键状态。
  */
 @Composable
 internal fun HardwarePttLearnOverlay(
     onDismiss: () -> Unit,
     onConfirm: (Int, Int) -> Unit,
+    manageCapture: Boolean = true,
 ) {
     val learned by HardwarePtt.learned.collectAsState()
     val owner = LocalLifecycleOwner.current
@@ -180,20 +157,20 @@ internal fun HardwarePttLearnOverlay(
     // 打开即「只识别、不发射」；退后台必须退出学习并释放吞键（否则在别的 App 里继续吞键）。
     DisposableEffect(owner) {
         HardwarePtt.learn()
-        HardwarePtt.setKeyCapture(true)
+        if (manageCapture) HardwarePtt.setKeyCapture(true)
         focus.clearFocus()
         val observer =
             LifecycleEventObserver { _, e ->
                 when (e) {
                     Lifecycle.Event.ON_RESUME -> {
                         HardwarePtt.learn()
-                        HardwarePtt.setKeyCapture(true)
+                        if (manageCapture) HardwarePtt.setKeyCapture(true)
                         focus.clearFocus()
                     }
 
                     Lifecycle.Event.ON_STOP -> {
                         HardwarePtt.cancelLearn()
-                        HardwarePtt.setKeyCapture(false)
+                        if (manageCapture) HardwarePtt.setKeyCapture(false)
                     }
 
                     else -> {
@@ -205,7 +182,7 @@ internal fun HardwarePttLearnOverlay(
         onDispose {
             owner.lifecycle.removeObserver(observer)
             HardwarePtt.cancelLearn()
-            HardwarePtt.setKeyCapture(false)
+            if (manageCapture) HardwarePtt.setKeyCapture(false)
         }
     }
     BackHandler(onBack = onDismiss)
@@ -214,7 +191,7 @@ internal fun HardwarePttLearnOverlay(
         Modifier
             .fillMaxSize()
             .background(MrrcColors.BgPrimary)
-            .clickable { /* 吃掉空白点击，避免误触底层设置页 */ }
+            .clickable { /* 吃掉空白点击，避免误触底层 */ }
             .padding(20.dp)
             .testTag("hwLearnOverlay"),
         contentAlignment = Alignment.Center,
@@ -274,7 +251,7 @@ internal fun HardwarePttLearnOverlay(
                 OutlinedButton(
                     onClick = {
                         HardwarePtt.learn()
-                        HardwarePtt.setKeyCapture(true)
+                        if (manageCapture) HardwarePtt.setKeyCapture(true)
                         focus.clearFocus()
                     },
                     modifier = Modifier.weight(1f).testTag("hwLearnRelearn"),

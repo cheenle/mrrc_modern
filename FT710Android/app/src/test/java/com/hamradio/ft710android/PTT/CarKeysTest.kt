@@ -107,4 +107,23 @@ class CarKeysTest {
         assertFalse(CarKeyHotkeys.isLikelySystemHotkey(131)) // 普通可学习键
         assertFalse(CarKeyHotkeys.isLikelySystemHotkey(66)) // ENTER
     }
+
+    @Test
+    fun `legacy single hardware ptt key migrates into multi-key map once`() {
+        val hold = HardwarePttConfig(enabled = true, keyCode = 131, scanCode = 87, mode = HardwarePttMode.Hold)
+        assertEquals(
+            listOf(CarKeyBinding(131, 87, CarKeyAction.PttHold)),
+            CarKeyActions.migrateLegacySingleKey(hold, emptyList()),
+        )
+        val tap = hold.copy(mode = HardwarePttMode.Tap)
+        assertEquals(
+            CarKeyAction.PttToggle,
+            CarKeyActions.migrateLegacySingleKey(tap, emptyList())!!.single().action,
+        )
+        // 同一个 keyCode 已在映射表里：不重复加，保持原动作
+        val existing = listOf(CarKeyBinding(131, 0, CarKeyAction.MemNext))
+        assertEquals(existing, CarKeyActions.migrateLegacySingleKey(hold, existing))
+        assertNull(CarKeyActions.migrateLegacySingleKey(hold.copy(enabled = false), emptyList()))
+        assertNull(CarKeyActions.migrateLegacySingleKey(HardwarePttConfig(), emptyList()))
+    }
 }

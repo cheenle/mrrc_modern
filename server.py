@@ -1609,7 +1609,8 @@ def _ws_token_protocol(headers) -> tuple[str, str]:
 
 async def _ws_accept(ws: WebSocket) -> None:
     """WS 端点统一的 accept：浏览器直连带子协议时回显它，其余保持 accept()。"""
-    protocol, _token = _ws_token_protocol(ws.headers)
+    headers = getattr(ws, "headers", None) or {}
+    protocol, _token = _ws_token_protocol(headers)
     if protocol:
         await ws.accept(subprotocol=protocol)
     else:

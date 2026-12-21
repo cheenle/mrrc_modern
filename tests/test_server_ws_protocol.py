@@ -353,12 +353,12 @@ class StateBroadcastLogicTests(unittest.TestCase):
     def test_static_assets_are_cache_busted_after_ui_changes(self):
         index_source = Path("static/index.html").read_text(encoding="utf-8")
         self.assertIn('ft710.css?v=29', index_source)
-        self.assertIn('ft710_main.js?v=48', index_source)
+        self.assertIn('ft710_main.js?v=49', index_source)
         self.assertIn('ft710_ui.js?v=60', index_source)
 
         sw_source = Path("static/sw.js").read_text(encoding="utf-8")
-        self.assertIn("const CACHE = 'mrrc-v72'", sw_source)
-        self.assertIn("'/ft710_main.js?v=48'", sw_source)
+        self.assertIn("const CACHE = 'mrrc-v73'", sw_source)
+        self.assertIn("'/ft710_main.js?v=49'", sw_source)
         self.assertIn("'/ft710_ui.js?v=60'", sw_source)
 
 
@@ -1849,13 +1849,14 @@ class RecordingsPanelContractTests(unittest.TestCase):
     #: is only a cache key if it changes when the file does.
     CACHED_ASSETS = {
     "ft710.css": (29, "d5b02bf7c965"),
-    "ft710_main.js": (48, "8ac9be110ac4"),
+    "ft710_main.js": (49, "e71c74de4497"),
     "ft710_ui.js": (60, "579e9bfcf2f8"),
     "modules/ptt_manager.js": (17, "b9724baf1479"),
     "modules/settings_manager.js": (16, "49b5ad76278f"),
-    "modules/atr1000.js": (5, "4228cc3ffa17"),
+    "modules/atr1000.js": (6, "ec26975ae8fb"),
     "modules/cloud_hub.js": (4, "1b1daa6e9972"),
     "modules/power_switch.js": (1, "604d8b78a743"),
+    "modules/p2p_transport.js": (1, "9471cb78c3ed"),
     }
 
     def test_every_cached_asset_version_tracks_its_content(self):

@@ -14,15 +14,16 @@ import kotlinx.serialization.json.Json
  */
 enum class CarKeyAction(
     val key: String,
+    val label: String,
 ) {
-    PttHold("ptt_hold"),
-    PttToggle("ptt_toggle"),
-    MemPrev("mem_prev"),
-    MemNext("mem_next"),
-    StepUp("step_up"),
-    StepDown("step_down"),
-    BandNext("band_next"),
-    ModeNext("mode_next"),
+    PttHold("ptt_hold", "PTT 按住说话"),
+    PttToggle("ptt_toggle", "PTT 点击切换"),
+    MemPrev("mem_prev", "上一记忆频道"),
+    MemNext("mem_next", "下一记忆频道"),
+    StepUp("step_up", "步进 +"),
+    StepDown("step_down", "步进 −"),
+    BandNext("band_next", "下一波段"),
+    ModeNext("mode_next", "下一模式"),
     ;
 
     val isPtt: Boolean get() = this == PttHold || this == PttToggle

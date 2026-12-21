@@ -215,7 +215,10 @@ fun SettingsScreen(
         SwitchRow("后台接收（退后台继续听）", prefs.backgroundRx) { scope.launch { settings.putBackgroundRx(it) } }
 
         // ── 物理 PTT（侧键 / 音量键 / 蓝牙咪）───────────────────
-        HardwarePttSection(settings = settings, prefs = prefs, scope = scope, onNotice = vm::showNotice)
+        // 车机版用新的多键映射（菜单 → 按键映射），隐藏手机版单键「硬件 PTT」区块
+        if (!BuildConfig.CAR_EDITION) {
+            HardwarePttSection(settings = settings, prefs = prefs, scope = scope, onNotice = vm::showNotice)
+        }
 
         // ── 入口（S7/S9）─────────────────────────────────────────
         Section("入口")

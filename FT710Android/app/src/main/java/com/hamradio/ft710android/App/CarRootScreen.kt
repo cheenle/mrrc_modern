@@ -102,10 +102,11 @@ fun CarRootScreen(
     var showFullSettings by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var autoMode by rememberSaveable { mutableStateOf(true) }
-    var credsLoaded by rememberSaveable { mutableStateOf(false) }
+    var credsLoaded by remember { mutableStateOf(false) }
     var savedHost by rememberSaveable { mutableStateOf("") }
     var savedPort by rememberSaveable { mutableStateOf("") }
-    var savedPw by rememberSaveable { mutableStateOf<String?>(null) }
+    // 密码不进 rememberSaveable（SavedState bundle 是明文）；重建时从 SettingsStore 重新读
+    var savedPw by remember { mutableStateOf<String?>(null) }
     var authEpoch by remember { mutableIntStateOf(0) }
     var retryTick by remember { mutableIntStateOf(0) }
     var resumeTick by remember { mutableIntStateOf(0) }

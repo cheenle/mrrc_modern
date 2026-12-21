@@ -47,9 +47,20 @@ interface LoginCredentials {
     )
 }
 
+/**
+ * 车机版菜单/按键映射页需要的偏好写入面（抽窄接口为了 Robolectric 可测：
+ * 完整 SettingsStore 一构造就会碰 AndroidKeyStore，而 Robolectric 没有它）。
+ */
+interface CarSettingsWriter {
+    suspend fun putCarKeys(list: List<CarKeyBinding>)
+    suspend fun putCarStepHz(v: Long)
+    suspend fun putScopeProfile(v: String)
+    suspend fun putMicGain(v: Int)
+}
+
 class SettingsStore(
     private val context: Context,
-) : LoginCredentials {
+) : LoginCredentials, CarSettingsWriter {
     private object Keys {
         val host = stringPreferencesKey("host")
         val port = stringPreferencesKey("port")
@@ -136,7 +147,7 @@ class SettingsStore(
 
     suspend fun putMicVol(v: Int) = edit { it[Keys.micVol] = v.coerceIn(0, 400) }
 
-    suspend fun putMicGain(v: Int) = edit { it[Keys.micGain] = v.coerceIn(0, 100) }
+    override suspend fun putMicGain(v: Int) = edit { it[Keys.micGain] = v.coerceIn(0, 100) }
 
     suspend fun putScopeTheme(v: String) = edit { it[Keys.scopeTheme] = v }
 
@@ -145,7 +156,7 @@ class SettingsStore(
     suspend fun putScopeCeil(v: Int) = edit { it[Keys.scopeCeil] = v.coerceIn(50, 255) }
 
     /** 写入前就归一化：非法/内部档位名不落盘，否则下次启动会把垃圾值推给连接层。 */
-    suspend fun putScopeProfile(v: String) = edit { it[Keys.scopeProfile] = SpectrumTiers.normalize(v) }
+    override suspend fun putScopeProfile(v: String) = edit { it[Keys.scopeProfile] = SpectrumTiers.normalize(v) }
 
     suspend fun putFftHeight(v: Int) = edit { it[Keys.fftHeight] = v.coerceIn(20, 120) }
 
@@ -170,9 +181,9 @@ class SettingsStore(
 
     suspend fun putHwPttWake(v: Boolean) = edit { it[Keys.hwPttWake] = v }
 
-    suspend fun putCarKeys(list: List<CarKeyBinding>) = edit { it[Keys.carKeys] = CarKeyMap.toJson(list) }
+    override suspend fun putCarKeys(list: List<CarKeyBinding>) = edit { it[Keys.carKeys] = CarKeyMap.toJson(list) }
 
-    suspend fun putCarStepHz(v: Long) = edit { it[Keys.carStepHz] = v.coerceIn(10L, 100_000L) }
+    override suspend fun putCarStepHz(v: Long) = edit { it[Keys.carStepHz] = v.coerceIn(10L, 100_000L) }
 
     private suspend fun edit(block: (MutablePreferences) -> Unit) {
         withContext(Dispatchers.IO) { context.dataStore.edit(block) }

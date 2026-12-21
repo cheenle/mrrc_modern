@@ -90,12 +90,20 @@ final class RadioViewModel: ObservableObject {
                 await MainActor.run {
                     if let tok = token, !tok.isEmpty {
                         self.connection.updateCredentials(password: tok)
-                        self.bindSockets()
+                        self.connection.discoverP2P(token: tok) { [weak self] in
+                            guard let self = self else { return }
+                            self.bindSockets()
+                            self.connection.connectAll()
+                            self.audioPlayback.start()
+                            self.audioCapture.prepare()
+                            self.startPing()
+                        }
+                    } else {
+                        self.connection.connectAll()
+                        self.audioPlayback.start()
+                        self.audioCapture.prepare()
+                        self.startPing()
                     }
-                    self.connection.connectAll()
-                    self.audioPlayback.start()
-                    self.audioCapture.prepare()
-                    self.startPing()
                 }
             } catch {
                 await MainActor.run {
@@ -155,16 +163,19 @@ final class RadioViewModel: ObservableObject {
 
                 if let tok = token, !tok.isEmpty {
                     self.connection.updateCredentials(password: tok)
-                    self.bindSockets()  // re-bind after socket recreation!
-                    self.connection.connectAll()
-                    self.audioCapture.prepare()
+                    self.connection.discoverP2P(token: tok) { [weak self] in
+                        guard let self = self else { return }
+                        self.bindSockets()  // re-bind after socket recreation!
+                        self.connection.connectAll()
+                        self.audioCapture.prepare()
+                    }
+                    Task.detached { [weak self] in
+                        self?.audioPlayback.start()
+                    }
                 } else {
                     self.state.connectionError = "认证失败，请检查密码"
                     self.state.powerOn = false  // Reset power state on auth failure
                 }
-            }
-            Task.detached { [weak self] in
-                self?.audioPlayback.start()
             }
         }.resume()
     }

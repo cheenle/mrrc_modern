@@ -9,6 +9,7 @@ final class WebSocketConnection: NSObject, @unchecked Sendable {
     private let serverHost: String
     private let reconnectDelay: TimeInterval = 3.0
     private var password: String?
+    private let authorization: String?
 
     private var task: URLSessionWebSocketTask?
     private var session: URLSession?
@@ -25,10 +26,12 @@ final class WebSocketConnection: NSObject, @unchecked Sendable {
         task?.state == .running && task?.closeCode == .invalid
     }
 
-    init(serverHost: String, endpoint: String, password: String? = nil) {
+    init(serverHost: String, endpoint: String, password: String? = nil,
+         authorization: String? = nil) {
         self.serverHost = serverHost
         self.endpoint = endpoint
         self.password = password
+        self.authorization = authorization
         super.init()
     }
 
@@ -69,10 +72,14 @@ final class WebSocketConnection: NSObject, @unchecked Sendable {
     private func makeSession() -> URLSession {
         let config = URLSessionConfiguration.default
         let scheme = "https"
-        config.httpAdditionalHeaders = [
+        var headers: [String: String] = [
             "Origin": "\(scheme)://\(serverHost)",
             "User-Agent": "FT710Mobile/1.0",
         ]
+        if let auth = authorization, !auth.isEmpty {
+            headers["Authorization"] = "Bearer \(auth)"
+        }
+        config.httpAdditionalHeaders = headers
         return URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }
 
@@ -83,7 +90,7 @@ final class WebSocketConnection: NSObject, @unchecked Sendable {
         let scheme = "wss"
         var urlStr = "\(scheme)://\(serverHost)\(endpoint)"
 
-        if let pass = password, !pass.isEmpty {
+        if authorization == nil, let pass = password, !pass.isEmpty {
             let encPass = pass.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? pass
             urlStr += "?token=\(encPass)"
         }

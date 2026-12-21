@@ -142,3 +142,122 @@ def local_ipv4() -> str:
         return ""
     finally:
         s.close()
+
+
+def _http_post(url: str, body: bytes, headers: dict, timeout: float = 3.0) -> str:
+    req = urllib.request.Request(url, data=body, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8", "replace")
+
+
+class UpnpIgd:
+    """一个 IGD 服务上的 SOAP 客户端；`post(url, body, headers, timeout)` 可注入。"""
+
+    def __init__(self, info: dict, *, post=None, timeout: float = 3.0, lease: int = 3600):
+        self.service_type = info["service_type"]
+        self.control_url = info["control_url"]
+        self._post = post or _http_post
+        self.timeout = timeout
+        self.lease = int(lease)
+
+    def _soap(self, action: str, args: dict[str, str]) -> ET.Element:
+        arg_xml = "".join(f"<{k}>{_xml_escape(str(v))}</{k}>" for k, v in args.items())
+        body = ENVELOPE.format(action=action, service=self.service_type, args=arg_xml).encode("utf-8")
+        headers = {
+            "Content-Type": 'text/xml; charset="utf-8"',
+            "SOAPACTION": f'"{self.service_type}#{action}"',
+        }
+        text = self._post(self.control_url, body, headers, self.timeout)
+        try:
+            root = ET.fromstring(text)
+        except ET.ParseError as exc:
+            raise UpnpError(-1, f"SOAP 响应无法解析: {exc}") from exc
+        for el in root.iter():
+            if _local(el.tag) == "UPnPError":
+                code, desc = -1, ""
+                for child in el:
+                    name = _local(child.tag)
+                    if name == "errorCode":
+                        try:
+                            code = int((child.text or "").strip())
+                        except ValueError:
+                            pass
+                    elif name == "errorDescription":
+                        desc = (child.text or "").strip()
+                raise UpnpError(code, desc or "UPnP error")
+        return root
+
+    def get_external_ip(self) -> str:
+        root = self._soap("GetExternalIPAddress", {})
+        return _text(root, "NewExternalIPAddress")
+
+    def add_mapping(self, external_port: int, internal_client: str, internal_port: int,
+                    description: str = "MRRC P2P", lease: int | None = None) -> None:
+        self._soap("AddPortMapping", {
+            "NewRemoteHost": "",
+            "NewExternalPort": str(int(external_port)),
+            "NewProtocol": "TCP",
+            "NewInternalPort": str(int(internal_port)),
+            "NewInternalClient": internal_client,
+            "NewEnabled": "1",
+            "NewPortMappingDescription": description,
+            "NewLeaseDuration": str(int(self.lease if lease is None else lease)),
+        })
+
+    def delete_mapping(self, external_port: int) -> None:
+        self._soap("DeletePortMapping", {
+            "NewRemoteHost": "",
+            "NewExternalPort": str(int(external_port)),
+            "NewProtocol": "TCP",
+        })
+
+    def verify_mapping(self, external_port: int) -> bool:
+        try:
+            root = self._soap("GetSpecificPortMappingEntry", {
+                "NewRemoteHost": "",
+                "NewExternalPort": str(int(external_port)),
+                "NewProtocol": "TCP",
+            })
+        except UpnpError as exc:
+            if exc.code == 714:
+                return False
+            raise
+        return bool(_text(root, "NewInternalClient"))
+
+
+_IPV6_LINE = re.compile(r"inet6\s+([0-9a-fA-F:]+)/(\d+)\s+.*scope global")
+
+
+def parse_ipv6_global(text: str, limit: int = 3) -> list[str]:
+    """从 `ip -o -6 addr show scope global` 的文本里取全局地址（跳过 temporary/deprecated）。"""
+    out: list[str] = []
+    for line in (text or "").splitlines():
+        if "temporary" in line or "deprecated" in line:
+            continue
+        m = _IPV6_LINE.search(line)
+        if not m:
+            continue
+        try:
+            ip = ipaddress.IPv6Address(m.group(1))
+        except ValueError:
+            continue
+        if not ip.is_global:
+            continue
+        if str(ip) not in out:
+            out.append(str(ip))
+        if len(out) >= limit:
+            break
+    return out
+
+
+def read_ipv6_addresses(runner=None, limit: int = 3) -> list[str]:
+    """Linux 盒子上的全局 IPv6 地址；命令失败/非 Linux 返回 []（调用方当作无 IPv6 候选）。"""
+    run = runner or subprocess.run
+    try:
+        proc = run(["ip", "-o", "-6", "addr", "show", "scope", "global"],
+                   capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if getattr(proc, "returncode", 1) != 0:
+        return []
+    return parse_ipv6_global(proc.stdout or "", limit=limit)

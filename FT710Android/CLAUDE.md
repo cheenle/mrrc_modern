@@ -333,4 +333,11 @@ A:on F:1234 D:1184640 J:180 G:5.02 T:3 W:6200 E:0 Dr:0 Un:2 S:120 ch:R+ A+ T+ S+
   `prefs.carKeys`/`carStepHz` 在 `UiPrefs`。
 - **约束**：不要给车机主屏加滚动/小按钮；改 `CarMetrics` 必跑 `CarMetricsTest` 与 `CarMainScreenTest`；
   依赖 `SettingsStore` 的车机 UI 测试走 `CarSettingsWriter` 窄接口（Robolectric 没有 AndroidKeyStore）。
+- **发布**：`release.sh --apk-only` 同时构建/上传手机版与车机版 APK：手机版
+  `MRRC-Modern-v<ver>-Android.apk` + 别名 `MRRC-Modern-Android.apk`；车机版
+  `MRRC-Car-v<ver>-Android.apk` + 别名 `MRRC-Car-Android.apk`（同一版本号、同一 release 密钥）。
+  `publish-card.sh` 维护官网 en/zh 页的 `<!-- android-download -->` 与
+  `<!-- android-car-download -->` 两个标记块以及 hero 安卓版本号；官网 Mobile Apps 区的
+  「MRRC 车机版」独立卡片与 hero 车机版按钮指向稳定别名 `MRRC-Car-Android.apk`。
+  两个别名前都带 `sha256sum` 自愈（全站 deploy 会删掉 downloads 里的 APK）。
 - 设计：`docs/superpowers/specs/2026-12-21-android-car-edition-design.md`。

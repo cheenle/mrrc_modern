@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 只更新线上 Android 下载卡片（en/zh 的 <!-- android-download --> 标记块 + hero 安卓按钮版本号）。
+# 只更新线上 Android 下载卡片（en/zh 的 <!-- android-download --> 手机版块 + <!-- android-car-download --> 车机版块 + hero 安卓按钮版本号）。
 #
 # 为什么这么做：站点页面同时承载 Windows/macOS 卡片，而全站 deploy.sh 会把另一条
 # 发布波的内容回退（2026-10-05 实测）。本脚本抓**线上当前页面**，只在本地补 Android
@@ -37,6 +37,13 @@ APK="$APP_DIR/dist/MRRC-Modern-v${VERSION}-Android.apk"
 SIZE=$(stat -f%z "$APK")
 SHA=$(shasum -a 256 "$APK" | awk '{print $1}')
 
+# 车机版（MRRC 车机版，独立包名 com.hamradio.ft710android.car）：
+# 同一版本号独立 APK，下载卡有单独的 <!-- android-car-download --> 标记块，别名 MRRC-Car-Android.apk。
+CAR_APK="$APP_DIR/dist/MRRC-Car-v${VERSION}-Android.apk"
+[ -f "$CAR_APK" ] || { echo "car artifact missing: $CAR_APK (先跑 release.sh --apk-only)"; exit 1; }
+CAR_SIZE=$(stat -f%z "$CAR_APK")
+CAR_SHA=$(shasum -a 256 "$CAR_APK" | awk '{print $1}')
+
 # ── 0) 稳定别名自愈 ────────────────────────────────────────────────────
 # 站点树与 Windows/macOS 发布波共用：对方的全站部署会**删掉** MRRC-Modern-Android.apk
 # （APK 在 .gitignore 里，不在他们的 checkout 中），并把页面卡片打回他们那份的旧版本号。
@@ -66,17 +73,40 @@ if [ "$ALIAS_SHA" != "$SHA" ]; then
   fi
 fi
 
+# ── 0b) 车机版稳定别名自愈（与手机版同一套：全站 deploy 也会删掉车机 APK 别名）────
+CAR_VERSIONED="MRRC-Car-v${VERSION}-Android.apk"
+CAR_STABLE="MRRC-Car-Android.apk"
+CAR_ALIAS_SHA=$(ssh -o ConnectTimeout=10 "$REMOTE_USER@$REMOTE_HOST" \
+  "sha256sum $REMOTE_DL/$CAR_STABLE 2>/dev/null | awk '{print \$1}'" 2>/dev/null || true)
+if [ "$CAR_ALIAS_SHA" != "$CAR_SHA" ]; then
+  echo "-- 车机版稳定别名缺失或不符（线上 ${CAR_ALIAS_SHA:-无}，应为 ${CAR_SHA:0:16}…）→ 修复"
+  CAR_VER_SHA=$(ssh -o ConnectTimeout=10 "$REMOTE_USER@$REMOTE_HOST" \
+    "sha256sum $REMOTE_DL/$CAR_VERSIONED 2>/dev/null | awk '{print \$1}'" 2>/dev/null || true)
+  if [ "$CAR_VER_SHA" = "$CAR_SHA" ]; then
+    ssh "$REMOTE_USER@$REMOTE_HOST" \
+      "cd $REMOTE_DL && sudo cp -p $CAR_VERSIONED $CAR_STABLE && sudo chown www-data:www-data $CAR_STABLE && sudo chmod 644 $CAR_STABLE"
+    echo "   已从服务器上的 $CAR_VERSIONED 复制回车机版别名"
+  else
+    [ -f "$APP_DIR/dist/$CAR_STABLE" ] || cp "$CAR_APK" "$APP_DIR/dist/$CAR_STABLE"
+    scp "$CAR_APK" "$APP_DIR/dist/$CAR_STABLE" "$REMOTE_USER@$REMOTE_HOST:~/"
+    ssh "$REMOTE_USER@$REMOTE_HOST" \
+      "sudo mv ~/$CAR_VERSIONED ~/$CAR_STABLE $REMOTE_DL/ && sudo chown www-data:www-data $REMOTE_DL/$CAR_VERSIONED $REMOTE_DL/$CAR_STABLE && sudo chmod 644 $REMOTE_DL/$CAR_VERSIONED $REMOTE_DL/$CAR_STABLE"
+    echo "   已从本地 dist 重新上传车机版（版本化 + 别名）"
+  fi
+fi
+
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-echo "== Android 卡片 v$VERSION · $(printf '%s' "$SIZE") bytes · $SHA =="
+echo "== Android 卡片 v$VERSION · 手机版 $(printf '%s' "$SIZE") bytes · $SHA · 车机版 $(printf '%s' "$CAR_SIZE") bytes · $CAR_SHA =="
 curl -fsS -o "$TMP/index.html" "$BASE_URL/index.html"
 curl -fsS -o "$TMP/zh.html"    "$BASE_URL/zh/index.html"
 
-python3 - "$TMP" "$VERSION" "$SIZE" "$SHA" <<'PY'
+python3 - "$TMP" "$VERSION" "$SIZE" "$SHA" "$CAR_SIZE" "$CAR_SHA" <<'PY'
 import os
 import re, sys
-tmp, version, size, sha = sys.argv[1:5]
+tmp, version, size, sha, car_size, car_sha = sys.argv[1:7]
 mb = f"{int(size) / 1048576:.1f} MB"
+car_mb = f"{int(car_size) / 1048576:.1f} MB"
 
 # 可选的本版额外提醒（例：2026-10-18 换签名密钥，已装旧版必须卸载重装）。
 # 用环境变量传，空则不加；下一版不带该变量，卡片自动回到标准文案。
@@ -86,7 +116,23 @@ NOTE_EXTRA_ZH = os.environ.get("CARD_NOTE_ZH", "").strip()
 def with_extra(note, extra):
     return f"{note}<br>{extra}" if extra else note
 
-def patch(path, prefix, label, note):
+def car_block(prefix, lang):
+    if lang == "zh":
+        car_label = f"下载车机版 APK v{version}（Android 8.0+）"
+        car_note = (f"MRRC-Car-v{version}-Android.apk · {car_mb} · SHA-256 <code>{car_sha}</code><br>"
+                    "独立应用（与手机版共存）；安装：系统设置允许「安装未知应用」后点开 APK。")
+    else:
+        car_label = f"Download Car Edition APK v{version} (Android 8.0+)"
+        car_note = (f"MRRC-Car-v{version}-Android.apk · {car_mb} · SHA-256 <code>{car_sha}</code><br>"
+                    "Install: allow “install unknown apps”, then open the APK. Separate app — installs alongside the phone client.")
+    return (
+        "<!-- android-car-download:start -->\n"
+        f'<p><a class="btn btn-primary btn-large" href="{prefix}MRRC-Car-Android.apk">{car_label}</a></p>\n'
+        f'<p style="color: var(--scope-text-muted); font-size: 0.85rem; margin-top: .5rem;">{car_note}</p>\n'
+        "<!-- android-car-download:end -->"
+    )
+
+def patch(path, prefix, label, note, lang):
     html = open(path, encoding="utf-8").read()
     block = (
         "<!-- android-download:start -->\n"
@@ -100,6 +146,11 @@ def patch(path, prefix, label, note):
     if not pat.search(html):
         sys.exit(f"marker block not found in {path}")
     html = pat.sub(block, html)
+    carpat = re.compile(r"<!-- android-car-download:start -->.*?<!-- android-car-download:end -->", re.S)
+    if not carpat.search(html):
+        sys.exit(f"car marker block not found in {path}")
+    cb = car_block(prefix, lang)
+    html = carpat.sub(lambda _: cb, html)
     hero = re.compile(r'(<i class="fab fa-android"></i>\s*[^<]*?v)\d+\.\d+\.\d+')
     if not hero.search(html):
         sys.exit(f"hero android button not found in {path}")
@@ -107,9 +158,9 @@ def patch(path, prefix, label, note):
     open(path, "w", encoding="utf-8").write(html)
 
 patch(f"{tmp}/index.html", "downloads/", f"Download APK v{version} (Android 8.0+)",
-      with_extra("Install: allow “install unknown apps”, then open the APK.", NOTE_EXTRA_EN))
+      with_extra("Install: allow “install unknown apps”, then open the APK.", NOTE_EXTRA_EN), "en")
 patch(f"{tmp}/zh.html", "../downloads/", f"下载 APK v{version}（Android 8.0+）",
-      with_extra("安装：系统设置允许「安装未知应用」后点开 APK。", NOTE_EXTRA_ZH))
+      with_extra("安装：系统设置允许「安装未知应用」后点开 APK。", NOTE_EXTRA_ZH), "zh")
 print("patched (只有 Android 行被改写)")
 PY
 
@@ -142,7 +193,9 @@ diff -q "$TMP/index.html" "$TMP/live-en.html" >/dev/null || { echo "en page mism
 diff -q "$TMP/zh.html" "$TMP/live-zh.html" >/dev/null || { echo "zh page mismatch"; exit 1; }
 LIVE_SHA=$(curl -fsS "$BASE_URL/downloads/MRRC-Modern-Android.apk?verify=$(date +%s)" | shasum -a 256 | awk '{print $1}')
 [ "$LIVE_SHA" = "$SHA" ] || { echo "APK sha mismatch: card=$SHA live=$LIVE_SHA"; exit 1; }
-echo "== Android 卡片 v$VERSION 已上线，且 APK 线上 SHA 与卡片一致（其他内容未动）=="
+LIVE_CAR_SHA=$(curl -fsS "$BASE_URL/downloads/MRRC-Car-Android.apk?verify=$(date +%s)" | shasum -a 256 | awk '{print $1}')
+[ "$LIVE_CAR_SHA" = "$CAR_SHA" ] || { echo "CAR APK sha mismatch: card=$CAR_SHA live=$LIVE_CAR_SHA"; exit 1; }
+echo "== Android 卡片 v$VERSION 已上线（手机版 + 车机版），且 APK 线上 SHA 与卡片一致（其他内容未动）=="
 
 # ── 3) 回写仓库里的卡片（否则地雷会在下一次发布时重新埋上）────────────
 # 本脚本原本只补**线上**页面（故意的：避开与 Windows/macOS 发布波共用站点树的冲突），
@@ -152,15 +205,32 @@ echo "== Android 卡片 v$VERSION 已上线，且 APK 线上 SHA 与卡片一致
 # 所以线上核完就把仓库这一半补齐，让下一次 deploy 对 Android 变成无操作。
 # 用与上面 patch() 逐字相同的块构造，所以两边收敛到字节一致。
 if [ -f "$WEBSITE_DIR/index.html" ] && [ -f "$WEBSITE_DIR/zh/index.html" ]; then
-  python3 - "$WEBSITE_DIR" "$VERSION" "$SIZE" "$SHA" <<'PY'
+  python3 - "$WEBSITE_DIR" "$VERSION" "$SIZE" "$SHA" "$CAR_SIZE" "$CAR_SHA" <<'PY'
 import os
 import re, sys
-site, version, size, sha = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+site, version, size, sha, car_size, car_sha = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], int(sys.argv[5]), sys.argv[6]
 mb = f"{size / 1048576:.1f} MB"
+car_mb = f"{car_size / 1048576:.1f} MB"
 NOTE_EXTRA_EN = os.environ.get("CARD_NOTE_EN", "").strip()
 NOTE_EXTRA_ZH = os.environ.get("CARD_NOTE_ZH", "").strip()
 
-def patch(path, prefix, label, install):
+def car_block(prefix, lang):
+    if lang == "zh":
+        car_label = f"下载车机版 APK v{version}（Android 8.0+）"
+        car_note = (f"MRRC-Car-v{version}-Android.apk · {car_mb} · SHA-256 <code>{car_sha}</code><br>"
+                    "独立应用（与手机版共存）；安装：系统设置允许「安装未知应用」后点开 APK。")
+    else:
+        car_label = f"Download Car Edition APK v{version} (Android 8.0+)"
+        car_note = (f"MRRC-Car-v{version}-Android.apk · {car_mb} · SHA-256 <code>{car_sha}</code><br>"
+                    "Install: allow “install unknown apps”, then open the APK. Separate app — installs alongside the phone client.")
+    return (
+        "<!-- android-car-download:start -->\n"
+        f'<p><a class="btn btn-primary btn-large" href="{prefix}MRRC-Car-Android.apk">{car_label}</a></p>\n'
+        f'<p style="color: var(--scope-text-muted); font-size: 0.85rem; margin-top: .5rem;">{car_note}</p>\n'
+        "<!-- android-car-download:end -->"
+    )
+
+def patch(path, prefix, label, install, lang):
     extra = NOTE_EXTRA_EN if prefix == "downloads/" else NOTE_EXTRA_ZH
     if extra:
         install = f"{install}<br>{extra}"
@@ -178,6 +248,11 @@ def patch(path, prefix, label, install):
     if not pat.search(html):
         sys.exit(f"marker block not found in {path}")
     html = pat.sub(lambda _: block, html)   # lambda：不让 re 解释 SHA/文本里的反斜杠
+    carpat = re.compile(r"<!-- android-car-download:start -->.*?<!-- android-car-download:end -->", re.S)
+    if not carpat.search(html):
+        sys.exit(f"car marker block not found in {path}")
+    cb = car_block(prefix, lang)
+    html = carpat.sub(lambda _: cb, html)
     hero = re.compile(r'(<i class="fab fa-android"></i>\s*[^<]*?v)\d+\.\d+\.\d+')
     if not hero.search(html):
         sys.exit(f"hero android button not found in {path}")
@@ -186,11 +261,11 @@ def patch(path, prefix, label, install):
     print(f"   repo synced: {path}")
 
 patch(f"{site}/index.html", "downloads/", f"Download APK v{version} (Android 8.0+)",
-      "Install: allow \u201cinstall unknown apps\u201d, then open the APK.")
+      "Install: allow \u201cinstall unknown apps\u201d, then open the APK.", "en")
 patch(f"{site}/zh/index.html", "../downloads/", f"\u4e0b\u8f7d APK v{version}\uff08Android 8.0+\uff09",
-      "\u5b89\u88c5\uff1a\u7cfb\u7edf\u8bbe\u7f6e\u5141\u8bb8\u300c\u5b89\u88c5\u672a\u77e5\u5e94\u7528\u300d\u540e\u70b9\u5f00 APK\u3002")
+      "\u5b89\u88c5\uff1a\u7cfb\u7edf\u8bbe\u7f6e\u5141\u8bb8\u300c\u5b89\u88c5\u672a\u77e5\u5e94\u7528\u300d\u540e\u70b9\u5f00 APK\u3002", "zh")
 PY
-  echo "-- 仓库里的两页 Android 卡片已追平 v${VERSION}（记得在主仓提交这两页；"
+  echo "-- 仓库里的两页 Android 卡片（手机版 + 车机版）已追平 v${VERSION}（记得在主仓提交这两页；"
   echo "   不提交也不会影响线上，但下次从干净 checkout 部署就又会降级）--"
 else
   echo "-- 找不到站点树 ${WEBSITE_DIR}，跳过仓库回写（线上已正确，不影响下载）--"

@@ -21,6 +21,8 @@ App 版本独立于服务端版本；全功能需服务端 ≥ v1.22（txhb 闸�
 - 自动登录与自动重连（`CarRootScreen` + `CarRetryPolicy`）：启动有保存凭据直接连接（不显示登录页）；
   网络类失败按 1→2→4→8→15→30s 退避自动重试，401/429 停止并提示；主屏掉线自动重连（先强制释放 PTT）；
   回前台/亮屏立即重试；手动断开后不自连。
+- 官网下载页新增独立 App 下载卡「MRRC 车机版」与 hero「车机版 APK」按钮：稳定别名
+  `MRRC-Car-Android.apk`（版本化 `MRRC-Car-v<ver>-Android.apk`）；与手机版共存，同版本号发布。
 - 物理按键映射（`CarKeys` + `HardwarePttRouter` 扩展）：现场学习方向盘/面板/蓝牙键 →
   动作（PTT 按住/点击切换、上一/下一记忆、步进±、下一波段、下一模式）；音量键保留给系统；
   后台/息屏复用 `PttAccessibilityService`，学习时不发射、双路径去重、服务中断补释放。

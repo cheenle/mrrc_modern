@@ -31,8 +31,11 @@
   - `BuildConfig.CAR_EDITION = true`（debug/release 为 false）；版本号与手机版共用
     `versionCode` / `versionName`。
 - `app/src/car/res/values/strings.xml` 覆盖 `app_name = "MRRC 车机版"`。
-- 构建命令：`./gradlew assembleCar` → `app/build/outputs/apk/car/app-car.apk`；
-  只本地安装，不发布官网下载卡，不改 `release.sh`。
+- 构建命令：`./gradlew assembleCar` → `app/build/outputs/apk/car/app-car.apk`。
+  （2026-12-21 发布时用户要求把它作为一个新 App 发到官网下载页：`release.sh --apk-only`
+  同时构建/上传 `MRRC-Car-v<ver>-Android.apk` + 稳定别名 `MRRC-Car-Android.apk`；
+  `publish-card.sh` 维护官网 en/zh 页的 `<!-- android-car-download -->` 标记块与 hero
+  「车机版 APK」按钮；手机版下载链路不变。）
 - 所有车机代码放 `src/main`，以 `BuildConfig.CAR_EDITION` 在入口分流，
   这样 debug 变体的 Robolectric 测试也能覆盖车机界面（`src/testDebug`）。
 - `MainActivity`：`CAR_EDITION` 时锁 `SCREEN_ORIENTATION_SENSOR_LANDSCAPE`，

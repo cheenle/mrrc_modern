@@ -57,6 +57,15 @@ class DiscoveryTests(unittest.TestCase):
                                                fetch=lambda url: IGD_XML))
 
 
+class GatewayParseTests(unittest.TestCase):
+    def test_parse_default_gateway_from_proc_route(self):
+        text = ("Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"
+                "eth1\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\n"
+                "eth1\t0001A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF\n")
+        self.assertEqual(p2p_nat.parse_default_gateway(text), "192.168.1.1")
+        self.assertEqual(p2p_nat.parse_default_gateway(""), "")
+
+
 class PublicIpTests(unittest.TestCase):
     def test_public_unicast_only(self):
         self.assertTrue(p2p_nat.is_public_ipv4("8.8.8.8"))

@@ -7,6 +7,8 @@ from __future__ import annotations
 import ipaddress
 import re
 import socket
+import struct
+from pathlib import Path
 import subprocess
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -58,19 +60,46 @@ def is_public_ipv4(text: str) -> bool:
     return bool(ip.is_global and not ip.is_multicast and not ip.is_unspecified)
 
 
+def parse_default_gateway(route_text: str) -> str:
+    """`/proc/net/route` → default gateway IPv4（拿不到返回空串）。"""
+    for line in (route_text or "").splitlines()[1:]:
+        parts = line.split()
+        if len(parts) >= 3 and parts[1] == "00000000":
+            try:
+                return socket.inet_ntoa(struct.pack("<L", int(parts[2], 16)))
+            except (ValueError, struct.error):
+                continue
+    return ""
+
+
+def default_gateway_ipv4() -> str:
+    try:
+        text = Path("/proc/net/route").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    return parse_default_gateway(text)
+
+
 def _ssdp_locations(timeout: float = 2.0) -> list[str]:
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.settimeout(timeout)
     locs: list[str] = []
+    # 有些家宽/中继拓扑下组播 M-SEARCH 会丢（例如盒子上游是 Wi-Fi 中继），
+    # 但网关本机对单播 M-SEARCH 一定答——两者都问，发现才不靠运气。
+    targets = [SSDP_ADDR]
+    gw = default_gateway_ipv4()
+    if gw:
+        targets.append((gw, 1900))
     try:
         for st in IGD_SEARCH_TARGETS:
             msg = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\n"
                    "MAN: \"ssdp:discover\"\r\nMX: 1\r\n"
                    f"ST: {st}\r\n\r\n")
-            try:
-                sock.sendto(msg.encode("ascii"), SSDP_ADDR)
-            except OSError:
-                pass
+            for target in targets:
+                try:
+                    sock.sendto(msg.encode("ascii"), target)
+                except OSError:
+                    pass
         while True:
             try:
                 data, _addr = sock.recvfrom(65507)

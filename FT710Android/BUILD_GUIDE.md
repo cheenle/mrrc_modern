@@ -39,6 +39,8 @@ cd FT710Android
 ./gradlew assembleDebug                 # 出 app/build/outputs/apk/debug/app-debug.apk
 ./gradlew test assembleDebug lintDebug  # CI 门槛：JVM 单测 + 编译 + lint
 ./gradlew installDebug                  # 真机安装（需 USB 调试）
+./gradlew assembleCar                   # 车机版 MRRC 车机版：app/build/outputs/apk/car/app-car.apk
+                                        # （包名 com.hamradio.ft710android.car，与手机版共存）
 ```
 
 ## 3. 真机连接

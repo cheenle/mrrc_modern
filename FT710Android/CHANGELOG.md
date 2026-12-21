@@ -2,6 +2,34 @@
 
 App 版本独立于服务端版本；全功能需服务端 ≥ v1.22（txhb 闸门），更低版本自动降级。
 
+## [1.1.42] — 2026-12-21
+
+### 🚗 新增「MRRC 车机版」（`car` 构建类型，与手机版共存）
+
+**背景**：1280×720 安卓车机上跑手机版横屏布局时字和按钮太小、每次上车要手动开 App/登录、没有方向盘/面板/蓝牙键交互。
+
+**新增**：
+- `car` 构建类型：`./gradlew assembleCar` → `app/build/outputs/apk/car/app-car.apk`，包名
+  `com.hamradio.ft710android.car`，应用名「MRRC 车机版」，与手机版共存；手机版 `assembleRelease`
+  与 `release.sh` 产物路径不变。
+- 驾驶仪表盘主屏（`CarMainScreen`）：1280×720 基准按 `CarMetrics` 缩放、一屏无滚动：
+  超大频率（点击弹数字键盘，`FreqInput` 解析）/ 波段·模式·RX-TX·连接状态 / 大 S 表 /
+  6 个记忆大格 3×2（单击回放、长按保存/清除）/ AF 音量（− 滑块 +）/ 大频谱瀑布
+  （复用 `WaterfallCanvas`/`ScopeLevels`，点按 QSY、TX 切大号 TX 面板）/ `[CQ][TUNE][超大 PTT]`。
+- `⚙` 菜单（`CarMenu`）：模式、波段、步进（持久化）、滤波、ATU、ATT/PRE、NR/NB/AN/COMP、
+  RF 功率、麦克风增益、SPAN/SPD/流量档、录音、ATR 调谐、按键映射、完整设置、断开连接。
+- 自动登录与自动重连（`CarRootScreen` + `CarRetryPolicy`）：启动有保存凭据直接连接（不显示登录页）；
+  网络类失败按 1→2→4→8→15→30s 退避自动重试，401/429 停止并提示；主屏掉线自动重连（先强制释放 PTT）；
+  回前台/亮屏立即重试；手动断开后不自连。
+- 物理按键映射（`CarKeys` + `HardwarePttRouter` 扩展）：现场学习方向盘/面板/蓝牙键 →
+  动作（PTT 按住/点击切换、上一/下一记忆、步进±、下一波段、下一模式）；音量键保留给系统；
+  后台/息屏复用 `PttAccessibilityService`，学习时不发射、双路径去重、服务中断补释放。
+
+**验证**：`./gradlew test assembleDebug lintDebug assembleCar` 全绿（含新增 `CarMetricsTest`、
+`CarRetryPolicyTest`、`CarKeysTest`、`HardwarePttCarKeysTest`、`CarMainScreenTest`、`CarMenuTest`）；
+`CarScreenshotTest` 生成 1280×720 RX/TX 截图到 `app/build/screenshots/`。
+真机验收（车机 1280×720）：自动登录/断网重连、记忆大格、频谱 QSY、大 PTT、物理键映射、只读隐藏发射。
+
 ## [1.1.41] — 2026-12-19
 
 ### 🎚 恢复「Floor / Ceil」滑块

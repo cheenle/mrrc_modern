@@ -55,10 +55,11 @@ private fun CarDialogScaffold(
     m: CarMetrics,
     widthFraction: Float = 0.68f,
     tag: String,
+    onDismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     Dialog(
-        onDismissRequest = { /* 由内部按钮/返回关闭；点击外部不误触 */ },
+        onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(
@@ -105,7 +106,7 @@ fun CarFreqDialog(
         }
     }
 
-    CarDialogScaffold(m = m, widthFraction = 0.62f, tag = "carFreqDialog") {
+    CarDialogScaffold(m = m, widthFraction = 0.62f, tag = "carFreqDialog", onDismiss = onDismiss) {
         Text("输入频率（MHz）", color = MrrcColors.Accent, fontSize = m.dialogTitleFontSize.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(m.gap.dp))
         Box(
@@ -193,7 +194,7 @@ fun CarMemoryDialog(
     onSave: () -> Unit,
     onClear: () -> Unit,
 ) {
-    CarDialogScaffold(m = m, widthFraction = 0.56f, tag = "carMemDialog") {
+    CarDialogScaffold(m = m, widthFraction = 0.56f, tag = "carMemDialog", onDismiss = onDismiss) {
         Text("记忆 M${index + 1}", color = MrrcColors.Accent, fontSize = m.dialogTitleFontSize.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(m.gap.dp))
         Text(
@@ -242,7 +243,7 @@ fun CarListPickerDialog(
     onDismiss: () -> Unit,
     onPick: (Int) -> Unit,
 ) {
-    CarDialogScaffold(m = m, widthFraction = 0.66f, tag = "carPickerDialog") {
+    CarDialogScaffold(m = m, widthFraction = 0.66f, tag = "carPickerDialog", onDismiss = onDismiss) {
         Text(title, color = MrrcColors.Accent, fontSize = m.dialogTitleFontSize.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(m.gap.dp))
         Column(

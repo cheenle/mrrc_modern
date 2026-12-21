@@ -304,3 +304,33 @@ A:on F:1234 D:1184640 J:180 G:5.02 T:3 W:6200 E:0 Dr:0 Un:2 S:120 ch:R+ A+ T+ S+
 - **支持页**：`<baseUrl>/support.html`（服务端静态目录，AD-021），App 只负责用系统浏览器打开。
 - **音频增益**：RX 播放增益 = `min(10, vol/255 × capabilities.audio_gain_boost)`，TX/TUNE 时 0；TX 采集 48k 优先、44.1k 时 882→960 后编码（`Audio/RxGain.kt`、`Audio/Resampler.kt`、`Audio/TxFraming.kt`）。
 - **本地偏好（DataStore）**：`afVol 0..255=128`、`micVol 0..400=150`、`micGain 0..100`（收到 fullState 且与服务端不一致时回推一次，web `_applySavedMicGain` 同义）、`keepScreenOn=true`、`backgroundRx=true`（`Data/SettingsStore.kt`）。scopeTheme/scopeFloor/scopeCeil/fftHeight/wfHeight 旧键仍在 DataStore 里但不再读取——面板固定 Jet + 自适应归一化。
+
+
+## 车机版（MRRC 车机版，v1.1.42 起）
+
+- **构建**：`./gradlew assembleCar` → `app/build/outputs/apk/car/app-car.apk`（`car` 构建类型：
+  `applicationIdSuffix=".car"`、`BuildConfig.CAR_EDITION=true`、同签名/同版本号；手机版
+  `assembleRelease` / `release.sh` 产物路径不变）。应用名由 `app/src/car/res/values/strings.xml`
+  覆盖为「MRRC 车机版」。
+- **入口**：`MainActivity` 在 `CAR_EDITION` 时锁横屏并走 `CarRootScreen`；手机版仍走 `RootScreen`。
+- **主屏** `UI/CarMainScreen.kt` + `UI/CarScopeWidgets.kt` + `UI/CarDialogs.kt`：1280×720 基准（mdpi）
+  按 `Data/CarMetrics.kt` 缩放（`scale=min(w/1280,h/720)`），一屏无滚动；所有尺寸只从 `CarMetrics` 取。
+  顶栏超大频率（点击 `CarFreqDialog` 数字键盘）/ 波段·模式 / 连接状态 / 菜单；左栏大 S 表 + 记忆 3×2
+  （单击 `vm.recallMemory`，长按 `CarMemoryDialog` 保存/清除）+ AF 音量行；右栏 `CarScopePanel`
+  （复用 `WaterfallCanvas` / `ScopeLevels`，点按 QSY、TX 大号 TX 面板）+ `[CQ][TUNE][PTTButton]`
+  （只读会话隐藏发射，显示「只读模式 · 仅收听」）。错误/提示/掉线横幅走覆盖层（大字可见）。
+- **菜单** `UI/CarMenu.kt`：`CarMenu`（模式/波段/步进/滤波/ATU/ATT/PRE/NR/NB/AN/COMP/RF 功率/
+  麦克风增益/SPAN/SPD/流量档/录音/ATR/完整设置/断开）+ `CarKeysScreen`（按键映射）。
+  `SettingsScreen` 在 `CAR_EDITION` 时隐藏手机版单键 `HardwarePttSection`。
+- **自动登录/重连** `App/CarRootScreen.kt` + `App/CarRetryPolicy.kt`：启动读 `SettingsStore` 保存的
+  host/port/密码（密码不进 `rememberSaveable`）→ 直接 `vm.connect`；网络类失败按 1/2/4/8/15/30s 退避，
+  401/429 停自动重试并回连接页（可改服务器/密码）；主屏掉线自动重连（每次先 `vm.onPttRelease()`）；
+  `ON_START` 重置退避立即重试；手动断开后不自连。权限申请沿用 `RootScreen`（`RECORD_AUDIO`、13+ 通知）。
+- **物理按键** `PTT/CarKeys.kt` + `HardwarePtt.kt`：`CarKeyAction`（`PttHold`/`PttToggle`/`MemPrev`/`MemNext`/
+  `StepUp`/`StepDown`/`BandNext`/`ModeNext`），JSON 存 `SettingsStore.carKeys`（`CarKeyMap`），
+  `ServiceLocator` 把 `settings.carKeys`/`carStepHz` 推给 router 并把动作接到 VM；
+  `HardwarePtt.learn(ignoreVolume=true)` 学习时忽略音量键（音量键保留系统媒体音量）。
+  `prefs.carKeys`/`carStepHz` 在 `UiPrefs`。
+- **约束**：不要给车机主屏加滚动/小按钮；改 `CarMetrics` 必跑 `CarMetricsTest` 与 `CarMainScreenTest`；
+  依赖 `SettingsStore` 的车机 UI 测试走 `CarSettingsWriter` 窄接口（Robolectric 没有 AndroidKeyStore）。
+- 设计：`docs/superpowers/specs/2026-12-21-android-car-edition-design.md`。

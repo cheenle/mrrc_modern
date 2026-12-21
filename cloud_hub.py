@@ -399,6 +399,26 @@ def help_close(portal: str, callsign: str, token: str, *, timeout: int = 10) -> 
                  timeout)
 
 
+def p2p_report(portal: str, callsign: str, token: str, payload: dict,
+               timeout: int = TIMEOUT) -> dict:
+    """上报直连候选与证书状态；返回门户回包（含 `p2p` 段）。"""
+    body = {
+        "callsign": callsign,
+        "token": token,
+        "candidates": json.dumps(payload.get("candidates") or []),
+        "cert": json.dumps(payload.get("cert") or {}),
+        "agent_version": "1",
+    }
+    return _post(portal, "/p2p/report", body, timeout=timeout)
+
+
+def p2p_cert(portal: str, callsign: str, token: str, csr: str,
+             timeout: int = TIMEOUT) -> dict:
+    """提交/轮询 CSR（同一 CSR 幂等）；回包 status ∈ pending/ready/error。"""
+    return _post(portal, "/p2p/cert", {"callsign": callsign, "token": token, "csr": csr},
+                 timeout=timeout)
+
+
 def read_tunnel_settings(conf: Path) -> dict:
     """Everything the generator needs to rewrite this config, read back from it.
 

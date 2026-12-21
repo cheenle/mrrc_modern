@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">Overview</a></li>
-          <li><a href="#updates">V3.45</a></li>
+          <li><a href="#updates">V3.47</a></li>
           <li><a href="#chapters">Chapters</a></li>
           <li><a href="#decisions">AD Index</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.45 · 2026-12-19</span>
+          <span>SDD V3.47 · 2026-12-21</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient"
@@ -113,11 +113,11 @@
             </tr>
             <tr>
               <td>Version</td>
-              <td>V3.45</td>
+              <td>V3.47</td>
             </tr>
             <tr>
               <td>Baseline Date</td>
-              <td>2026-12-19</td>
+              <td>2026-12-21</td>
             </tr>
             <tr>
               <td>Runtime</td>
@@ -148,13 +148,17 @@
         <div class="features-grid">
           <div class="feature-card">
             <div class="icon"><i class="fas fa-headphones"></i></div>
-            <h3>SunSDR RX / WDSP <small>(V3.45)</small></h3>
+            <h3>IC-7610 Keys on Connect <small>(V3.47)</small></h3>
             <p>
-              NR/AN first-use initialization now runs off the event loop, and the
-              post-demod WDSP processor actually processes audio. The same revision
-              adds FM broadcast, airband and 2 m presets, with 768 kHz IQ for WFM.
+              An Icom whose menu sets USB SEND = RTS keyed the transmitter the
+              moment the serial port opened: pyserial raises DTR and RTS on
+              open, while the CI-V connect trace contains no TX command. Every
+              serial open now releases both modem lines immediately (RTS stays
+              with the kernel under RTS/CTS).
             </p>
-            <p class="feature-metric">No more 1-second initialization stall</p>
+            <p class="feature-metric">
+              DTR/RTS released at open · 12 new tests
+            </p>
           </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
@@ -169,9 +173,7 @@
               underruns; subjective audio and whole-model verification remain
               open.
             </p>
-            <p class="feature-metric">
-              1210 B reply · 7.07 W peak · 0 drops
-            </p>
+            <p class="feature-metric">1210 B reply · 7.07 W peak · 0 drops</p>
           </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
@@ -180,12 +182,12 @@
               <small>(V3.43)</small>
             </h3>
             <p>
-              REA review completed the vendor call chain through
-              Link::execute and Channel::wrap. MRRC now sends RX/TX frequency
-              changes through the same SEC runtime entry immediately after
-              channel establishment, without a 10-second plaintext branch.
-              Missing channels fail closed. Offline byte/state regressions
-              pass; no new radio or RF acceptance is claimed.
+              REA review completed the vendor call chain through Link::execute
+              and Channel::wrap. MRRC now sends RX/TX frequency changes through
+              the same SEC runtime entry immediately after channel
+              establishment, without a 10-second plaintext branch. Missing
+              channels fail closed. Offline byte/state regressions pass; no new
+              radio or RF acceptance is claimed.
             </p>
             <p class="feature-metric">
               40 SEC tests · immediate tuning · fail closed
@@ -199,12 +201,12 @@
             </h3>
             <p>
               A new profile-driven backend family for two Kenwood radios:
-              TS-590S (one USB cable — virtual COM 115200 8N1 plus the
-              built-in USB sound card, menu 63 must be USB for TX audio) and
-              TS-450SAT (6-pin CAT 4800 8N2 with RTS/CTS, external sound
-              card). All per-model differences are profile data, neither has
-              a scope stream (S-meter waterfall), and transmit stays gated
-              until real-radio acceptance.
+              TS-590S (one USB cable — virtual COM 115200 8N1 plus the built-in
+              USB sound card, menu 63 must be USB for TX audio) and TS-450SAT
+              (6-pin CAT 4800 8N2 with RTS/CTS, external sound card). All
+              per-model differences are profile data, neither has a scope stream
+              (S-meter waterfall), and transmit stays gated until real-radio
+              acceptance.
             </p>
             <p class="feature-metric">
               ts590 / ts450 · verified=False · 63 new tests
@@ -217,13 +219,13 @@
               <small>(V3.39)</small>
             </h3>
             <p>
-              Two capabilities of the SQ9PD FT-710 Mod V3.1 reach the remote
-              UI. SWR SCAN sweeps 101 points around the active VFO with a short
-              TX2 carrier, reads RM6/RM5 per point and draws the curve
-              (30 s cap, mode then frequency, power, tuner and clarifier
-              restored; PTT/TUNE/CQ refused while it runs). The CW decoder
-              turns 48 kHz RX audio into text — tone Hz, WPM, DEC LVL 1–9,
-              five lines of history — only in CW modes.
+              Two capabilities of the SQ9PD FT-710 Mod V3.1 reach the remote UI.
+              SWR SCAN sweeps 101 points around the active VFO with a short TX2
+              carrier, reads RM6/RM5 per point and draws the curve (30 s cap,
+              mode then frequency, power, tuner and clarifier restored;
+              PTT/TUNE/CQ refused while it runs). The CW decoder turns 48 kHz RX
+              audio into text — tone Hz, WPM, DEC LVL 1–9, five lines of history
+              — only in CW modes.
             </p>
             <p class="feature-metric">
               101 points · 30 s cap · 48 kHz RX → Morse
@@ -239,11 +241,11 @@
               When the FT-710's USB hub dropped, the RX retry re-initialised
               PortAudio, saw zero devices and called pa.open() with the stale
               index — a native SEGV (status=11), and the restarted server came
-              up with an empty device table that nothing ever re-enumerated:
-              33 minutes of every PTT unkeyed by its own &quot;No audio output
+              up with an empty device table that nothing ever re-enumerated: 33
+              minutes of every PTT unkeyed by its own &quot;No audio output
               device found for TX&quot;. A stale index is never opened now, a
-              throttled re-init from start_tx and from the RX loop (10 s)
-              picks the device up again, and the TX-session &quot;almost no
+              throttled re-init from start_tx and from the RX loop (10 s) picks
+              the device up again, and the TX-session &quot;almost no
               audio&quot; warning uses written frames instead of a stats key
               that never existed.
             </p>
@@ -258,14 +260,15 @@
               <small>(V3.37)</small>
             </h3>
             <p>
-              The wire codec became a pure, unit-tested module transcribed from the
-              vendor protocol browser: power is tenths of a watt, L/C sit at the
-              documented offsets, and reply lengths are whitelisted so a truncated
-              frame is dropped instead of decoded. 0x03 turned out to mean "tuner in
-              line", not progress — a tune is now a session closed by relay motion.
-              Keepalive uses PING (3 bytes) instead of SYNC (seven frames), relay
-              writes are debounced to one per VFO move, and a field self-check
-              settles the remaining unit question without keying the radio.
+              The wire codec became a pure, unit-tested module transcribed from
+              the vendor protocol browser: power is tenths of a watt, L/C sit at
+              the documented offsets, and reply lengths are whitelisted so a
+              truncated frame is dropped instead of decoded. 0x03 turned out to
+              mean "tuner in line", not progress — a tune is now a session
+              closed by relay motion. Keepalive uses PING (3 bytes) instead of
+              SYNC (seven frames), relay writes are debounced to one per VFO
+              move, and a field self-check settles the remaining unit question
+              without keying the radio.
             </p>
             <p class="feature-metric">
               60 commands · 5 Hz state push · one relay write per QSY
@@ -278,11 +281,12 @@
               <small>(V3.36)</small>
             </h3>
             <p>
-              Inner payloads now start after the real 18-byte header, the current
-              0x0041 replies carry 1200-byte 24-bit I/Q, and every SSB key-up
-              clears latched CW keying with 0x0032=0. With no temporary overrides,
-              silence measured 0 W and CQ measured 84 W peak / 79.8 W mean,
-              with release to zero and successful re-keying. The TX gate is unchanged.
+              Inner payloads now start after the real 18-byte header, the
+              current 0x0041 replies carry 1200-byte 24-bit I/Q, and every SSB
+              key-up clears latched CW keying with 0x0032=0. With no temporary
+              overrides, silence measured 0 W and CQ measured 84 W peak / 79.8 W
+              mean, with release to zero and successful re-keying. The TX gate
+              is unchanged.
             </p>
             <p class="feature-metric">
               24-bit I/Q · CW keyer cleared · 34 SEC regression tests
@@ -308,9 +312,9 @@
               seconds. The pass also caught a packaging defect of its own:
               <code>backends.create_backend()</code> resolves model keys through
               <code>importlib</code>, which PyInstaller cannot follow, so the
-              whole FlexRadio family was missing from the first candidate
-              bundle — the spec now names all 53 backend modules and a
-              set-equality test keeps it that way.
+              whole FlexRadio family was missing from the first candidate bundle
+              — the spec now names all 53 backend modules and a set-equality
+              test keeps it that way.
             </p>
             <p class="feature-metric">
               Windows 105,382,383 B · macOS 101,727,683 B · tests 4551
@@ -571,14 +575,22 @@
           <span class="tech-tag">AD-028 Local Control Surface</span>
           <span class="tech-tag">AD-029 Independent SDR Receiver</span>
           <span class="tech-tag">AD-030 NanoVNA Antenna Bench</span>
-          <span class="tech-tag">AD-031 Performance Evidence and Event-Loop Lag</span>
+          <span class="tech-tag"
+            >AD-031 Performance Evidence and Event-Loop Lag</span
+          >
           <span class="tech-tag">AD-032 Box-Level Audio Levels</span>
           <span class="tech-tag">AD-033 Pure-Network SunSDR2 DX Backend</span>
-          <span class="tech-tag">AD-034 G7250 Icom RS-BA1 Network Transport</span>
+          <span class="tech-tag"
+            >AD-034 G7250 Icom RS-BA1 Network Transport</span
+          >
           <span class="tech-tag">AD-035 SCU-LAN10 Network Transport</span>
-          <span class="tech-tag">AD-036 Antenna Selection (panadapter/SCU)</span>
+          <span class="tech-tag"
+            >AD-036 Antenna Selection (panadapter/SCU)</span
+          >
           <span class="tech-tag">AD-037 FlexRadio Object Ownership</span>
-          <span class="tech-tag">AD-038 PCM16 Profile (Implemented Offline)</span>
+          <span class="tech-tag"
+            >AD-038 PCM16 Profile (Implemented Offline)</span
+          >
           <span class="tech-tag">AD-039 Single-Socket /WSterminal</span>
           <span class="tech-tag">AD-040 Keyed Socket Gets No Downlink</span>
           <span class="tech-tag">AD-041 Terminal Media Observability</span>

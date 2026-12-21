@@ -185,7 +185,7 @@ class IC7300Backend(RadioBackend):
         radio — those fields simply stay absent from RadioState updates.
         """
         civ = self._civ
-        return [
+        items = [
             ("filter_width", lambda t: civ.get_filter_width()),
             ("af_gain", lambda t: civ._level_query(CMD_LEVEL, LVL_AF, timeout=t)),
             ("rf_gain", lambda t: civ._level_query(CMD_LEVEL, LVL_RF_GAIN, timeout=t)),
@@ -200,6 +200,14 @@ class IC7300Backend(RadioBackend):
             ("scope_on", self._get_scope_on_bool),
             ("agc", lambda t: civ.get_agc()),
         ]
+        # NB/NR levels travel as 0x14 0x12 / 0x14 0x06 on every Icom CI-V
+        # model, but a backend whose profile says it has no NR/NB (the G90)
+        # must not emit two queries per cycle the radio will only NAK.
+        if self.capabilities.has_nr_level:
+            items.append(("nr_level", lambda t: civ.get_nr_level(timeout=t)))
+        if self.capabilities.has_nb_level:
+            items.append(("nb_level", lambda t: civ.get_nb_level(timeout=t)))
+        return items
 
     def slow_poll_items(self) -> list:
         """5s-tier items: [(skip_key, async getter(timeout) -> dict)]."""
@@ -531,8 +539,14 @@ class IC7300Backend(RadioBackend):
     async def set_nb_level(self, level: int) -> bool:
         return await self._civ.set_nb_level(level)
 
+    async def get_nb_level(self) -> Optional[int]:
+        return await self._civ.get_nb_level()
+
     async def set_nr_level(self, level: int) -> bool:
         return await self._civ.set_nr_level(level)
+
+    async def get_nr_level(self) -> Optional[int]:
+        return await self._civ.get_nr_level()
 
     async def set_compressor_level(self, level: int) -> bool:
         return await self._civ.set_compressor_level(level)
@@ -601,6 +615,15 @@ class IC7300Backend(RadioBackend):
 
     async def initial_state_sync(self) -> dict:
         data = await self._civ.initial_state_sync()
+        caps = self.capabilities
+        if caps.has_nr_level:
+            v = await self._civ.get_nr_level()
+            if v is not None:
+                data["nr_level"] = v
+        if caps.has_nb_level:
+            v = await self._civ.get_nb_level()
+            if v is not None:
+                data["nb_level"] = v
         mismatch = await self._check_model_identity()
         if mismatch is not None:
             # None must not be written: RadioState.from_sync_result honours

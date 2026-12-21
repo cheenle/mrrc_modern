@@ -40,6 +40,7 @@ if TYPE_CHECKING:                       # avoid a runtime import cycle:
     from backends.ic7300.civ_profiles import CivModelProfile
 
 from backends.base import available_serial_ports_summary, empty_serial_port_hint
+from serial_lines import release_modem_lines
 from backends.ic7300.civ_codec import (
     CivFrame, CivFrameParser, build_frame,
     encode_freq_bcd, decode_freq_bcd,
@@ -282,6 +283,14 @@ class CivController:
         # Last FIL selection (1-3) seen in a mode response; mode-sets
         # re-send it so changing mode keeps the selected IF filter.
         self._fil = 1
+        # Last operating mode seen or written (CI-V mode register, plus the
+        # DATA flag on radios that carry one).  ``set_filter_width`` has to
+        # name the current mode when it re-writes mode+filter; caching it
+        # removes a query from the FT8 mode-switch path (a timeout there
+        # surfaced as "set_filter_width(3000 Hz) refused" / 500
+        # mode_switch_failed on IC-705) and keeps the write working while
+        # the CI-V bus is busy streaming scope data.
+        self._last_mode: Optional[int] = None
 
     # ── Connection Management ──────────────────────────────────────
 
@@ -325,7 +334,7 @@ class CivController:
             else:
                 logger.info("Opening CI-V port %s at %d baud", self.port, self.baudrate)
             def _open():
-                return serial.Serial(
+                s = serial.Serial(
                     port=self.port,
                     baudrate=self.baudrate,
                     bytesize=serial.EIGHTBITS,
@@ -336,10 +345,18 @@ class CivController:
                     xonxoff=False,
                     rtscts=False,
                 )
+                # pyserial asserts DTR/RTS at open; an Icom whose menu
+                # USB SEND=RTS (or USB Keying=DTR/RTS) keys the transmitter
+                # off the line alone, before a single CI-V byte is written.
+                release_modem_lines(s)
+                return s
 
             if self._transport is None:
                 self._ser = await asyncio.to_thread(_open)
-            await asyncio.to_thread(self._ser.reset_input_buffer)
+            ser = self._ser
+            if ser is None:                    # defensive: both branches set it
+                raise serial.SerialException("serial port did not open")
+            await asyncio.to_thread(ser.reset_input_buffer)
             self._parser = CivFrameParser()
             self._loop = asyncio.get_running_loop()
             self._connected = True
@@ -539,10 +556,19 @@ class CivController:
             if frame.command == CMD_FREQ_BCAST and frame.data:
                 self._broadcast_cb("vfo_a_freq", decode_freq_bcd(frame.data))
             elif frame.command == CMD_MODE_BCAST and len(frame.data) >= 1:
-                if len(frame.data) >= 2 and 1 <= frame.data[1] <= 3:
-                    self._fil = frame.data[1]
-                    self._broadcast_cb("filter_width", frame.data[1])
-                self._broadcast_cb("mode", frame.data[0])
+                # Two reply shapes exist in the family: [mode, filter] (IC-7300
+                # & friends) and [mode, data, filter] (newer radios, see
+                # wfview's parse of payload sizes 2 and 3).  Reading data[1]
+                # as the filter on a 3-byte frame would take the data flag
+                # for a FIL number; the filter is always the LAST byte.
+                mode = frame.data[0]
+                self._last_mode = mode
+                if len(frame.data) >= 2:
+                    fil = frame.data[-1]
+                    if 1 <= fil <= 3:
+                        self._fil = fil
+                        self._broadcast_cb("filter_width", fil)
+                self._broadcast_cb("mode", mode)
         except ValueError as e:
             logger.debug("broadcast parse error: %s", e)
 
@@ -852,18 +878,23 @@ class CivController:
         register = mode_num & 0xFF
         wants_data = bool(mode_num & MODE_DATA_FLAG)
         if (p is not None and p.mode_set_with_data
-                and self._mode_with_data_ok is not False):
+                and (self._mode_with_data_ok is None
+                     or self._mode_with_data_ok)):
             # An explicit 0x100|reg asks for the data flag; ``ssb_data_mode``
             # is the older "every SSB set carries it" switch, kept for profiles
             # that do not enumerate the data variants as their own modes.
             data_flag = 0x01 if (wants_data or (
                 p.ssb_data_mode and register in SSB_MODE_REGS)) else 0x00
-            return await self.send_set_command(
+            ok = await self.send_set_command(
                 bytes((CMD_VFO_MODE_DATA, MODE_WITH_DATA_VFO,
                        register, data_flag, fil)))
-        cmd = (p.fallback_mode_set_cmd if p is not None else CMD_SET_MODE)
-        return await self.send_set_command(
-            bytes((cmd, register, fil)))
+        else:
+            cmd = (p.fallback_mode_set_cmd if p is not None else CMD_SET_MODE)
+            ok = await self.send_set_command(
+                bytes((cmd, register, fil)))
+        if ok:
+            self._last_mode = mode_num
+        return ok
 
     async def _probe_mode_with_data(self) -> Optional[bool]:
         """Ask the radio once whether it understands 0x26; cache the answer.
@@ -899,7 +930,7 @@ class CivController:
         return ok
 
     @staticmethod
-    def _parse_mode_with_data(data: bytes) -> Optional[tuple]:
+    def _parse_mode_with_data(data: Optional[bytes]) -> Optional[tuple]:
         """Decode a ``26 <vfo>`` reply into ``(mode, data_flag, filter)``.
 
         Two shapes are in the wild and both are accepted: the manual's
@@ -919,7 +950,8 @@ class CivController:
     async def get_mode(self, timeout: Optional[float] = None) -> Optional[int]:
         p = self._profile
         if (p is not None and p.mode_set_with_data
-                and self._mode_with_data_ok is not False):
+                and (self._mode_with_data_ok is None
+                     or self._mode_with_data_ok)):
             # The data flag is only visible through 0x26 — `04` answers the
             # same register for USB and USB-D (G90 manual Table 3 note).
             raw = await self._query_data(CMD_VFO_MODE_DATA, MODE_WITH_DATA_VFO,
@@ -929,12 +961,20 @@ class CivController:
                 mode, data_flag, fil = parsed
                 if 1 <= fil <= 3:
                     self._fil = fil
-                return (mode | MODE_DATA_FLAG) if data_flag else mode
+                value = (mode | MODE_DATA_FLAG) if data_flag else mode
+                self._last_mode = value
+                return value
         data = await self._query_data(CMD_READ_MODE, timeout=timeout)
         if data is None or not data:
             return None
-        if len(data) >= 2 and 1 <= data[1] <= 3:
-            self._fil = data[1]
+        # 1-byte replies carry mode only; 2-byte [mode, filter] is the
+        # IC-7300 family; 3-byte [mode, data, filter] appears on newer
+        # radios.  The filter (when present) is the last byte.
+        if len(data) >= 2:
+            fil = data[-1]
+            if 1 <= fil <= 3:
+                self._fil = fil
+        self._last_mode = data[0]
         return data[0]
 
     async def set_ptt(self, tx: bool) -> bool:
@@ -994,22 +1034,34 @@ class CivController:
         return await self._level_query(CMD_METER, sub, timeout=timeout)
 
     async def set_filter_width(self, index: int) -> bool:
-        """Select IF filter FIL1-FIL3 (index 1-3) keeping the mode."""
+        """Select IF filter FIL1-FIL3 (index 1-3) keeping the mode.
+
+        Uses the cached operating mode when one is known (set_mode, a mode
+        poll, a transceive broadcast) so a filter change is a single write
+        and cannot fail on a mode-read timeout; only a controller that has
+        never seen the mode pays one query.
+        """
         if index not in (1, 2, 3):
             return False
-        mode = await self.get_mode()
+        mode = self._last_mode
         if mode is None:
-            return False
+            mode = await self.get_mode(timeout=1.0)
+            if mode is None:
+                return False
         self._fil = index
         return await self._set_mode_and_filter(mode, index)
 
     async def get_filter_width(self) -> Optional[int]:
         """Current FIL selection (1-3), from the mode query's FIL byte."""
         data = await self._query_data(CMD_READ_MODE)
-        if data is None or len(data) < 2 or not 1 <= data[1] <= 3:
+        if data is None or len(data) < 2:
             return None
-        self._fil = data[1]
-        return data[1]
+        fil = data[-1]
+        if not 1 <= fil <= 3:
+            return None
+        self._fil = fil
+        self._last_mode = data[0]
+        return fil
 
     async def set_af_gain(self, value: int) -> bool:
         return await self._level_set(LVL_AF, max(0, min(255, value)))
@@ -1240,10 +1292,31 @@ class CivController:
         value = max(0, min(255, round(level * 255 / 10)))
         return await self._level_set(LVL_NB, value)
 
+    async def get_nb_level(self, timeout: Optional[float] = None) -> Optional[int]:
+        """Read the NB level (14 12) back on the UI 0-10 scale.
+
+        The setter is fire-and-forget, so the server's post-write read-back
+        is the only thing that can tell a rejected value from an accepted
+        one.  Without this reader every NB level change on an Icom died as
+        ``'CivController' object has no attribute 'get_nb_level'`` — the
+        write had landed, the UI got an error toast.
+        """
+        raw = await self._level_query(CMD_LEVEL, LVL_NB, timeout=timeout)
+        if raw is None:
+            return None
+        return max(0, min(10, round(raw * 10 / 255)))
+
     async def set_nr_level(self, level: int) -> bool:
         """NR level: UI scale 1-15 (FT-710 parity) -> CI-V 0-255."""
         value = max(0, min(255, round(level * 255 / 15)))
         return await self._level_set(LVL_NR, value)
+
+    async def get_nr_level(self, timeout: Optional[float] = None) -> Optional[int]:
+        """Read the NR level (14 06) back on the UI 1-15 scale."""
+        raw = await self._level_query(CMD_LEVEL, LVL_NR, timeout=timeout)
+        if raw is None:
+            return None
+        return max(1, min(15, round(raw * 15 / 255)))
 
     async def set_compressor_level(self, level: int) -> bool:
         """Compressor level: UI scale 1-100 (FT-710 parity) -> 0-255."""

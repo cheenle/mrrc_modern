@@ -6,7 +6,7 @@ Automated test suite covering the core backend modules for MRRC Web Control
 (FT-710, the Icom CI-V family, the Yaesu SDR profile family, Xiegu, the
 SunSDR2 DX native network backend and the FlexRadio SmartSDR backend). All tests run
 **without hardware** — no radio, no serial port, no USB audio device needed.
-4902 tests across 219 test modules（2026-12-18 ATR-1000 固件 v2.26.alpha7 PING_REPLY 兼容 +3：`test_atr_frames` +1、`test_atr1000_client` +2；此前 ATR-1000 负载护栏/健康检测/自动重启 +20：`test_atr_frames` +2、`test_atr1000_client` +18；此前 4878/219：2026-12-17 傍晚 ATR-1000 复位后继电器自愈 +5：`RelayResetRecoveryTests`；同日早先 ATR-1000 真机复核 +11：`test_atr_frames` +1、`test_atr1000_client` +10 —— SYNC 占位 METER 过滤、保活单源、去掉 55 分钟主动刷新；此前 4862/219：2026-12-16 Kenwood 家族 +63 / +4 模块：`test_kenwood_profiles` 16、`test_kenwood_cat_core` 27、`test_kenwood_wiring` 12、`test_kenwood_diag` 8；此前 4797/215：2026-12-14 实测 4783，2026-12-16 +13（G90 模式档/USB-D 读回）/ +9：G90 离线模拟电台整链路 `SimulatedRadioTests` 与 Hamlib/手册 校对后的三条加固断言，`test_xiegu_g90.py` 内同一模块、模块数不变；该日 +48：音频设备丢失恢复 +9（`test_audio.py` 的 `AudioDeviceGoneRecoveryTests`/`RxDownRecoveryLoopTests` 与 `test_server_ws_protocol.py` 的 `TXSessionRecordingTests` 增例）与 SWR SCAN / CW 解码 +39（`test_cw_decoder.py` 10、`test_swr_scan.py` 19、`test_swr_scan_server.py` 9、`test_cw_decode_server.py` 10）。此前口径：4618/209 from the last full `unittest discover` run on
+4948 tests across 221 test modules（2026-12-21 IC-7610「接上就发射」根因修复 +12 / +1 模块：新模块 `test_serial_lines` 5、`test_civ_controller` +1、`test_cat_controller` +1、`test_yaesu_cat_core` +1、`test_kenwood_cat_core` +2、`test_first_run_probe` +1、`test_linux_first_run` +1；此前口径 4936/220 —— 2026-12-19 IC-705 现场反馈回归 +25：`test_civ_controller` +8、新模块 `test_icom_controls` 9、`test_server_ws_protocol` +5、`test_ft8_engine_switch` +3；`tests/ft8/test_mode.py` 另有 +4 计入 pytest 套件；此前口径 4902/219 —— 2026-12-18 ATR-1000 固件 v2.26.alpha7 PING_REPLY 兼容 +3：`test_atr_frames` +1、`test_atr1000_client` +2；此前 ATR-1000 负载护栏/健康检测/自动重启 +20：`test_atr_frames` +2、`test_atr1000_client` +18；此前 4878/219：2026-12-17 傍晚 ATR-1000 复位后继电器自愈 +5：`RelayResetRecoveryTests`；同日早先 ATR-1000 真机复核 +11：`test_atr_frames` +1、`test_atr1000_client` +10 —— SYNC 占位 METER 过滤、保活单源、去掉 55 分钟主动刷新；此前 4862/219：2026-12-16 Kenwood 家族 +63 / +4 模块：`test_kenwood_profiles` 16、`test_kenwood_cat_core` 27、`test_kenwood_wiring` 12、`test_kenwood_diag` 8；此前 4797/215：2026-12-14 实测 4783，2026-12-16 +13（G90 模式档/USB-D 读回）/ +9：G90 离线模拟电台整链路 `SimulatedRadioTests` 与 Hamlib/手册 校对后的三条加固断言，`test_xiegu_g90.py` 内同一模块、模块数不变；该日 +48：音频设备丢失恢复 +9（`test_audio.py` 的 `AudioDeviceGoneRecoveryTests`/`RxDownRecoveryLoopTests` 与 `test_server_ws_protocol.py` 的 `TXSessionRecordingTests` 增例）与 SWR SCAN / CW 解码 +39（`test_cw_decoder.py` 10、`test_swr_scan.py` 19、`test_swr_scan_server.py` 9、`test_cw_decode_server.py` 10）。此前口径：4618/209 from the last full `unittest discover` run on
 2026-12-12 plus the 2026-12-13 ATR-1000 protocol lane, measured per module — `test_atr_frames`
 +39, `test_atr1000_diag` +19, `test_atr1000_client` +3; macOS, including the scope-pipe frame-channel guard, the support
 bundle's crash-vs-logged-exception triage, CQ PTT-watchdog release arbitration
@@ -83,6 +83,12 @@ new production `sock_sendto` / `sock_recvfrom` call site.
 ### 1c. test_sunsdr2dx_sec.py — MCU 97 SEC（44 tests, pytest）
 
 真机向量覆盖产品密钥、KDF、AEAD 和四步握手；默认厂商 boot 与显式旧模板回退、`start_data_t` 独立 `tx_port` 与配置采样率索引，以及 `0x001E` 保活插入时计数器严格递增；运行时覆盖启动后立即 SEC 封装调谐、无通道失败闭合、部分发送失败保留状态、SEC 封装的 SSB 语音按键序列（先 `0x0032=0` 清 CW 键控、`0x0031` byte[0]=0、两条驱动均保留操作员 RF Power）、解封 `0x0010` ACK 确认、`0x001E(01)` PingPong 应答、410 B `0x0041` 请求触发同 `seq` 的 **1210 B = 800 B 高 16 位 int16 I/Q + 400 B 零附加区** 应答、按原始线上 1200 B 载荷分片的诊断回放、常驻 pacer 下首次 TX 会话重置、20 ms 帧等效背压与真实引擎 + CQPlayer + 240 Hz 拉流零欠载回归，以及 `0x0018`（28 B `sdr_sens_t`）电压/电流/温度/功率/SWR 解析、5 Hz 事件节流和四路电表映射。该文件使用 pytest 函数式用例，不计入上方 `unittest discover` 总数。2026-12-18 新增 SEC PTT 100 ms 独立定时重试、无保活 tick 也能重试、实时功率优先与低功率峰值回退四项先红后绿回归；与其余 SunSDR 模块合计 **246 passed + 3 subtests**。真机 CQ 为 103 ms PTT 确认、108 ms 首包、1468 包零丢帧/欠载；100 W 档实时约 50–74 W，5 W 档峰值 1.01–3.03 W。高功率采集曾出现 SWR 7.1 与峰值 160.59 W，功率校准和主观音质仍未验收。2026-12-11 默认配置真机实测静音 PTT 0 W、CQ 峰值 84 W、均值 79.8 W、SWR 约 1.58，松键归零并可再次发射。2026-12-19 格式纠偏回归先红后绿；正式生产路径在 20% 驱动下 CQ 前向最高 1.01 W、峰值 7.07 W，307/307 源帧、0 丢帧、0 欠载，监听端已确认 CQ 语音正常。
+
+### 1d. test_serial_lines.py — DTR/RTS at serial open（5 tests）
+
+2026-12-21 现场反馈「IC-7610 接上就发射」。连接→同步→初始化整个 CI-V 序列没有任何发射帧，根因在串口线本身：pyserial 的 `SerialBase` 以 `_dtr_state=_rts_state=True` 起步，`open()` 就把 DTR/RTS 拉高（posix 与 win32 同样推这两个标志），而 Icom 菜单 [Connectors → CI-V] 把 *USB SEND* 设为 RTS（或 *USB Keying (CW)/(RTTY)* 设为 DTR/RTS）时，仅凭这条电平就切发射（wfview 2021-05-06 同因修过，`commhandler.cpp::openPort()` 在 open 后把两者置 false）。
+
+`serial_lines.release_modem_lines(ser, rts=True)` 是纯标准库、零应用 import；每一处 `serial.Serial` open 后立刻调用（`CivController.connect`、`CatController.connect`、`YaesuCatController._open_port`、`KenwoodCatController._open_port` 的 `rtscts` 情况除外、macOS/Linux 首启探测、`_diag_ic7300_scope.py`）。本模块钉住：pyserial 当前版本的默认两线为高（前提钉子）、两线拉低、`rts=False` 保留 RTS、无该属性的替身不抛异常、`dtr` 赋值异常不阻止清 RTS。各 open 路径的回归在 `test_civ_controller.ConnectTests.test_connect_releases_dtr_and_rts`、`test_cat_controller.ModemLineTests`、`test_yaesu_cat_core.ModemLineTests`、`test_kenwood_cat_core.ModemLineTests`（TS-590 两线清、TS-450 只清 DTR）、`test_first_run_probe.ProbeReleasesModemLinesTests`、`test_linux_first_run.ProbeReleasesModemLinesTests`。
 
 ## Test Results Summary
 
@@ -207,7 +213,7 @@ SDD coverage: §7.2, AD-003, §9.7
 | `FT710SyncParsingTests` | 8 | FT-710 initial-sync response parsing (incl. NL0/RL0 levels) |
 | `RadioStateConfigureTests` | 6 | Backend table injection, including IC ALC raw-120 full scale and unchanged FT raw/255 scale |
 
-### 2. test_cat_controller.py — CAT Protocol (33 tests)
+### 2. test_cat_controller.py — CAT Protocol (41 tests)
 
 SDD coverage: AD-002, §9.6, §10.4
 
@@ -478,7 +484,7 @@ SDD coverage: AD-016, §9.6
 | `ScopeAssemblerTests` | 7 | Waveform assembly from segments |
 | `ScaleUpsampleTests` | 6 | 475 bins → scale 160→255 → upsample 850 |
 
-### 27. test_civ_controller.py — CI-V Controller (32 tests)
+### 27. test_civ_controller.py — CI-V Controller (47 tests)
 
 SDD coverage: AD-016, §9.6
 
@@ -581,7 +587,7 @@ each, filter slots ordered, S-meter curves monotonic and clamped, and the
 model-specific facts that differ between the four radios (including the
 FTX-1's non-hex `H`/`I` C4FM codes).
 
-### 36. test_yaesu_cat_core.py — Yaesu ASCII-CAT Transport and Commands (74 tests)
+### 36. test_yaesu_cat_core.py — Yaesu ASCII-CAT Transport and Commands (103 tests)
 
 Transport framing/prefix filtering/priority preemption/error classification
 against a scripted serial double, plus the profile-driven command layer:
@@ -638,7 +644,7 @@ Windows paths), radio probing, the baud<->model linkage applied on save, and
 `update_env_file`. `EnvFileEncodingTests` covers the 2026-09-12 field bug: a
 config saved by an ANSI/GBK editor must not kill the launcher.
 
-### 42. test_linux_first_run.py — Raspberry Pi First-Boot Auto-Config (9 tests)
+### 42. test_linux_first_run.py — Raspberry Pi First-Boot Auto-Config (19 tests)
 
 The Linux serial filter (no onboard UARTs), the first-run flow, and
 `read_env_text` - the `/boot/firmware/mrrc.env` preseed travels on the SD card
@@ -1328,7 +1334,7 @@ MT7663S 起得来 AP 但不发 beacon），引导改走 LAN 网页，本文件�
   `backends/sunsdr/` 下三层纯逻辑与单 async UDP 引擎：抓包级协议编解码（14 字节控制帧、
   启动序列、0x1F00/0x1F01 遥测、24-bit IQ）、DSP（边带选择性解调、S 表、TX 软限幅）、
   引擎（双 socket 绑定后才 boot、PTT 释放先于关socket且抗取消、有界队列、四档速率）。
-- **`test_sunsdr2dx_backend.py`**（69 项；新增 FM/Air/2m 与 WFM→768 kHz 回归）— RadioBackend 接线与两个 LAN 适配器：
+- **`test_sunsdr2dx_backend.py`**（69 项；新增 FM/Air/2m 与 WFM→384 kHz 默认回归）— RadioBackend 接线与两个 LAN 适配器：
   - **注册**：`sunsdr2dx` 进 `known_models()`、`model_verification()` 报 `verified=False`、
     工厂 port/baud 位置参数兼容；`config._DEFAULT_BAUD_BY_MODEL` 与
     `packaging/common/profiles/sunsdr2dx.env` 随注册表同步（一个型号一件，多一件少一件都有测试红）。

@@ -338,8 +338,8 @@ class SunSDR2DXController:
         name = next((n for n, num in MODE_NUMBERS.items() if num == mode_num), None)
         if name is None:
             return False
-        if name == "WFM" and self._engine.sample_rate != SAMPLE_RATES["768k"]:
-            if not await self._engine.set_sample_rate("768k"):
+        if name == "WFM" and self._engine.sample_rate != SAMPLE_RATES["384k"]:
+            if not await self._engine.set_sample_rate("384k"):
                 return False
         try:
             await self._engine.set_mode(_DSP_MODE_NAME.get(name, name))

@@ -52,6 +52,28 @@ class SwitchBehaviourTests(unittest.TestCase):
         self.assertIn("case 'ft8-mode':", UI)
         self.assertIn("JSON.stringify({mode: 'ft8'})", UI)
 
+    def test_ft8_switch_failure_toast_surfaces_the_server_detail(self):
+        # "FT8 切换失败：mode_switch_failed" hid the exception; the body's
+        # detail is what makes a field report actionable.
+        self.assertIn("payload.detail", UI)
+        self.assertIn("FT8 切换失败：", UI)
+
+    def test_ft8_page_start_button_reports_failure_and_refreshes_on_success(self):
+        # The cockpit's 「启动 FT8」 swallowed a 500 (button just re-enabled):
+        # the operator saw "no feedback".
+        main = (REPO / "static" / "ft8" / "main.js").read_text(encoding="utf-8")
+        self.assertIn("启动失败：", main)
+        self.assertIn("result.detail", main)
+        self.assertIn("location.reload()", main)
+
+
+class SnapshotEngineStateTests(unittest.TestCase):
+    def test_rest_snapshot_seeds_engine_running(self):
+        # The page's boot snapshot carries engine_running; without applying
+        # it the "engine not running" hint waited for the WS hello.
+        state = (REPO / "static" / "ft8" / "state.js").read_text(encoding="utf-8")
+        self.assertIn("snapshot.engine_running", state)
+
 
 if __name__ == "__main__":
     unittest.main()

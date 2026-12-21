@@ -46,6 +46,7 @@ from backends.ic7300.civ_codec import (
     decode_freq_bcd,
     parse_scope_segment,
 )
+from serial_lines import release_modem_lines
 
 CONTROLLER_ADDR = 0xE0
 WINDOW_S = 4.0
@@ -90,6 +91,7 @@ def main() -> None:
     )
     try:
         ser = serial.Serial(port, baud, timeout=0.2, write_timeout=1.0)
+        release_modem_lines(ser)
     except serial.SerialException as exc:
         sys.exit(f"FAIL: cannot open {port}: {exc}")
 

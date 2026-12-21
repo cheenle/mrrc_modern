@@ -638,6 +638,7 @@ class HighRateAudioFilterTests(unittest.TestCase):
         self.assertEqual(len(demod._wfm_audio), 65)
         self.assertEqual(len(demod._nfm_audio), 193)
         self.assertEqual(len(demod._am_audio), 129)
+        self.assertEqual(demod._fir_wfm_ch.taps.dtype, np.complex64)
 
     def test_empty_resampler_output_does_not_enter_lfilter(self):
         from unittest import mock

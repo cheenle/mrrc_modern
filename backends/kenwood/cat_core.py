@@ -18,6 +18,7 @@ from typing import Optional
 import serial
 
 from backends.kenwood.kenwood_profiles import KenwoodModelProfile
+from serial_lines import release_modem_lines
 
 logger = logging.getLogger(__name__)
 
@@ -260,10 +261,17 @@ class KenwoodCatController:
         stopbits = (serial.STOPBITS_TWO if self._stopbits_for(baudrate) == 2
                     else serial.STOPBITS_ONE)
         try:
-            self._ser = await asyncio.to_thread(
-                serial.Serial, self.port, baudrate,
-                bytesize=serial.EIGHTBITS, parity=serial.PARITY_NONE,
-                stopbits=stopbits, rtscts=self._rtscts, timeout=0.1)
+            def _open():
+                ser = serial.Serial(
+                    self.port, baudrate,
+                    bytesize=serial.EIGHTBITS, parity=serial.PARITY_NONE,
+                    stopbits=stopbits, rtscts=self._rtscts, timeout=0.1)
+                # pyserial asserts DTR/RTS at open.  RTS/CTS handshake profiles
+                # (TS-450S) leave RTS to the kernel; DTR is always cleared.
+                release_modem_lines(ser, rts=not self._rtscts)
+                return ser
+
+            self._ser = await asyncio.to_thread(_open)
             self._connected = True
             logger.info("%s: CAT port %s open at %d baud 8%s rtscts=%s",
                         self._profile.display_name, self.port, baudrate,

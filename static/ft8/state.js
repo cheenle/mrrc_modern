@@ -40,6 +40,12 @@ export function applySnapshot(snapshot) {
     radio: snapshot.radio ?? state.radio,
     station: snapshot.station ?? state.station,
     settings: snapshot.settings ?? state.settings,
+    // The REST snapshot carries the engine state too; without this the
+    // "engine not running" banner only appeared after the WS hello arrived
+    // (and never if the socket was down).
+    engineRunning: typeof snapshot.engine_running === "boolean"
+      ? snapshot.engine_running
+      : state.engineRunning,
   });
 }
 

@@ -51,19 +51,33 @@ class Ft8ModeController:
     async def switch_to_ft8(self) -> None:
         async with self._lock:
             if self._mode is WorkMode.FT8:
+                # Already in FT8 but the engine can have stopped underneath
+                # us (crashed orchestrator, an engine_always_on start that
+                # failed at boot).  The FT8 page's 「启动 FT8」 button lands
+                # here; returning silently is what made it look dead.
+                await self._start_engine()
                 return
             self._snapshot = await self._snapshot_ssb()
             self._set_browser_tx(False)
             try:
                 await self._apply_ft8_radio()
-                if not self._always_on():
-                    await self._start_engine()
+                # FT8 mode always needs the engine, whether or not it is
+                # supposed to run in SSB too.  ``Ft8Runtime.start()`` is
+                # idempotent (returns at once when running), so this both
+                # starts an always-off engine and heals one that died while
+                # engine_always_on was on.
+                await self._start_engine()
             except Exception:
                 log.exception("FT8 start failed; rolling back to SSB")
                 await self._safe_rollback()
                 raise
             self._mode = WorkMode.FT8
-            await self._broadcast("ft8")
+            # The radio and engine are already in FT8: a failed announcement
+            # (websocket fan-out, a stale client) must not turn a completed
+            # switch into a 500 with the mode flipped — the operator saw
+            # "mode_switch_failed" while ``_mode`` was already FT8, and the
+            # next click early-returned straight to the FT8 page.
+            await self._broadcast_quietly("ft8")
 
     async def switch_to_ssb(self) -> None:
         async with self._lock:
@@ -80,7 +94,14 @@ class Ft8ModeController:
                 await self._restore_ssb(self._snapshot)
             self._set_browser_tx(True)
             self._mode = WorkMode.SSB
-            await self._broadcast("ssb")
+            await self._broadcast_quietly("ssb")
+
+    async def _broadcast_quietly(self, mode: str) -> None:
+        """Announce a completed mode change; never fail it on fan-out."""
+        try:
+            await self._broadcast(mode)
+        except Exception:
+            log.exception("mode broadcast failed after switching to %s", mode)
 
     async def _safe_rollback(self) -> None:
         try:

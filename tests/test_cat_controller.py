@@ -59,6 +59,29 @@ class SquelchPolarityTests(unittest.IsolatedAsyncioTestCase):
 
 # ── Command Formatting Tests (no serial needed) ──────────────────────
 
+class ModemLineTests(unittest.IsolatedAsyncioTestCase):
+    """pyserial asserts DTR/RTS at open — the FT-710 port must clear both."""
+
+    async def test_connect_releases_dtr_and_rts_after_opening(self):
+        cat = CatController("/dev/fake")
+        fake = MagicMock()
+        fake.is_open = True
+        fake.dtr = True
+        fake.rts = True
+        fake.in_waiting = 0
+
+        with (
+            patch("backends.ft710.cat_controller.serial.Serial", return_value=fake),
+            patch.object(cat, "query", new=AsyncMock(return_value=None)),
+            patch("backends.ft710.cat_controller.asyncio.sleep", new=AsyncMock()),
+        ):
+            ok = await cat.connect()
+
+        self.assertTrue(ok)
+        self.assertFalse(fake.dtr)
+        self.assertFalse(fake.rts)
+
+
 class CatCommandFormattingTests(unittest.TestCase):
     """Verify CAT commands are formatted correctly per Yaesu protocol."""
 

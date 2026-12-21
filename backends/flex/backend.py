@@ -861,6 +861,7 @@ class FlexBackend(RadioBackend):
             has_mic_gain=True,
             has_nr_level=True,
             has_nb_level=True,
+            has_agc_threshold=True,
             has_vd_id_meters=False,
             vfo_b_direct=False,
             filter_model="width_table",

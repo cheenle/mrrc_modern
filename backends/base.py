@@ -93,6 +93,12 @@ class RadioCapabilities:
     has_mic_gain: bool = True
     has_nr_level: bool = True
     has_nb_level: bool = True
+    # AGC-T (the maximum gain the AGC may apply) is a FlexRadio concept; the
+    # serial families only have an AGC speed.  The UI used to draw the AGC-T
+    # slider on every radio because ``RadioState.agc_threshold`` (default 65)
+    # is always present in fullState — dragging it on an IC-705 raised
+    # ``'CivController' object has no attribute 'set_agc_threshold'``.
+    has_agc_threshold: bool = False
     has_monitor: bool = False             # TX monitor (radio-side, audible locally)
     has_vd_id_meters: bool = False        # drain voltage/current meters
     has_swr_scan: bool = False            # remote SWR sweep (TX2 carrier + RM6/RM5 meters)

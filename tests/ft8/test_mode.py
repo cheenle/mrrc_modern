@@ -120,3 +120,77 @@ def test_ssb_switch_stops_engine_before_restoring_radio():
 
 async def _noop() -> None:
     return None
+
+
+def test_always_on_engine_is_healed_when_it_is_not_running():
+    """FT8 mode requires the engine even when always-on skipped the start.
+
+    The FT8 page showed 「FT8 引擎未运行」 with a 「启动 FT8」 button that did
+    nothing: ``switch_to_ft8`` returned early (mode already FT8) and never
+    restarted a crashed/boot-failed engine.
+    """
+    h = Harness()
+    ctl = Ft8ModeController(
+        snapshot_ssb=h.snapshot_ssb, apply_ft8_radio=h.apply_ft8_radio,
+        restore_ssb=h.restore_ssb, start_engine=h.start_engine,
+        stop_engine=h.stop_engine, set_browser_tx=h.set_browser_tx,
+        broadcast=h.broadcast, engine_always_on=lambda: True,
+    )
+    asyncio.run(ctl.switch_to_ft8())
+    assert h.engine_running is True
+    assert ctl.mode is WorkMode.FT8
+
+
+def test_second_switch_restarts_a_stopped_engine_without_rebroadcasting():
+    h = Harness()
+    ctl = _controller(h)
+    asyncio.run(ctl.switch_to_ft8())
+    assert h.engine_running and h.broadcasts == ["ft8"]
+    h.engine_running = False          # orchestrator task died underneath us
+    asyncio.run(ctl.switch_to_ft8())
+    assert h.engine_running is True
+    assert h.broadcasts == ["ft8"]    # mode did not change, no extra announce
+
+
+def test_broadcast_failure_does_not_fail_a_completed_switch():
+    """An announcement failure must not 500 a switch whose mode already flipped.
+
+    Field 2026-12-19 (IC-705): first click answered 500 mode_switch_failed
+    while ``_mode`` had already been set to FT8; the second click early-returned
+    straight to the FT8 page.
+    """
+    h = Harness()
+
+    async def broken_broadcast(mode):
+        raise RuntimeError("fan-out failed")
+
+    ctl = Ft8ModeController(
+        snapshot_ssb=h.snapshot_ssb, apply_ft8_radio=h.apply_ft8_radio,
+        restore_ssb=h.restore_ssb, start_engine=h.start_engine,
+        stop_engine=h.stop_engine, set_browser_tx=h.set_browser_tx,
+        broadcast=broken_broadcast,
+    )
+    asyncio.run(ctl.switch_to_ft8())          # must not raise
+    assert ctl.mode is WorkMode.FT8
+    assert h.engine_running is True
+
+
+def test_broadcast_failure_on_ssb_also_does_not_raise():
+    h = Harness()
+    calls = []
+
+    async def flaky_broadcast(mode):
+        calls.append(mode)
+        if mode == "ssb":
+            raise RuntimeError("fan-out failed")
+
+    ctl = Ft8ModeController(
+        snapshot_ssb=h.snapshot_ssb, apply_ft8_radio=h.apply_ft8_radio,
+        restore_ssb=h.restore_ssb, start_engine=h.start_engine,
+        stop_engine=h.stop_engine, set_browser_tx=h.set_browser_tx,
+        broadcast=flaky_broadcast,
+    )
+    asyncio.run(ctl.switch_to_ft8())
+    asyncio.run(ctl.switch_to_ssb())          # must not raise
+    assert ctl.mode is WorkMode.SSB
+    assert calls == ["ft8", "ssb"]

@@ -241,3 +241,46 @@ class EnvFileEncodingTests(unittest.TestCase):
             lines = [l for l in path.read_text(encoding="utf-8").splitlines()
                      if l.startswith("MRRC_SERIAL_PORT=")]
             self.assertEqual(lines, ["MRRC_SERIAL_PORT=/dev/ttyACM0"])
+
+
+class ProbeReleasesModemLinesTests(unittest.TestCase):
+    """Same rule as the desktop launcher: probing must not key the radio.
+
+    pyserial asserts DTR/RTS when a port opens; an Icom menu USB SEND=RTS
+    (or USB Keying=DTR/RTS) transmits off the line alone.
+    """
+
+    def test_probe_clears_dtr_and_rts_before_the_first_write(self):
+        seen = []
+
+        class _Ser:
+            def __init__(self):
+                self.dtr = True
+                self.rts = True
+                self.writes = []
+                self.lines_at_write = []
+
+            def reset_input_buffer(self):
+                pass
+
+            def write(self, data):
+                self.lines_at_write.append((self.dtr, self.rts))
+                self.writes.append(bytes(data))
+                return len(data)
+
+            def read(self, n):
+                return b"ID017;" if any(b"ID;" in w for w in self.writes) else b""
+
+            def close(self):
+                pass
+
+        def open_func(port, baudrate, timeout):
+            ser = _Ser()
+            seen.append(ser)
+            return ser
+
+        self.assertEqual(
+            first_run.probe_radio_model("/dev/ttyUSB0", open_func=open_func),
+            "ft710",
+        )
+        self.assertEqual(seen[0].lines_at_write[0], (False, False))

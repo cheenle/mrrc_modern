@@ -202,6 +202,7 @@ MRRC_FTDI_LIB_DIR=vendor\ftdi\windows\bin\x64
 | 我该选 `ft710`、`ic7300` 还是 `ic7300mk2`？ | 看你手头的电台：Yaesu FT-710 用 `ft710`；Icom IC-7300 用 `ic7300`；IC-7300MK2 用 `ic7300mk2`。MK2 默认地址为 0xB6，且 Transceive 菜单项与普通 7300 不同，不能混选。其它型号（IC-705/7610/7760、FTDX10/101D/101MP、FTX-1F、FT-891）见 §0.5 的实验性列表 —— 默认只收不发。 |
 | 换了一台电台，要重装软件吗？ | 不用。改 `MRRC_RADIO_MODEL` 和串口/波特率，重启即可。 |
 | Serial 一直是红点 / 灰点 | CAT 未连通。逐项检查：电台开机、USB 线、`MRRC_SERIAL_PORT` 是否指向设备管理器里的正确串口、波特率（IC-7300=115200、FT-710=38400）与电台菜单一致。 |
+| 接上电台、一打开端口就发射（IC-7610 / Icom）？ | 3.47 起已修：串口打开时 pyserial 默认拉高 DTR/RTS，若电台菜单 [Connectors → CI-V] 的 **USB SEND** 选了 **RTS**（或 `USB Keying (CW)/(RTTY)` 选了 DTR/RTS），光这根线就会被电台当成按键。服务端每次打开串口后立刻把两条线拉低。若仍马上发射，把 **USB SEND** 改回 **OFF**（或按你的实际键控方式只留一种：经 CAT 发送就选 OFF，不经 CAT 才用 RTS/DTR），并升级到含此修复的版本。 |
 | IC-7300：设备管理器里没有 COM 口 | 驱动未装或 USB 线是纯充电线。换数据线，检查「端口 (COM 和 LPT)」是否有 `USB Serial Port`。 |
 | FT-710：两个 COM 口，选哪个？ | 选**较低编号**的 CP210x（Enhanced COM Port，CAT）。`MRRC_SCOPE_PORT` 留空自动探测另一个。 |
 | 没声音 / 只听到电脑音箱声音 | 音频设备没锁对。把 `MRRC_AUDIO_RX_DEVICE` / `MRRC_AUDIO_TX_DEVICE` 设为 `USB Audio`；若有多台同类 USB 声卡，用启动日志里 `PyAudio initialized. Available devices:` 列出的**索引号**锁定。 |

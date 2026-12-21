@@ -439,10 +439,10 @@ class ConnectionTests(BackendCase):
         self.assertEqual(self.engine.tx_modulator.mode, "LSB")
         self.assertFalse(await self.cat.set_mode(99))
 
-    async def test_wfm_mode_switches_to_768k(self):
+    async def test_wfm_mode_switches_to_384k(self):
         self.engine.set_sample_rate = mock.AsyncMock(return_value=True)
         self.assertTrue(await self.cat.set_mode(8))
-        self.engine.set_sample_rate.assert_awaited_once_with("768k")
+        self.engine.set_sample_rate.assert_awaited_once_with("384k")
         self.assertEqual(self.engine.demodulator.mode, "WFM")
         self.assertEqual(await self.cat.get_mode(), 8)
 

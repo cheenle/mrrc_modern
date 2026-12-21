@@ -5083,7 +5083,11 @@ async def _execute_set_command(field: str, value, ws: WebSocket):
             # the radio never saw (2026-10-28 field report, BG7ZHS).
             if await cat.set_nb_level(v):
                 await asyncio.sleep(0.15)
-                actual = await cat.get_nb_level()
+                # Optional read-back: a controller without the reader must not
+                # turn a successful write into an error toast (the Icom
+                # controller lacked it while the level write itself worked).
+                _get = getattr(cat, "get_nb_level", None)
+                actual = await _get() if _get is not None else None
                 if actual is not None and actual != v:
                     logger.warning(
                         "NB level set to %d but the radio reports %d — the radio "
@@ -5101,7 +5105,8 @@ async def _execute_set_command(field: str, value, ws: WebSocket):
             v = max(1, min(15, int(value)))
             if await cat.set_nr_level(v):
                 await asyncio.sleep(0.15)
-                actual = await cat.get_nr_level()
+                _get = getattr(cat, "get_nr_level", None)
+                actual = await _get() if _get is not None else None
                 if actual is not None and actual != v:
                     logger.warning(
                         "NR level set to %d but the radio reports %d — the radio "
@@ -5191,7 +5196,8 @@ async def _execute_set_command(field: str, value, ws: WebSocket):
             # still sending an integer keeps working.
             if isinstance(value, str) and value.strip():
                 wanted = value.strip().upper()
-                if await cat.set_antenna_name(wanted):
+                _set_ant = getattr(cat, "set_antenna_name", None)
+                if _set_ant is not None and await _set_ant(wanted):
                     radio.update(antenna_name=wanted)
                     # 电台不保留 slice 的 `rxant`（每次重连都回到默认口），所以把
                     # 操作员的选择记进 env：`backends/flex/engine._restore_antenna()`
@@ -5217,8 +5223,12 @@ async def _execute_set_command(field: str, value, ws: WebSocket):
         elif field == "agc_threshold":
             # AGC-T：能施加的最大增益。厂商给出的调法是「预放 → AGC 速度 → AGC-T」，
             # 而且是**从最右往回收**，收到噪底刚开始变小为止。
+            # 只有 Flex 的控制器实现了它；串口控制器没有这个方法，直接调用会抛
+            # AttributeError（IC-705 现场：'CivController' object has no
+            # attribute 'set_agc_threshold'）。先取方法再调，缺了就干净地拒绝。
             v = max(0, min(100, int(value)))
-            if await cat.set_agc_threshold(v):
+            _set_agc_t = getattr(cat, "set_agc_threshold", None)
+            if _set_agc_t is not None and await _set_agc_t(v):
                 radio.update(agc_threshold=v)
             else:
                 await ws.send_json({"type": "error",
@@ -5229,7 +5239,8 @@ async def _execute_set_command(field: str, value, ws: WebSocket):
             # 状态经由电台回推的 `antennas` 快照回填，这里不造乐观值。
             if isinstance(value, str) and value.strip():
                 wanted = value.strip().upper()
-                if not await cat.set_tx_antenna_name(wanted):
+                _set_tx_ant = getattr(cat, "set_tx_antenna_name", None)
+                if _set_tx_ant is None or not await _set_tx_ant(wanted):
                     await ws.send_json({
                         "type": "error",
                         "message": f"发射天线 {wanted} 不能用于本机（可选："

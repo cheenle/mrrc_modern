@@ -28,6 +28,7 @@ _TREE = Path(__file__).resolve().parents[1]
 if (_TREE / "env_store.py").is_file() and str(_TREE) not in sys.path:
     sys.path.insert(0, str(_TREE))
 import env_store  # noqa: E402  (path assembled above)
+from serial_lines import release_modem_lines  # noqa: E402  (tree-root helper)
 from typing import Any, Callable
 
 from config import default_baud_for
@@ -206,6 +207,9 @@ def probe_radio_model(
         except Exception:
             continue
         try:
+            # pyserial asserts DTR/RTS at open; an Icom voter whose menu
+            # USB SEND=RTS would key the transmitter just from being probed.
+            release_modem_lines(ser)
             if probe(ser):
                 return "ft710" if probe is probe_ft710 else "ic7300"
         except Exception:

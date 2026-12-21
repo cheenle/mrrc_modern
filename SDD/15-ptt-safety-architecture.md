@@ -249,6 +249,7 @@ Emergency Paths:
 5. **Read state without blocking release.** Poll/status/watchdog provide subsequent evidence; the V1.2 fire-and-forget release remains authoritative.
 6. **Media congestion is not a reason to kill control.** This is explicit for AD-039's multiplexed terminal socket.
 7. **Hardware evidence is scoped.** RX success does not lift a model's TX gate and the global opt-in does not override an unknown TX protocol.
+8. **A key line is not a key command.** Opening a serial port is itself a transmit action on an Icom whose menu [Connectors → CI-V] sets *USB SEND = RTS* (or *USB Keying (CW)/(RTTY)* = DTR/RTS): pyserial starts `Serial` with both `_dtr_state` and `_rts_state` True and pushes them on `open()`, so the port can key the transmitter before one byte of CI-V is written (2026-12-21 IC-7610 report «接上就发射»; the whole connect/sync/scope trace contained no `1C 00 01` or `1C 01 02`). `serial_lines.release_modem_lines()` therefore drives DTR (and RTS, except under `rtscts` where the kernel owns it, e.g. TS-450S) low immediately after every serial open — controllers, first-run probes and the scope diagnostic alike. Test pin `tests/test_serial_lines.py`.
 
 ## 15.6 Hub-Mode Liveness Extension (implemented, opt-in)
 

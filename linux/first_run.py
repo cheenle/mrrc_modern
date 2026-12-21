@@ -27,6 +27,7 @@ _TREE = Path(__file__).resolve().parents[1]
 if (_TREE / "env_store.py").is_file() and str(_TREE) not in sys.path:
     sys.path.insert(0, str(_TREE))
 import env_store  # noqa: E402  (path assembled above)
+from serial_lines import release_modem_lines  # noqa: E402  (tree-root helper)
 
 DEFAULT_WEB_PASSWORD = "changeme_please_use_strong_password!"
 # Linux (Raspberry Pi): CP210x/CI-V ports enumerate under /dev/ttyUSB*|/dev/ttyACM*.
@@ -139,6 +140,9 @@ def probe_radio_model(port: str, open_func=serial.Serial, timeout: float = 1.0) 
         except Exception:
             continue
         try:
+            # pyserial asserts DTR/RTS at open; an Icom voter whose menu
+            # USB SEND=RTS would key the transmitter just from being probed.
+            release_modem_lines(ser)
             if probe(ser):
                 return "ft710" if probe is probe_ft710 else "ic7300"
         except Exception:

@@ -7,7 +7,8 @@ and the profile-gated command forms are deterministic.
 import asyncio
 import errno
 import unittest
-from typing import Any
+from typing import Any, Optional
+from unittest.mock import patch
 
 import serial
 
@@ -136,7 +137,7 @@ class FrequencyModeTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_get_mode_ts590_falls_back_to_md(self):
         ctrl = KenwoodCatController("/dev/null", profile=get_profile("ts590"))
-        fake = _ScriptedSerial({"SF0": "?;", "MD": "MD7;"})
+        fake: Any = _ScriptedSerial({"SF0": "?;", "MD": "MD7;"})
         ctrl._ser = fake
         ctrl._connected = True
         self.assertEqual(await ctrl.get_mode(), 7)
@@ -213,7 +214,7 @@ class MeterGainTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ctrl._ag_format, 1)
         # 探测出格式后，后续读取按该格式发命令
         ctrl._ag_format = 1
-        ctrl._ser.feed("AG200;")
+        ctrl._ser.feed("AG200;")  # type: ignore[union-attr]
         self.assertEqual(await ctrl.get_af_gain(), 200)
         ctrl450, fake450 = _controller([], model="ts450")
         self.assertIsNone(await ctrl450.get_rf_gain())
@@ -248,7 +249,7 @@ class RateLadderTests(unittest.IsolatedAsyncioTestCase):
             opened.append(baud)
             return True
 
-        async def _answers():
+        async def _answers(timeout: Optional[float] = None):
             return bool(opened) and opened[-1] == 38400
 
         ctrl._open_port = _open
@@ -258,9 +259,33 @@ class RateLadderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(opened, [57600, 38400])
 
 
-async def _ret_true():
+async def _ret_true(timeout: Optional[float] = None):
     return True
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ModemLineTests(unittest.IsolatedAsyncioTestCase):
+    """pyserial asserts DTR/RTS at open — the port must clear what it owns."""
+
+    async def test_open_port_releases_both_lines_without_flow_control(self):
+        ctrl = KenwoodCatController("/dev/null", baudrate=115200,
+                                    profile=get_profile("ts590"))
+        fake: Any = _FakeSerial([])
+        with patch("backends.kenwood.cat_core.serial.Serial", return_value=fake):
+            self.assertTrue(await ctrl._open_port(115200))
+        self.assertFalse(fake.dtr)
+        self.assertFalse(fake.rts)
+
+    async def test_open_port_keeps_rts_for_ts450_handshake(self):
+        # TS-450S needs RTS/CTS hardware handshake: the kernel drives RTS,
+        # so clearing it by hand would stall the handshake.  DTR is ours.
+        ctrl = KenwoodCatController("/dev/null", baudrate=4800,
+                                    profile=get_profile("ts450"))
+        fake: Any = _FakeSerial([])
+        with patch("backends.kenwood.cat_core.serial.Serial", return_value=fake):
+            self.assertTrue(await ctrl._open_port(4800))
+        self.assertFalse(fake.dtr)
+        self.assertTrue(fake.rts)

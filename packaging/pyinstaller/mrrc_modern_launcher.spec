@@ -15,6 +15,7 @@ a = Analysis(
     ],
     hiddenimports=[
         "launcher_log",
+        "serial_lines",
         "ssl_bootstrap",
         "cryptography",
         "serial",

@@ -119,6 +119,7 @@ a = Analysis(
         "spectrum_profile",
         # Serial / audio runtime
         "serial",
+        "serial_lines",
         "serial.tools.list_ports",
         "serial.tools.list_ports_osx",
         "pyaudio",

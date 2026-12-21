@@ -50,6 +50,7 @@ from typing import Optional, Union
 
 import numpy as np
 import soxr
+from scipy import fft as scipy_fft
 from scipy.signal import butter, firwin, hilbert, lfilter, sosfilt
 
 from . import wdsp as _wdsp_lib
@@ -252,7 +253,7 @@ class _FirFilter:
             n <<= 1
         if n != self._fft_n:
             self._fft_n = n
-            self._h = np.fft.fft(self.taps, n)
+            self._h = scipy_fft.fft(self.taps, n)
 
     def filter(self, x: np.ndarray) -> np.ndarray:
         """Filter one block, returning the same samples lfilter would."""
@@ -267,7 +268,7 @@ class _FirFilter:
         if inp.size < self._fft_n:
             inp = np.concatenate(
                 [inp, np.zeros(self._fft_n - inp.size, dtype=inp.dtype)])
-        y = np.fft.ifft(np.fft.fft(inp, self._fft_n) * self._h)
+        y = scipy_fft.ifft(scipy_fft.fft(inp, self._fft_n) * self._h)
         out = y[self.m - 1:self.m - 1 + n_in].copy()
         self._tail = inp[n_in:n_in + self.m - 1].copy()
         return out
@@ -374,7 +375,7 @@ class AudioDemodulator:
         self._st_nfm_audio = np.zeros(len(nfm_audio) - 1, dtype=np.float64)
 
         wfm_ch = _fir_lowpass(min(100000.0, 0.45 * fs), 25000.0, fs)
-        self._wfm_ch = wfm_ch.astype(np.complex128)
+        self._wfm_ch = wfm_ch.astype(np.complex64)
         self._fir_wfm_ch = _FirFilter(self._wfm_ch)
         wfm_audio = _fir_lowpass(min(15000.0, 0.46 * float(self.audio_rate)),
                                  3000.0, float(self.audio_rate))

@@ -12,7 +12,7 @@ import inspect
 import unittest
 from dataclasses import replace
 from typing import Any, Tuple
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import serial
 
@@ -35,6 +35,10 @@ class _FakeSerial:
             self._rx.extend(r.encode("ascii"))
         self.writes = []
         self.is_open = True
+        # pyserial asserts both modem-control lines when opening a port;
+        # a serial stand-in starts asserted so the fix is observable.
+        self.dtr = True
+        self.rts = True
         self.fail_on_write = fail_on_write
 
     @property
@@ -856,9 +860,6 @@ class PowerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await ctrl.get_rf_power(), 100)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 class ReceiverFollowTests(unittest.IsolatedAsyncioTestCase):
     """Picking a receiver moves the control plane with it (2026-11-16).
 
@@ -880,7 +881,7 @@ class ReceiverFollowTests(unittest.IsolatedAsyncioTestCase):
     async def test_sub_moves_filter_mode_and_s_meter(self):
         ctrl = self._cat()
         ctrl.set_receiver("sub")
-        mock_set = ctrl.set
+        mock_set: Any = ctrl.set
         await ctrl.set_filter_width(13)
         await ctrl.set_mode(2)
         mock_set.assert_any_await("SH1013")
@@ -892,5 +893,26 @@ class ReceiverFollowTests(unittest.IsolatedAsyncioTestCase):
         ctrl = self._cat("ftdx10")
         ctrl.set_receiver("sub")
         self.assertEqual(ctrl.receiver, "main")
+        mock_set: Any = ctrl.set
         await ctrl.set_filter_width(3)
-        ctrl.set.assert_any_await("SH0003")
+        mock_set.assert_any_await("SH0003")
+
+
+class ModemLineTests(unittest.IsolatedAsyncioTestCase):
+    """pyserial asserts DTR/RTS at open — the port must clear both.
+
+    On an Icom whose menu sets USB SEND=RTS the line alone keys the radio;
+    the open path here must never leave a modem-control line asserted.
+    """
+
+    async def test_open_port_releases_dtr_and_rts(self):
+        ctrl = YaesuCatController("/dev/null", baudrate=38400,
+                                  profile=get_profile("ftdx10"))
+        fake: Any = _FakeSerial([])
+        with patch("backends.yaesu.cat_core.serial.Serial", return_value=fake):
+            self.assertTrue(await ctrl._open_port(38400))
+        self.assertFalse(fake.dtr)
+        self.assertFalse(fake.rts)
+
+if __name__ == "__main__":
+    unittest.main()

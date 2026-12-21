@@ -206,7 +206,13 @@ class CivModelProfile:
     def filter_hz(self, mode_name: str, fil_index: int) -> Optional[int]:
         """FIL1-3 default width (Hz) for a mode — fil123 model."""
         widths = self.fil_default_widths_hz.get(mode_name)
-        if widths is None or not 1 <= fil_index <= len(widths):
+        # ``fil_index`` comes from RadioState and is rendered by every
+        # broadcast (to_dict -> filter_hz).  A non-int value (e.g. None
+        # before a sync) must yield None, not raise TypeError and kill
+        # the whole state broadcast.
+        if (widths is None or not isinstance(fil_index, int)
+                or isinstance(fil_index, bool)
+                or not 1 <= fil_index <= len(widths)):
             return None
         return widths[fil_index - 1]
 

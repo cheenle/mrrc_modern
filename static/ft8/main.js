@@ -66,8 +66,25 @@ async function boot() {
   const start = document.getElementById("btn-ft8-start");
   if (start) start.addEventListener("click", async () => {
     start.disabled = true;
-    const result = await api.mode("ft8");
-    if (!result.ok) start.disabled = false;
+    try {
+      const result = await api.mode("ft8");
+      if (!result.ok) {
+        // Previously the failure was swallowed (button just re-enabled):
+        // the operator saw "no feedback" while the server had answered 500
+        // with the actual reason and detail in the body.
+        start.disabled = false;
+        const reason = result.reason || result.status;
+        const detail = result.detail ? ` — ${result.detail}` : "";
+        showToast(`启动失败：${reason}${detail}`);
+        return;
+      }
+      // Mode/engine changed; pull a fresh snapshot instead of leaving a
+      // disabled button and a stale "engine not running" banner.
+      location.reload();
+    } catch (error) {
+      start.disabled = false;
+      showToast(`启动失败：${error && error.message ? error.message : error}`);
+    }
   });
 
   const adif = document.getElementById("btn-adif-export");

@@ -2495,11 +2495,14 @@ function handleMenuAction(action) {
                     window.location.href = '/ft8.html';
                     return null;
                 }
-                return response.json().catch(() => ({}));
-            }).then((payload) => {
-                if (payload && payload.reason) {
-                    showToast('FT8 切换失败：' + payload.reason, 4000);
-                }
+                return response.json().catch(() => ({}))
+                    .then((payload) => ({payload, status: response.status}));
+            }).then((result) => {
+                if (!result) return;
+                const payload = result.payload || {};
+                const reason = payload.reason || ('HTTP ' + result.status);
+                const detail = payload.detail ? ' — ' + payload.detail : '';
+                showToast('FT8 切换失败：' + reason + detail, 8000);
             }).catch(() => showToast('FT8 切换失败', 4000));
             break;
         case 'logout':
@@ -2794,8 +2797,14 @@ function buildAntennaSection() {
 // 收到"噪底刚开始变小"为止。AGC-T 太低 = 弱信号永远弱（现场 2026-11-16：LSB 下
 // 信号微弱，而此前 App 里根本没有这个旋钮）。
 function buildGainSection() {
-    if (!radioState || (radioState.agc_threshold === undefined
-                        && radioState.rf_gain_raw === undefined)) return null;
+    // AGC-T is a FlexRadio control.  ``RadioState.agc_threshold`` defaults to
+    // 65 and is serialized for every backend, so merely being defined here is
+    // not evidence the radio has one — dragging it on an IC-705 raised
+    // ``'CivController' object has no attribute 'set_agc_threshold'``.
+    // The capability bit is the only authority.
+    const caps = _caps();
+    if (!radioState || !caps || !caps.has_agc_threshold) return null;
+    if (typeof radioState.agc_threshold !== 'number') return null;
     const wrap = document.createElement('div');
     wrap.id = 'gain-section';
     wrap.style.cssText = 'margin:0 2px 12px;';

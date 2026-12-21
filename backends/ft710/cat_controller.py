@@ -19,6 +19,7 @@ import serial.tools.list_ports
 
 from config import SERIAL_TIMEOUT, RECONNECT_BASE_DELAY, RECONNECT_MAX_DELAY
 from backends.base import available_serial_ports_summary, empty_serial_port_hint
+from serial_lines import release_modem_lines
 
 #: Emit one "the port is still gone" WARNING once an outage has lasted this
 #: many reconnect attempts (1+2+4+8 = 15 s of backoff).  Keeps a flapping
@@ -127,6 +128,9 @@ class CatController:
                     xonxoff=False,
                     rtscts=False,
                 )
+                # pyserial asserts DTR/RTS at open — clear both so a CAT
+                # port never carries a keyed line by itself.
+                release_modem_lines(s)
                 return s
 
             self._ser = await asyncio.to_thread(_open)
@@ -199,11 +203,12 @@ class CatController:
         """Write bytes to the serial port (threaded)."""
         if self._ser is None or not self._ser.is_open:
             raise serial.SerialException("Port not open")
+        ser = self._ser
 
         def _w():
-            self._ser.reset_input_buffer()  # Clear stale input
-            self._ser.write(data)
-            self._ser.flush()
+            ser.reset_input_buffer()  # Clear stale input
+            ser.write(data)
+            ser.flush()
 
         await asyncio.to_thread(_w)
         # FT-710 CAT processor needs ~20ms between commands (matches Hamlib)
@@ -211,7 +216,7 @@ class CatController:
 
     async def _read_until(self, terminator: bytes = b";",
                           expected_prefix: str = "",
-                          timeout: Optional[float] = None) -> bytes:
+                          timeout: Optional[float] = None) -> Optional[bytes]:
         """Read bytes from serial port until a matching response is found.
 
         If expected_prefix is given, skips any complete messages that don't
@@ -224,6 +229,7 @@ class CatController:
         """
         if self._ser is None or not self._ser.is_open:
             raise serial.SerialException("Port not open")
+        ser = self._ser
 
         def _r():
             buf = bytearray()
@@ -233,9 +239,9 @@ class CatController:
                 # the serial lock is released for it as soon as possible.
                 if self._cancel_polls.is_set():
                     return None
-                waiting = self._ser.in_waiting
+                waiting = ser.in_waiting
                 if waiting > 0:
-                    chunk = self._ser.read(waiting)
+                    chunk = ser.read(waiting)
                     buf.extend(chunk)
                     if terminator in buf:
                         idx = buf.find(terminator)
@@ -637,7 +643,11 @@ class CatController:
         squelch" silenced the receiver — the operator sees a dead radio while
         the S-meter reads full scale.
         """
-        return await self.set(f"SQ0{100 - max(0, min(100, int(value))):03d}")
+        try:
+            v = int(value)
+        except (TypeError, ValueError):
+            return False
+        return await self.set(f"SQ0{100 - max(0, min(100, v)):03d}")
 
     async def set_mic_gain(self, value: int) -> bool:
         return await self.set(f"MG{value:03d}")

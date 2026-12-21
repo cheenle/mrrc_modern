@@ -29,6 +29,10 @@ class FakeSerial:
 
     def __init__(self):
         self.is_open = True
+        # pyserial opens every port with DTR/RTS asserted (SerialBase defaults
+        # True) — the controller must clear them right after open.
+        self.dtr = True
+        self.rts = True
         self.written = bytearray()
         self._rx = bytearray()
         self._cond = threading.Condition()
@@ -113,6 +117,15 @@ class ConnectTests(CivControllerTestBase):
         expected = build_frame(SETMODE_CIV_TRANSCEIVE_ON[0],
                                SETMODE_CIV_TRANSCEIVE_ON[1:])
         self.assertIn(expected, self.written_frames())
+
+    async def test_connect_releases_dtr_and_rts(self):
+        # pyserial asserts DTR/RTS at open.  An Icom whose menu [Connectors →
+        # CI-V] sets USB SEND=RTS (or USB Keying CW/RTTY=DTR/RTS) keys the
+        # transmitter off the line alone — no CI-V frame is involved, so the
+        # radio is in TX the instant the port opens (2026-12-21 IC-7610
+        # field report «接上就发射»).  Both lines must be driven low at open.
+        self.assertFalse(self.fake.dtr)
+        self.assertFalse(self.fake.rts)
 
     async def test_custom_mk2_address_keeps_mk2_transceive_item(self):
         # Model identity chooses item 0089 even when the operator changes
@@ -561,6 +574,117 @@ class CivControllerProfileTests(unittest.IsolatedAsyncioTestCase):
 
         civ._query_data = fake_query
         self.assertIsNone(await civ.get_model_id())
+
+
+class LevelReadbackTests(CivControllerTestBase):
+    """NB/NR level read-back on the Icom CI-V family.
+
+    Field, 2026-12-19 (IC-705 feedback PDF): dragging the NR/NB level sliders
+    on an IC-705 answered ``'CivController' object has no attribute
+    'get_nr_level'`` / ``'get_nb_level'``.  The write itself was
+    fire-and-forget and had landed; the post-write read-back (which the
+    server uses to catch a rejected width) blew up and the UI showed an error.
+    """
+
+    @staticmethod
+    def _responder(nb_raw: int, nr_raw: int):
+        def responder(data: bytes):
+            if len(data) > 5 and data[2] != 0xE0 and data[4] == 0x14:
+                sub = data[5]
+                if sub == 0x12:
+                    return radio_frame(0x14, bytes((0x12,)) + encode_level_bcd(nb_raw))
+                if sub == 0x06:
+                    return radio_frame(0x14, bytes((0x06,)) + encode_level_bcd(nr_raw))
+            return None
+        return responder
+
+    async def test_set_nb_level_writes_the_95_scale_and_reads_back_0_10(self):
+        self.fake.responder = self._responder(nb_raw=102, nr_raw=0)
+        self.assertTrue(await self.ctl.set_nb_level(4))
+        self.assertIn(
+            build_frame(0x14, bytes((0x12,)) + encode_level_bcd(102)),
+            self.written_frames())
+        self.assertEqual(await self.ctl.get_nb_level(), 4)
+
+    async def test_set_nr_level_writes_the_15_scale_and_reads_back_1_15(self):
+        self.fake.responder = self._responder(nb_raw=0, nr_raw=136)
+        self.assertTrue(await self.ctl.set_nr_level(8))
+        self.assertIn(
+            build_frame(0x14, bytes((0x06,)) + encode_level_bcd(136)),
+            self.written_frames())
+        self.assertEqual(await self.ctl.get_nr_level(), 8)
+
+    async def test_every_ui_level_round_trips_exactly(self):
+        for level in range(0, 11):
+            raw = round(level * 255 / 10)
+            self.fake.responder = self._responder(nb_raw=raw, nr_raw=raw)
+            self.assertEqual(await self.ctl.get_nb_level(), level, f"NB {level}")
+        for level in range(1, 16):
+            raw = round(level * 255 / 15)
+            self.fake.responder = self._responder(nb_raw=0, nr_raw=raw)
+            self.assertEqual(await self.ctl.get_nr_level(), level, f"NR {level}")
+
+    async def test_reader_returns_none_when_the_radio_stays_silent(self):
+        self.ctl.query_timeout = 0.02
+        self.fake.responder = lambda data: None
+        self.assertIsNone(await self.ctl.get_nb_level())
+        self.assertIsNone(await self.ctl.get_nr_level())
+
+
+class ModeCacheTests(CivControllerTestBase):
+    """set_filter_width uses the cached mode instead of a fresh 0x04 query.
+
+    The FT8 mode switch calls set_mode(USB) and immediately
+    set_filter_width(3000 Hz) -> FIL1.  On a CI-V bus busy with scope data an
+    extra mode query could time out, and the whole FT8 switch failed with
+    "set_filter_width(3000 Hz) refused" / 500 mode_switch_failed.
+    """
+
+    async def test_set_filter_width_uses_the_mode_set_mode_just_wrote(self):
+        self.assertTrue(await self.ctl.set_mode(0x01))       # USB
+        self.fake.written.clear()
+        self.assertTrue(await self.ctl.set_filter_width(2))  # FIL2
+        frames = self.written_frames()
+        self.assertIn(build_frame(0x01, bytes((0x01, 0x02))), frames)
+        self.assertNotIn(build_frame(0x04), frames)
+
+    async def test_query_when_unknown_then_cached(self):
+        def responder(data: bytes):
+            if data == build_frame(0x04):
+                # Newer radios answer [mode, data flag, filter].
+                return radio_frame(0x04, bytes((0x01, 0x00, 0x02)))
+            return None
+
+        self.fake.responder = responder
+        self.assertTrue(await self.ctl.set_filter_width(3))
+        self.assertEqual(self.ctl._last_mode, 0x01)
+        self.assertEqual(self.ctl._fil, 3)
+        self.assertIn(build_frame(0x01, bytes((0x01, 0x03))),
+                      self.written_frames())
+        self.fake.written.clear()
+        self.assertTrue(await self.ctl.set_filter_width(1))
+        self.assertNotIn(build_frame(0x04), self.written_frames())
+
+    async def test_get_mode_reads_the_filter_from_the_last_byte(self):
+        def responder(data: bytes):
+            if data == build_frame(0x04):
+                return radio_frame(0x04, bytes((0x01, 0x01, 0x01)))
+            return None
+
+        self.fake.responder = responder
+        # [mode=USB, data_flag=1, filter=FIL1] — the data flag is not a FIL.
+        self.assertEqual(await self.ctl.get_mode(), 0x01)
+        self.assertEqual(self.ctl._fil, 1)
+
+    async def test_mode_broadcast_with_data_flag_reads_filter_last(self):
+        seen = []
+        self.ctl.set_broadcast_callback(lambda f, v: seen.append((f, v)))
+        self.fake.feed(broadcast_frame(0x01, bytes((0x01, 0x00, 0x02))))
+        await asyncio.sleep(0.05)
+        self.assertEqual(self.ctl._fil, 2)
+        self.assertEqual(self.ctl._last_mode, 0x01)
+        self.assertIn(("filter_width", 2), seen)
+        self.assertIn(("mode", 0x01), seen)
 
 
 if __name__ == "__main__":

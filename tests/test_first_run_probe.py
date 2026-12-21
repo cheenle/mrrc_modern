@@ -170,5 +170,47 @@ class PasswordBeforeProbeTests(unittest.TestCase):
                       "探测循环之前没有 print ⇒ 卡住时控制台全黑，现场无法判断")
 
 
+class ProbeReleasesModemLinesTests(unittest.TestCase):
+    """The probe must not key the radio it is only trying to identify.
+
+    pyserial asserts DTR/RTS when the port opens.  An Icom whose menu sets
+    USB SEND=RTS (or USB Keying CW/RTTY=DTR/RTS) transmits off the line
+    alone — no CI-V byte needed — so the launcher's own probe would put the
+    customer's radio into TX before the server ever starts.
+    """
+
+    def test_probe_clears_dtr_and_rts_before_the_first_write(self):
+        seen = []
+
+        class _Ser:
+            def __init__(self):
+                self.dtr = True
+                self.rts = True
+                self.writes = []
+                self.lines_at_write = []
+
+            def reset_input_buffer(self):
+                pass
+
+            def write(self, data):
+                self.lines_at_write.append((self.dtr, self.rts))
+                self.writes.append(bytes(data))
+                return len(data)
+
+            def read(self, n):
+                return b"ID017;" if any(b"ID;" in w for w in self.writes) else b""
+
+            def close(self):
+                pass
+
+        def opener(**_):
+            ser = _Ser()
+            seen.append(ser)
+            return ser
+
+        self.assertEqual(first_run.probe_radio_model("COM4", open_func=opener), "ft710")
+        self.assertEqual(seen[0].lines_at_write[0], (False, False))
+
+
 if __name__ == "__main__":
     unittest.main()

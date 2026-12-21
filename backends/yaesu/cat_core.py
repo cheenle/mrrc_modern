@@ -21,6 +21,7 @@ from typing import Optional, Protocol
 import serial
 
 from backends.yaesu.yaesu_profiles import YaesuModelProfile
+from serial_lines import release_modem_lines
 
 logger = logging.getLogger(__name__)
 
@@ -428,10 +429,17 @@ class YaesuCatController:
     async def _open_port(self, baudrate: int) -> bool:
         """Open the port at ``baudrate`` (one try, same error classification)."""
         try:
-            self._ser = await asyncio.to_thread(
-                serial.Serial, self.port, baudrate,
-                bytesize=serial.EIGHTBITS, parity=serial.PARITY_NONE,
-                stopbits=serial.STOPBITS_ONE, timeout=0.1)
+            def _open():
+                ser = serial.Serial(
+                    self.port, baudrate,
+                    bytesize=serial.EIGHTBITS, parity=serial.PARITY_NONE,
+                    stopbits=serial.STOPBITS_ONE, timeout=0.1)
+                # pyserial asserts DTR/RTS at open — clear both so a CAT
+                # port never carries a keyed line by itself.
+                release_modem_lines(ser)
+                return ser
+
+            self._ser = await asyncio.to_thread(_open)
             self._connected = True
             logger.info("%s: CAT port %s open at %d baud",
                         self._profile.display_name, self.port, baudrate)
@@ -1172,6 +1180,8 @@ class YaesuCatController:
         """Maximum settable watts, from the detected (or profile) config."""
         if self._detected_power is None:
             await self.detect_power_config()
+        if self._detected_power is None:        # detect always sets it
+            return self._profile.power_max_w
         return self._detected_power[1]
 
     async def set_rf_power(self, watts: int) -> bool:
@@ -1180,7 +1190,9 @@ class YaesuCatController:
         if value != int(watts):
             logger.debug("%s: RF power %d W clamped to the %s maximum %d W",
                          self._profile.display_name, watts,
-                         self._detected_power[0], limit)
+                         (self._detected_power[0]
+                          if self._detected_power else "profile"),
+                         limit)
         if self._profile.power_set_carries_class:
             # FTX-1: P1 is the *power class* (1 = body, 2 = SPA-1), not part of
             # the number.  The read answer already told us which, so this is

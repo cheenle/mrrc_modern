@@ -354,12 +354,12 @@ class StateBroadcastLogicTests(unittest.TestCase):
         index_source = Path("static/index.html").read_text(encoding="utf-8")
         self.assertIn('ft710.css?v=29', index_source)
         self.assertIn('ft710_main.js?v=48', index_source)
-        self.assertIn('ft710_ui.js?v=59', index_source)
+        self.assertIn('ft710_ui.js?v=60', index_source)
 
         sw_source = Path("static/sw.js").read_text(encoding="utf-8")
-        self.assertIn("const CACHE = 'mrrc-v71'", sw_source)
+        self.assertIn("const CACHE = 'mrrc-v72'", sw_source)
         self.assertIn("'/ft710_main.js?v=48'", sw_source)
-        self.assertIn("'/ft710_ui.js?v=59'", sw_source)
+        self.assertIn("'/ft710_ui.js?v=60'", sw_source)
 
 
 class FrontendNewModelContractTests(unittest.TestCase):
@@ -382,6 +382,17 @@ class FrontendNewModelContractTests(unittest.TestCase):
         js = Path("static/ft710_ui.js").read_text(encoding="utf-8")
         self.assertIn("function applyCapabilityBadges(", js)
         self.assertIn("tx_gated", js)
+
+    def test_agc_t_slider_is_capability_gated(self):
+        """AGC-T is Flex-only; RadioState.agc_threshold is always serialized.
+
+        Field 2026-12-19 (IC-705): the slider was drawn on every radio and
+        dragging it raised ``'CivController' object has no attribute
+        'set_agc_threshold'``.
+        """
+        js = Path("static/ft710_ui.js").read_text(encoding="utf-8")
+        self.assertIn("has_agc_threshold", js)
+        self.assertIn("!caps || !caps.has_agc_threshold) return null", js)
 
     def test_subchannels_have_independent_reconnect(self):
         """SDD I10: audio/spectrum subchannels must self-heal, not just null out."""
@@ -596,7 +607,9 @@ class CookieSettingsPersistenceTests(unittest.TestCase):
             end = server_source.index("elif field ==", start + 10)
             block = server_source[start:end]
             set_idx = block.index(f"await cat.set_{field}")
-            read_idx = block.index(f"await cat.get_{field}")
+            # The read-back is optional (getattr guard) for controllers that
+            # never implemented the reader, but it still follows the write.
+            read_idx = block.index(f"get_{field}")
             self.assertGreater(
                 read_idx, set_idx,
                 f"{field} must read the level back after setting it",
@@ -1558,6 +1571,58 @@ class BackendAwareSetCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ws.errors(), [])
 
 
+    # ── NB/NR level read-back, AGC-T guard ─────────────────────────
+
+    async def test_nb_level_set_reads_back_and_uses_the_radio_value(self):
+        cat = self._install()
+
+        async def set_nb(v):
+            return True
+
+        async def get_nb():
+            return 7
+
+        cat.set_nb_level = set_nb
+        cat.get_nb_level = get_nb
+        ws = _fake_ws()
+        await self.server._execute_set_command("nb_level", 4, ws)
+        self.assertEqual(self.server.radio.nb_level, 7)
+        self.assertEqual(ws.errors(), [])
+
+    async def test_nr_level_without_a_reader_still_succeeds(self):
+        """A controller without get_nr_level must not turn a landed write into an error."""
+        cat = self._install()
+
+        async def set_nr(v):
+            return True
+
+        cat.set_nr_level = set_nr
+        ws = _fake_ws()
+        await self.server._execute_set_command("nr_level", 9, ws)
+        self.assertEqual(self.server.radio.nr_level, 9)
+        self.assertEqual(ws.errors(), [])
+
+    async def test_agc_threshold_without_controller_method_is_refused_cleanly(self):
+        self._install()                       # _SetFakeCat has no set_agc_threshold
+        self.server.radio.update(agc_threshold=65)
+        ws = _fake_ws()
+        await self.server._execute_set_command("agc_threshold", 20, ws)
+        self.assertEqual(self.server.radio.agc_threshold, 65)
+        self.assertTrue(ws.errors())
+
+    async def test_agc_threshold_controller_updates_state(self):
+        cat = self._install()
+
+        async def set_agc_t(v):
+            return True
+
+        cat.set_agc_threshold = set_agc_t
+        ws = _fake_ws()
+        await self.server._execute_set_command("agc_threshold", 20, ws)
+        self.assertEqual(self.server.radio.agc_threshold, 20)
+        self.assertEqual(ws.errors(), [])
+
+
 class BackendModeMapSurfaceTests(unittest.TestCase):
     """The real backends expose their own mode-name→number maps."""
 
@@ -1785,7 +1850,7 @@ class RecordingsPanelContractTests(unittest.TestCase):
     CACHED_ASSETS = {
     "ft710.css": (29, "d5b02bf7c965"),
     "ft710_main.js": (48, "8ac9be110ac4"),
-    "ft710_ui.js": (59, "cd6c961e9997"),
+    "ft710_ui.js": (60, "579e9bfcf2f8"),
     "modules/ptt_manager.js": (17, "b9724baf1479"),
     "modules/settings_manager.js": (16, "49b5ad76278f"),
     "modules/atr1000.js": (5, "4228cc3ffa17"),

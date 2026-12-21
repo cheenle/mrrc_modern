@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">总览</a></li>
-          <li><a href="#updates">V3.45 更新</a></li>
+          <li><a href="#updates">V3.47 更新</a></li>
           <li><a href="#chapters">章节目录</a></li>
           <li><a href="#decisions">AD 索引</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.45 · 2026-12-19</span>
+          <span>SDD V3.47 · 2026-12-21</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient">软件设计说明书</span>
@@ -110,11 +110,11 @@
             </tr>
             <tr>
               <td>版本</td>
-              <td>V3.45</td>
+              <td>V3.47</td>
             </tr>
             <tr>
               <td>基线日期</td>
-              <td>2026-12-19</td>
+              <td>2026-12-21</td>
             </tr>
             <tr>
               <td>后端运行时</td>
@@ -145,12 +145,14 @@
         <div class="features-grid">
           <div class="feature-card">
             <div class="icon"><i class="fas fa-headphones"></i></div>
-            <h3>SunSDR RX / WDSP <small>（V3.45）</small></h3>
+            <h3>IC-7610 接上就发射 <small>（V3.47）</small></h3>
             <p>
-              NR/AN 首次初始化移出事件循环，解调后的 WDSP 处理器现在真正处理音频。
-              同版新增 FM 广播、航空和 2 米波段，WFM 自动使用 768 kHz IQ。
+              电台菜单 USB SEND = RTS 时，串口一打开就发射：pyserial
+              打开端口即拉高 DTR/RTS，而连接过程的 CI-V
+              序列里没有任何发射命令。现在每次打开串口后
+              立刻释放两条调制解调控制线（RTS/CTS 流控时 RTS 仍归内核）。
             </p>
-            <p class="feature-metric">消除约 1 秒的初始化卡顿</p>
+            <p class="feature-metric">打开即释放 DTR/RTS · 新增 12 项测试</p>
           </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
@@ -159,13 +161,11 @@
               <small>（V3.44）</small>
             </h3>
             <p>
-              当前 cell 会话使用 1210 字节 0x0041 回复：800 字节高 16 位 int16 I/Q
-              加 400 字节零附加区。修正后的生产路径实测峰值 7.07 W、零丢帧/欠载；
-              主观音质与整机验证仍未签收。
+              当前 cell 会话使用 1210 字节 0x0041 回复：800 字节高 16 位 int16
+              I/Q 加 400 字节零附加区。修正后的生产路径实测峰值 7.07
+              W、零丢帧/欠载； 主观音质与整机验证仍未签收。
             </p>
-            <p class="feature-metric">
-              1210 B 回复 · 峰值 7.07 W · 零丢帧
-            </p>
+            <p class="feature-metric">1210 B 回复 · 峰值 7.07 W · 零丢帧</p>
           </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
@@ -175,13 +175,11 @@
             </h3>
             <p>
               REA 复核补齐了厂商经 Link::execute 与 Channel::wrap 的调用链。
-              MRRC 现在在 SEC 通道建立后立即通过统一入口发送 RX/TX 频率，
-              不再有 10 秒明文分支；通道缺失时失败闭合且不更新本地状态。
+              MRRC 现在在 SEC 通道建立后立即通过统一入口发送 RX/TX 频率， 不再有
+              10 秒明文分支；通道缺失时失败闭合且不更新本地状态。
               离线字节与状态回归通过，不宣称完成新的真机或射频验收。
             </p>
-            <p class="feature-metric">
-              40 项 SEC 测试 · 立即调谐 · 失败闭合
-            </p>
+            <p class="feature-metric">40 项 SEC 测试 · 立即调谐 · 失败闭合</p>
           </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
@@ -190,10 +188,11 @@
               <small>（V3.40）</small>
             </h3>
             <p>
-              新增一个 profile 驱动的后端家族，覆盖两台 Kenwood 电台：TS-590S（一根
-              USB 线——虚拟 COM 115200 8N1 + 内置 USB 声卡，发射音频需菜单 63 = USB）
-              与 TS-450SAT（6-pin CAT 4800 8N2 + RTS/CTS，外置声卡）。两机差异全部是画像
-              数据，都没有频谱流（S 表合成瀑布），真机验收前发射默认闸门关。
+              新增一个 profile 驱动的后端家族，覆盖两台 Kenwood
+              电台：TS-590S（一根 USB 线——虚拟 COM 115200 8N1 + 内置 USB
+              声卡，发射音频需菜单 63 = USB） 与 TS-450SAT（6-pin CAT 4800 8N2 +
+              RTS/CTS，外置声卡）。两机差异全部是画像 数据，都没有频谱流（S
+              表合成瀑布），真机验收前发射默认闸门关。
             </p>
             <p class="feature-metric">
               ts590 / ts450 · verified=False · 新增 63 项测试
@@ -206,11 +205,11 @@
               <small>（V3.39）</small>
             </h3>
             <p>
-              SQ9PD FT-710 Mod V3.1 的两项新能力搬到远程界面：SWR SCAN 以活动 VFO
-              为中心 101 点扫频，每点短促 TX2 载波读 RM6/RM5 并画曲线（30 s 上限；
-              扫描结束按模式→频率→功率→天调→CLAR 恢复；期间拒绝 PTT/TUNE/CQ）；
-              CW 解码把 48 kHz RX 音频解成文本——音调 Hz、WPM、DEC LVL 1–9、五行
-              历史，仅 CW 模式可用。
+              SQ9PD FT-710 Mod V3.1 的两项新能力搬到远程界面：SWR SCAN 以活动
+              VFO 为中心 101 点扫频，每点短促 TX2 载波读 RM6/RM5 并画曲线（30 s
+              上限； 扫描结束按模式→频率→功率→天调→CLAR 恢复；期间拒绝
+              PTT/TUNE/CQ）； CW 解码把 48 kHz RX 音频解成文本——音调
+              Hz、WPM、DEC LVL 1–9、五行 历史，仅 CW 模式可用。
             </p>
             <p class="feature-metric">
               101 点 · 30 s 上限 · 48 kHz RX → 摩尔斯
@@ -223,12 +222,13 @@
               <small>（V3.38）</small>
             </h3>
             <p>
-              FT-710 的 USB 整条掉线时，RX 重试重初始化 PortAudio 后枚举到 0 个设备，
-              却还拿失效下标去 pa.open() —— 原生 SEGV（status=11）；被 systemd 拉起
-              的服务又带着空的设备表启动，此后再无任何枚举：33 分钟里每次 PTT 都被
-              自己的「No audio output device found for TX」立刻松键。现在失效下标
-              不再被打开，start_tx 与 RX 循环（10 s）限频重枚举，设备回来自动恢复，
-              TX 会话「almost no audio」告警也改按真正写入的帧数判定。
+              FT-710 的 USB 整条掉线时，RX 重试重初始化 PortAudio 后枚举到 0
+              个设备， 却还拿失效下标去 pa.open() —— 原生 SEGV（status=11）；被
+              systemd 拉起 的服务又带着空的设备表启动，此后再无任何枚举：33
+              分钟里每次 PTT 都被 自己的「No audio output device found for
+              TX」立刻松键。现在失效下标 不再被打开，start_tx 与 RX 循环（10
+              s）限频重枚举，设备回来自动恢复， TX 会话「almost no
+              audio」告警也改按真正写入的帧数判定。
             </p>
             <p class="feature-metric">
               崩溃守卫 · 10 s 设备自愈 · 9 项回归测试
@@ -242,10 +242,13 @@
             </h3>
             <p>
               线缆层抽成纯函数模块，逐字节照厂商协议浏览器转写：功率是「十分之一瓦」，
-              L/C 在文档写的偏移上，回包长度进白名单——截断的帧被丢弃，而不是被解码成
-              一个看似合理的读数。0x03 其实是「天调是否入路」，不是「调谐中」，于是
-              调谐成了由继电器运动收尾的会话。保活从 SYNC（七帧）换成 PING（3 字节），
-              继电器写入按 VFO 拖动防抖成一次，现场自检还能在不键控电台的前提下把
+              L/C
+              在文档写的偏移上，回包长度进白名单——截断的帧被丢弃，而不是被解码成
+              一个看似合理的读数。0x03
+              其实是「天调是否入路」，不是「调谐中」，于是
+              调谐成了由继电器运动收尾的会话。保活从 SYNC（七帧）换成 PING（3
+              字节）， 继电器写入按 VFO
+              拖动防抖成一次，现场自检还能在不键控电台的前提下把
               剩下的单位问题钉死。
             </p>
             <p class="feature-metric">
@@ -275,15 +278,19 @@
               <small>（V3.33）</small>
             </h3>
             <p>
-              Windows 与 macOS 重建（v1.29.15），镜像线 FP48–FP101 的全部修复进入安装包。
-              两个新的电台入口：FlexRadio SmartSDR（发现 → 握手 → pan/slice → VITA-49
-              频谱与音频 —— 接收天线是 slice 上的 <code>rxant</code>，而 <code>ant</code>
-              会被静默接受并忽略）与 SCU-LAN10（FTDX101D/MP、FTDX10、FT-710 用一根网线
-              出 CAT、瀑布与接收音频）。PTT 活性闸门现在也把持键 socket 的上行音频帧算作
+              Windows 与 macOS 重建（v1.29.15），镜像线 FP48–FP101
+              的全部修复进入安装包。 两个新的电台入口：FlexRadio SmartSDR（发现
+              → 握手 → pan/slice → VITA-49 频谱与音频 —— 接收天线是 slice 上的
+              <code>rxant</code>，而 <code>ant</code> 会被静默接受并忽略）与
+              SCU-LAN10（FTDX101D/MP、FTDX10、FT-710 用一根网线 出
+              CAT、瀑布与接收音频）。PTT 活性闸门现在也把持键 socket
+              的上行音频帧算作
               活着，拥堵链路上不再「按下去五秒自己放开」。这一轮还抓到一个只有打包才会
-              暴露的缺陷：<code>backends.create_backend()</code> 经 <code>importlib</code>
-              解析机型键，PyInstaller 看不见，于是 FlexRadio 整族没进第一个候选包 ——
-              现在 spec 显式列出全部 53 个后端模块，并用集合相等的测试钉住。
+              暴露的缺陷：<code>backends.create_backend()</code> 经
+              <code>importlib</code>
+              解析机型键，PyInstaller 看不见，于是 FlexRadio
+              整族没进第一个候选包 —— 现在 spec 显式列出全部 53
+              个后端模块，并用集合相等的测试钉住。
             </p>
             <p class="feature-metric">
               Windows 105,382,383 B · macOS 101,727,683 B · 测试 4551

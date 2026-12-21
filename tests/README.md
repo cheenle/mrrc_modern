@@ -2,6 +2,8 @@
 
 ## Overview
 
+2026-12-21 P2P 直连盒子侧新增 `test_p2p_nat.py`（12 项）、`test_p2p_agent.py`（9 项）、`test_p2p_server.py`（4 项）；不新增既有模块改动。
+
 Automated test suite covering the core backend modules for MRRC Web Control
 (FT-710, the Icom CI-V family, the Yaesu SDR profile family, Xiegu, the
 SunSDR2 DX native network backend and the FlexRadio SmartSDR backend). All tests run

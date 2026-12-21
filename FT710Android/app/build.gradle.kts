@@ -8,9 +8,10 @@ plugins {
 }
 
 val keystorePropsFile = rootProject.file("keystore.properties")
-val keystoreProps = Properties().apply {
-    if (keystorePropsFile.exists()) keystorePropsFile.inputStream().use { load(it) }
-}
+val keystoreProps =
+    Properties().apply {
+        if (keystorePropsFile.exists()) keystorePropsFile.inputStream().use { load(it) }
+    }
 
 android {
     namespace = "com.hamradio.ft710android"
@@ -19,8 +20,8 @@ android {
         applicationId = "com.hamradio.ft710android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 44
-        versionName = "1.1.41"
+        versionCode = 45
+        versionName = "1.1.42"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild {
             cmake { arguments += listOf("-DOPUS_BUILD_SHARED_LIBRARY=0") }
@@ -41,10 +42,23 @@ android {
         }
     }
     buildTypes {
+        debug {
+            buildConfigField("boolean", "CAR_EDITION", "false")
+        }
         release {
+            buildConfigField("boolean", "CAR_EDITION", "false")
             isMinifyEnabled = false
             signingConfig = if (keystorePropsFile.exists()) signingConfigs.getByName("release") else null
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // 车机版（MRRC 车机版）：独立包名与手机版共存；沿用同一份代码与签名/版本号。
+        // 构建：./gradlew assembleCar → app/build/outputs/apk/car/app-car.apk
+        create("car") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".car"
+            signingConfig = if (keystorePropsFile.exists()) signingConfigs.getByName("release") else null
+            buildConfigField("boolean", "CAR_EDITION", "true")
+            matchingFallbacks += listOf("release")
         }
     }
     compileOptions {
@@ -52,7 +66,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true; buildConfig = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     testOptions {
         unitTests.isReturnDefaultValues = true
         // Robolectric + Compose UI 测试需要 android resources
@@ -93,7 +110,7 @@ tasks.matching { it.name == "assembleRelease" }.configureEach {
         if (!keystorePropsFile.exists()) {
             throw GradleException(
                 "keystore.properties missing — a signed release requires " +
-                    "~/.android-keystores/mrrc-modern-release.jks (see BUILD_GUIDE.md)"
+                    "~/.android-keystores/mrrc-modern-release.jks (see BUILD_GUIDE.md)",
             )
         }
     }
@@ -102,6 +119,7 @@ tasks.matching { it.name == "assembleRelease" }.configureEach {
 // UiLayoutSafetyTest 直接读 src/main/java 做静态检查：源码不是测试任务的默认输入，
 // 不声明就会被 Gradle 判 UP-TO-DATE 而跳过 —— 门槛会静默失效（2026-10-05 实测踩到）。
 tasks.withType<Test>().configureEach {
-    inputs.dir(layout.projectDirectory.dir("src/main/java"))
+    inputs
+        .dir(layout.projectDirectory.dir("src/main/java"))
         .withPropertyName("mainSourceForLayoutSafety")
 }

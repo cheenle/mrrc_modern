@@ -1,0 +1,4 @@
+<resources>
+    <!-- 车机版（car 构建类型）独立应用名：与手机版共存，桌面可区分 -->
+    <string name="app_name">MRRC 车机版</string>
+</resources>

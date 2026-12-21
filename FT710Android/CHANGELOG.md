@@ -2,6 +2,17 @@
 
 App 版本独立于服务端版本；全功能需服务端 ≥ v1.22（txhb 闸门），更低版本自动降级。
 
+## [1.1.45] — 2026-12-21
+
+### ⌨️ 前台硬件按键改在 `Activity.dispatchKeyEvent` 先过 Router
+
+**修法**：`MainActivity` 不再只在 `onKeyDown/onKeyUp` 接物理键，而是在 `dispatchKeyEvent`
+（视图树/Compose 焦点之前）先交给 `HardwarePtt.router`：学习捕获、吞键（`setKeyCapture`）、
+物理 PTT 映射全部优先；只有 Router 不认的键才交回 `super.dispatchKeyEvent`。
+彻底避免音量键 / PDC680 侧键被焦点节点先消费、或学习页按钮有焦点时被物理确认键误触。
+`@SuppressLint("RestrictedApi")` 带原因注释（androidx.core 的 `ComponentActivity.dispatchKeyEvent`
+标了 RestrictTo，但它是 Android 标准按键分发入口）。
+
 ## [1.1.44] — 2026-12-21
 
 ### 🚗 真机客户反馈修复（长城炮车机 / 手机音量键 / PDC680）

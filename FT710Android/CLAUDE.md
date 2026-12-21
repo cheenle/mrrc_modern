@@ -336,7 +336,9 @@ A:on F:1234 D:1184640 J:180 G:5.02 T:3 W:6200 E:0 Dr:0 Un:2 S:120 ch:R+ A+ T+ S+
   App 里吞键。**选动作是页内浮层**（`CarKeysActionOverlay`，不再是 Dialog 窗口——真实车机上 Dialog
   会漏键给车机自带语音助手：keyCode 291=`VIDEO_APP_3` 弹出「帅哥你好/正在录音…」挡住触摸）。
   `CarKeyHotkeys.isLikelySystemHotkey()` 对 `VIDEO_APP_*`/`VOICE_ASSIST`/媒体/应用键警告并把
-  「重新学习」做成主按钮。
+  「重新学习」做成主按钮。**前台捕获入口是 `MainActivity.dispatchKeyEvent`**（视图树/Compose
+  焦点之前先过 Router，`@SuppressLint("RestrictedApi")` 有注释）；只在 `onKeyDown/onKeyUp` 接会漏
+  音量键/侧键，或被焦点按钮吃掉确认键。
 - **完整设置**：车机版 `CarRootScreen` 用 `LocalDensity × 1.75` 包住 `SettingsScreen`
   （手机版 10~13sp → 约 23px；可滚动，逻辑不复制；`HardwarePttSection` 在 `CAR_EDITION` 下隐藏）。
 - **手机端硬件 PTT 学习（v1.1.44）**：`HardwarePttSection` 的学习页是 `SettingsScreen` 根部的

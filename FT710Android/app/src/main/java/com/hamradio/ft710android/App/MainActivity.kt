@@ -1,5 +1,6 @@
 package com.hamradio.ft710android.App
 
+import android.annotation.SuppressLint
 import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.os.Bundle
@@ -59,26 +60,30 @@ class MainActivity : ComponentActivity() {
      * 物理 PTT 的前台捕获路径（后台/息屏由 `PttAccessibilityService` 接管，两者共用同一个
      * router，所以同一次按下被两边各收到一次也只 press 一次）。
      *
-     * 用 `onKeyDown/onKeyUp` 而不是 `dispatchKeyEvent`：后者在 `ComponentActivity` 上是
-     * `@RestrictTo`（lint `RestrictedApi` 直接报错），而 Activity 级按键本来就是同一套语义 ——
-     * 界面没消费的键会冒泡到这里。
+     * **在 `dispatchKeyEvent` 里先过 Router**（2026-12-21 客户反馈修正）：以前只在
+     * `onKeyDown/onKeyUp` 里接，键要先穿过 Compose 视图树和焦点节点：
+     *  - 手机端音量键、PDC680 侧键经常被系统/焦点先消费，学习页是 AlertDialog 时更完全到不了这里；
+     *  - 学习/选动作时若某个按钮有焦点，确认键还可能被当成按钮的 Enter 触发。
+     * 现在 Activity 在视图树之前就交给 Router（学习捕获 / 吞键 / 物理 PTT 映射都在 router），
+     * 只有 router 不认的键才交给 `super.dispatchKeyEvent` 走正常 UI。
      *
      * 学习模式下任何键都只用来「识别」：用户这时按的就是那颗物理键，绝不能发射。
+     *
+     * `@SuppressLint("RestrictedApi")`：androidx.core 的 ComponentActivity 给
+     * `dispatchKeyEvent` 打了 @RestrictTo（防外部调用 super 破坏生命周期），但它就是
+     * Android 标准的按键分发入口；这里先过 Router，未命中的键原样交回 `super`，行为不变。
      */
-    override fun onKeyDown(
-        keyCode: Int,
-        event: KeyEvent,
-    ): Boolean {
-        if (HardwarePtt.router.onKeyDown(keyCode, event.scanCode, event.repeatCount)) return true
-        return super.onKeyDown(keyCode, event)
-    }
-
-    override fun onKeyUp(
-        keyCode: Int,
-        event: KeyEvent,
-    ): Boolean {
-        if (HardwarePtt.router.onKeyUp(keyCode, event.scanCode)) return true
-        return super.onKeyUp(keyCode, event)
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (HardwarePtt.router.onKeyDown(event.keyCode, event.scanCode, event.repeatCount)) return true
+            }
+            KeyEvent.ACTION_UP -> {
+                if (HardwarePtt.router.onKeyUp(event.keyCode, event.scanCode)) return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onStop() {

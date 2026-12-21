@@ -92,6 +92,7 @@ import net_wifi
 import passport_flash
 import watch_flash
 import cloud_hub
+import p2p_agent
 import cw_decoder
 import help_session
 import net_tls
@@ -10799,6 +10800,10 @@ def main():
         _cloud_start_autoconnect()
     except Exception as exc:                                      # noqa: BLE001
         logger.warning("could not start the cloud auto-connect poller (%s)", exc)
+    try:
+        _p2p_start_agent()
+    except Exception as exc:                                      # noqa: BLE001
+        logger.warning("could not start the P2P agent (%s)", exc)
 
     # Every box ships with two fallback resolvers on each saved profile. A router that hands
     # out no DNS - or a DHCP answer that arrives after the first lookups - otherwise leaves
@@ -11027,6 +11032,93 @@ def _cloud_settings() -> dict:
 
 def _cloud_portal(settings: dict) -> str:
     return settings.get("MRRC_CLOUD_PORTAL") or cloud_hub.PORTAL_DEFAULT
+
+
+# ── P2P 直连（spec 2026-12-21-p2p-direct-link-design.md） ──────────────
+_p2p_agent = None
+_p2p_lock = threading.Lock()
+
+
+def _p2p_payload() -> dict:
+    agent = _p2p_agent
+    if agent is None:
+        return {"enabled": False, "state": "disabled", "urls": [], "reason": ""}
+    try:
+        return dict(agent.snapshot())
+    except Exception as exc:                           # noqa: BLE001 — 接口不许 500
+        return {"enabled": False, "state": "disabled", "urls": [],
+                "reason": f"P2P 快照不可用：{exc}"}
+
+
+def _p2p_entry_hosts(settings: dict) -> list[str]:
+    out = []
+    for key, value in settings.items():
+        if key == "MRRC_CLOUD_ENTRY" or key.startswith("MRRC_CLOUD_ENTRY_"):
+            host = cloud_hub._entry_host(value)
+            if host and host not in out:
+                out.append(host)
+    return out
+
+
+@app.get("/api/p2p")
+async def api_p2p(request: Request):
+    """当前已验证的直连 URL（客户端发现用；登录后可见）。"""
+    if not _verify_auth(request):
+        return JSONResponse({"error": "Unauthorized"}, status_code=401)
+    return JSONResponse(_p2p_payload())
+
+
+def _p2p_cert_installed(cert_pem: str) -> None:
+    """新证书已落盘：重新 /enroll，然后按现有安全路径重启生效。"""
+    settings = _cloud_settings()
+    callsign = settings.get("MRRC_CLOUD_CALLSIGN", "")
+    token = settings.get("MRRC_CLOUD_TOKEN", "")
+    portal = _cloud_portal(settings)
+    try:
+        state = cloud_hub.status(portal, callsign, token)
+        secret = str(state.get("enroll_secret") or "")
+        if secret:
+            cloud_hub._post(portal, "/enroll", {"callsign": callsign,
+                                                "secret": secret, "cert": cert_pem})
+    except Exception as exc:                           # noqa: BLE001
+        logger.warning("p2p: re-enroll after cert install failed: %s", exc)
+    _schedule_restart()
+
+
+def _p2p_start_agent() -> None:
+    """启动 P2P agent；只在 Linux 盒子、已接入云端且 MRRC_P2P 不为 0 时。"""
+    global _p2p_agent
+    if os.name == "nt" or sys.platform != "linux":
+        return
+    if os.environ.get("MRRC_P2P", "").strip() == "0":
+        return
+    settings = _cloud_settings()
+    callsign = settings.get("MRRC_CLOUD_CALLSIGN", "")
+    token = settings.get("MRRC_CLOUD_TOKEN", "")
+    if not (callsign and token):
+        return
+    portal = _cloud_portal(settings)
+    entries = _p2p_entry_hosts(settings)
+    if not entries:
+        label = settings.get("MRRC_CLOUD_LABEL", "")
+        if label:
+            entries = [f"{label}.mrrc.vlsc.net"]
+    cert_path = Path(os.environ.get("MRRC_SSL_CERT", str(SSL_CERTFILE)))
+    key_path = Path(os.environ.get("MRRC_SSL_KEY", str(SSL_KEYFILE)))
+    agent = p2p_agent.P2PAgent(
+        portal=portal, callsign=callsign, token=token, entry_hosts=entries,
+        web_port=WEB_PORT,
+        cert_path=cert_path, key_path=key_path,
+        pending_key_path=cert_path.parent / "p2p-pending.key",
+        status_fn=lambda: cloud_hub.status(portal, callsign, token),
+        report_fn=lambda payload: cloud_hub.p2p_report(portal, callsign, token, payload),
+        cert_fn=lambda csr: cloud_hub.p2p_cert(portal, callsign, token, csr),
+        on_cert_installed=_p2p_cert_installed)
+    with _p2p_lock:
+        if _p2p_agent is not None:
+            return
+        _p2p_agent = agent
+    agent.start()
 
 
 def _ensure_tunnel_object():

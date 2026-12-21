@@ -1584,18 +1584,55 @@ def _warn_query_token_once() -> None:
         "clients should send 'Authorization: Bearer <token>'.", AUTH_COOKIE)
 
 
+#: 浏览器直连 WS 用的子协议前缀。浏览器 WebSocket 不能设 Authorization 头，而
+#: 直连主机与入口不同源、带不上入口的 host-only cookie（AD-024 又不许把令牌放 URL），
+#: 所以把会话令牌放进 Sec-WebSocket-Protocol：`mrrc-token.<token>`，由端点 accept 时回显。
+WS_TOKEN_SUBPROTOCOL_PREFIX = "mrrc-token."
+_WS_TOKEN_RE = re.compile(r"^[A-Za-z0-9._~+/=-]{1,256}$")
+
+
+def _ws_token_protocol(headers) -> tuple[str, str]:
+    """从 Sec-WebSocket-Protocol 里找 `mrrc-token.<token>`；返回 (协议原文, token)。"""
+    raw = ""
+    try:
+        raw = str((headers or {}).get("sec-websocket-protocol", "") or "")
+    except Exception:                                  # noqa: BLE001
+        raw = ""
+    for part in raw.split(","):
+        item = part.strip()
+        if item.startswith(WS_TOKEN_SUBPROTOCOL_PREFIX):
+            token = item[len(WS_TOKEN_SUBPROTOCOL_PREFIX):]
+            if token and _WS_TOKEN_RE.match(token):
+                return item, token
+    return "", ""
+
+
+async def _ws_accept(ws: WebSocket) -> None:
+    """WS 端点统一的 accept：浏览器直连带子协议时回显它，其余保持 accept()。"""
+    protocol, _token = _ws_token_protocol(ws.headers)
+    if protocol:
+        await ws.accept(subprotocol=protocol)
+    else:
+        await ws.accept()
+
+
 def _token_from_ws_handshake(ws: WebSocket, cookie_name: str = AUTH_COOKIE) -> str:
-    """Session token for a WebSocket upgrade: header, cookie, then query param.
+    """Session token for a WebSocket upgrade: header, cookie, subprotocol, then query.
 
     The browser sends the auth cookie automatically on the same-origin
     handshake, so the URL needs no credential at all; native clients can set a
-    header (they already set Origin/User-Agent). The query param stays as the
+    header (they already set Origin/User-Agent). A browser opening the direct
+    (P2P) endpoint has no cookie for that host, so it offers the token in
+    Sec-WebSocket-Protocol as `mrrc-token.<token>`. The query param stays as the
     last resort for clients that predate this change, and warns once.
     """
     token = _bearer_token(ws.headers.get("authorization"))
     if token:
         return token
     token = ws.cookies.get(cookie_name) or ""
+    if token:
+        return token
+    _protocol, token = _ws_token_protocol(ws.headers)
     if token:
         return token
     token = ws.query_params.get("token", "") or ""
@@ -7316,7 +7353,7 @@ async def ws_radio(ws: WebSocket):
         return
     role = _role_for_token(token)
 
-    await ws.accept()
+    await _ws_accept(ws)
     ctrl_clients.add(ws)
     _ws_tokens[ws] = token
     metrics.open(role, "control", token)
@@ -7450,7 +7487,7 @@ async def ws_spectrum(ws: WebSocket):
         await ws.close(code=4001, reason="Unauthorized")
         return
 
-    await ws.accept()
+    await _ws_accept(ws)
     spectrum_clients.add(ws)
     if token in _listen_tokens:
         _listen_spectrum_clients.add(ws)
@@ -7510,7 +7547,7 @@ async def ws_audio_rx(ws: WebSocket):
         await ws.close(code=4001, reason="Unauthorized")
         return
 
-    await ws.accept()
+    await _ws_accept(ws)
     audio_rx_clients.add(ws)
     metrics.open(_role_for_token(token), "audio_rx", token)
     logger.info("Audio RX client connected (%d total)", len(audio_rx_clients))
@@ -7640,7 +7677,7 @@ async def ws_audio_tx(ws: WebSocket):
         await ws.close(code=4003, reason="Listen-only session")
         return
 
-    await ws.accept()
+    await _ws_accept(ws)
     audio_tx_clients.add(ws)
     _ws_tokens[ws] = token
     _register_tx_socket(ws)
@@ -8131,7 +8168,7 @@ async def ws_terminal(ws: WebSocket):
     role = _role_for_token(token)
     listen_only = token in _listen_tokens
 
-    await ws.accept()
+    await _ws_accept(ws)
     # Everything below is undone by the single `finally` at the bottom.  Until
     # 2026-11-17 the registrations sat *outside* that try, so an exception
     # anywhere between "socket accepted" and "receive loop entered" escaped
@@ -8554,7 +8591,7 @@ async def ws_sdr(ws: WebSocket):
         await ws.close(code=4003, reason="SDR receiver is not enabled")
         return
 
-    await ws.accept()
+    await _ws_accept(ws)
     hub = _sdr_ensure_hub()
     queue: asyncio.Queue = asyncio.Queue(maxsize=256)
     sid = _next_sdr_sid()
@@ -8662,7 +8699,7 @@ async def ws_atr1000(ws: WebSocket):
         await ws.close(code=4003, reason="Listen-only session")
         return
 
-    await ws.accept()
+    await _ws_accept(ws)
     if atr is None:
         await ws.close(code=4000, reason="ATR1000 disabled")
         return

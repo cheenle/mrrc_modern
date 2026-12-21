@@ -16,10 +16,10 @@ MRRC_ASSETS=/opt/mrrc-build
 
 # The two platform facts the shared layer takes as parameters. Both are stated
 # here rather than left to its defaults, because a silent default is exactly how
-# the box and the Pi drift apart again: the Pi passes :: (dual stack) and
-# /boot/firmware, and tests/test_packaging_parity.py asserts these two — and only
-# these two — are what differs between the images.
-export MRRC_WEB_HOST=0.0.0.0
+# the box and the Pi drift apart again: both Linux boxes bind :: (dual stack,
+# required for P2P public IPv6) and differ only in the boot directory.
+# tests/test_packaging_parity.py asserts these values.
+export MRRC_WEB_HOST='::'
 export MRRC_BOOT_DIR=/boot
 export MRRC_ASSETS
 export REPO_SRC

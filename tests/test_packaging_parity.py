@@ -47,8 +47,9 @@ CALL_SITES = (
     ("packaging/box/box-overlay.sh", ("stage-tree.sh", "mrrc-service-layer.sh")),
 )
 
-#: The only values allowed to differ between the two lines, and what they are.
-WEB_HOST = {"packaging/rpi": "::", "packaging/box": "0.0.0.0"}
+#: The web bind each platform must use. Both Linux boxes bind :: (dual stack:
+#: P2P direct IPv6 needs the box listening on IPv6 too; 0.0.0.0 is IPv4-only).
+WEB_HOST = {"packaging/rpi": "::", "packaging/box": "::"}
 BOOT_DIR = {"packaging/rpi": "/boot/firmware", "packaging/box": "/boot"}
 
 #: Packages the Pi stage may install on its own. Anything else has to come from

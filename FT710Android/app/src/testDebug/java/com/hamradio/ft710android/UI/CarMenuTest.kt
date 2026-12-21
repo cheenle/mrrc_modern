@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.hamradio.ft710android.Data.CarMetrics
 import com.hamradio.ft710android.Data.CarSettingsWriter
+import com.hamradio.ft710android.PTT.CarKeyAction
 import com.hamradio.ft710android.PTT.CarKeyBinding
 import com.hamradio.ft710android.PTT.HardwarePtt
 import com.hamradio.ft710android.ViewModel.MainViewModel
@@ -15,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -143,5 +145,51 @@ class CarMenuTest {
         rule.onNodeWithTag("carKeysCancel").performClick()
         rule.waitForIdle()
         rule.onNodeWithTag("carKeysAdd").assertExists()
+        // 按键映射页打开期间吞掉所有非导航键；离开后释放
+        assertTrue(HardwarePtt.router.swallowKeys)
+        rule.onNodeWithTag("carKeysBack").performClick()
+        rule.waitForIdle()
+        assertFalse(HardwarePtt.router.swallowKeys)
+    }
+
+    @Test
+    fun `system hotkey learning warns and relearn lets user pick another key`() {
+        val writer = FakeWriter()
+        render(vm(), writer = writer)
+        rule.onNodeWithText("按键映射", useUnmergedTree = true).performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("carKeysAdd").performClick()
+        rule.waitForIdle()
+        assertTrue(HardwarePtt.router.learning)
+        // 模拟 Activity 收到方向盘语音键（keyCode 291 = VIDEO_APP_3）
+        assertTrue(HardwarePtt.router.onKeyDown(291, 0, 0))
+        assertTrue(HardwarePtt.router.onKeyUp(291, 0))
+        rule.waitForIdle()
+        rule.onNodeWithTag("carKeysPicker").assertExists()
+        rule.onNodeWithText("提示：这是车机系统常用快捷键", substring = true, useUnmergedTree = true)
+            .assertExists()
+        // 浮层打开时 Router 吞键：第二颗物理键不分发、不进入学习
+        assertTrue(HardwarePtt.router.onKeyDown(292, 0, 0))
+        assertTrue(HardwarePtt.router.onKeyUp(292, 0))
+        // 点「重新学习」改学别的键
+        rule.onNodeWithTag("carKeysRelearn").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("carKeysPicker").assertDoesNotExist()
+        assertTrue(HardwarePtt.router.learning)
+        assertTrue(HardwarePtt.router.onKeyDown(131, 0, 0))
+        assertTrue(HardwarePtt.router.onKeyUp(131, 0))
+        rule.waitForIdle()
+        rule.onNodeWithTag("carKeysPicker").assertExists()
+        // 非系统热键不显示警告
+        rule.onNodeWithText("提示：这是车机系统常用快捷键", substring = true, useUnmergedTree = true)
+            .assertDoesNotExist()
+        // 选第一个动作 → 落盘（FakeWriter 记录）
+        rule.onNodeWithTag("carKeyAction0").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag("carKeysPicker").assertDoesNotExist()
+        assertEquals(1, writer.keys.size)
+        val saved = writer.keys.last().single()
+        assertEquals(131, saved.keyCode)
+        assertEquals(CarKeyAction.PttHold, saved.action)
     }
 }

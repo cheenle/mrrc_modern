@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -45,9 +46,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -84,6 +87,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * 复用现有 MainViewModel / ConnectionManager / PTTManager / 权限与 AppSetup 流程；
  * 手机版 `RootScreen` 一行未改。
  */
+/** 车机版「完整设置」相对手机版的密度放大倍数（1280×720 上 13sp → 约 23px）。 */
+private const val CAR_SETTINGS_DENSITY_SCALE = 1.75f
+
 @Composable
 fun CarRootScreen(
     vm: MainViewModel,
@@ -138,6 +144,8 @@ fun CarRootScreen(
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (!granted) {
                 vm.showNotice("未授予麦克风权限：发射没有话音（系统设置 → 应用 → MRRC 车机版 → 权限 → 麦克风）")
+            } else {
+                vm.onMicPermissionChanged()
             }
         }
     LaunchedEffect(loggedIn) {
@@ -331,25 +339,35 @@ fun CarRootScreen(
                 }
 
                 showFullSettings -> {
-                    SettingsScreen(
-                        vm = vm,
-                        settings = settings,
-                        prefs = prefs,
-                        onBack = {
-                            showFullSettings = false
-                            showMenu = true
-                        },
-                        onLoggedOut = {
-                            loggedIn = false
-                            showFullSettings = false
-                            showMenu = false
-                            savedPw = null
-                            autoMode = false
-                            editing = false
-                            link = CarLinkUi(kind = CarLinkKind.Idle)
-                            authEpoch++
-                        },
-                    )
+                    // 手机版 SettingsScreen 的字号按手机 dp（10~13sp）写死，在车机屏上太小：
+                    // 整页用 1.75× 密度放大（dp/sp 一起放大，内容可滚动），不复制一份设置逻辑。
+                    val density = LocalDensity.current
+                    CompositionLocalProvider(
+                        LocalDensity provides Density(
+                            density = density.density * CAR_SETTINGS_DENSITY_SCALE,
+                            fontScale = density.fontScale,
+                        ),
+                    ) {
+                        SettingsScreen(
+                            vm = vm,
+                            settings = settings,
+                            prefs = prefs,
+                            onBack = {
+                                showFullSettings = false
+                                showMenu = true
+                            },
+                            onLoggedOut = {
+                                loggedIn = false
+                                showFullSettings = false
+                                showMenu = false
+                                savedPw = null
+                                autoMode = false
+                                editing = false
+                                link = CarLinkUi(kind = CarLinkKind.Idle)
+                                authEpoch++
+                            },
+                        )
+                    }
                 }
 
                 showMenu -> {

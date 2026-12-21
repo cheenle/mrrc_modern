@@ -65,7 +65,7 @@ private fun CarDialogScaffold(
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.62f))
+                .background(Color.Black.copy(alpha = 0.78f))
                 .padding(m.dialogPad.dp),
             contentAlignment = Alignment.Center,
         ) {

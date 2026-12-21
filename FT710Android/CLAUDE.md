@@ -331,6 +331,27 @@ A:on F:1234 D:1184640 J:180 G:5.02 T:3 W:6200 E:0 Dr:0 Un:2 S:120 ch:R+ A+ T+ S+
   `ServiceLocator` 把 `settings.carKeys`/`carStepHz` 推给 router 并把动作接到 VM；
   `HardwarePtt.learn(ignoreVolume=true)` 学习时忽略音量键（音量键保留系统媒体音量）。
   `prefs.carKeys`/`carStepHz` 在 `UiPrefs`。
+  **按键映射页打开期间 `HardwarePtt.setKeyCapture(true)`**：router.swallowKeys 吞掉所有非导航键
+  （BACK/HOME/APP_SWITCH 放行，学习捕获优先）；在 `CarKeysScreen` ON_STOP/离开页面释放，避免别的
+  App 里吞键。**选动作是页内浮层**（`CarKeysActionOverlay`，不再是 Dialog 窗口——真实车机上 Dialog
+  会漏键给车机自带语音助手：keyCode 291=`VIDEO_APP_3` 弹出「帅哥你好/正在录音…」挡住触摸）。
+  `CarKeyHotkeys.isLikelySystemHotkey()` 对 `VIDEO_APP_*`/`VOICE_ASSIST`/媒体/应用键警告并把
+  「重新学习」做成主按钮。
+- **完整设置**：车机版 `CarRootScreen` 用 `LocalDensity × 1.75` 包住 `SettingsScreen`
+  （手机版 10~13sp → 约 23px；可滚动，逻辑不复制；`HardwarePttSection` 在 `CAR_EDITION` 下隐藏）。
+- **手机端硬件 PTT 学习（v1.1.44）**：`HardwarePttSection` 的学习页是 `SettingsScreen` 根部的
+  **页内浮层** `HardwarePttLearnOverlay`（同一 Activity 窗口）——**不要改回 AlertDialog**：
+  Dialog 是独立窗口，音量键/侧键事件到不了 `MainActivity.onKeyDown`（2026-12-21 手机端学不到音量键、
+  PDC680 侧键学不到、键 300 闪烁的根因；车机版页内浮层正常）。浮层打开时
+  `HardwarePtt.setKeyCapture(true)` 吞所有非导航键（退后台/离开释放），系统热键显示警告 + 重新学习。
+- **TX 语音与无功率（v1.1.44）**：`TxAudioCapture` 探测必须见非零样本才接受（全零 `UNPROCESSED`
+  是车机数字死路 → 静音帧 → SSB 无功率）；循环用当前协程 `isActive`，LAZY job + finally 清空，
+  失败后可重起。`MainViewModel.onPttGesture` 无麦克风权限直接拒绝键控（不再发静默载波）；
+  `TxAudioCapture.onError` 且正在 TX 时自动 `forceRelease`。`TxCaptureLike.canRecord()` 默认 true。
+  `RxForegroundService` 是 `mediaPlayback|microphone`（`FOREGROUND_SERVICE_MICROPHONE`；有录音
+  权限才报 microphone 类型，权限回调 `onMicPermissionChanged()` 再 start 升级）——后台硬件 PTT
+  要有话音必须保留 microphone 类型。车机 TX 面板显示 `MIC pk`/无输入/无权限警告，顶栏显示
+  「麦克风未授权」。
 - **约束**：不要给车机主屏加滚动/小按钮；改 `CarMetrics` 必跑 `CarMetricsTest` 与 `CarMainScreenTest`；
   依赖 `SettingsStore` 的车机 UI 测试走 `CarSettingsWriter` 窄接口（Robolectric 没有 AndroidKeyStore）。
 - **发布**：`release.sh --apk-only` 同时构建/上传手机版与车机版 APK：手机版

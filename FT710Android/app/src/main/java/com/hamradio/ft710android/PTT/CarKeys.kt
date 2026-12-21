@@ -68,6 +68,25 @@ object CarKeyMap {
     }
 }
 
+/**
+ * 车机常见系统快捷键（学习到这些键时提示用户：按下可能同时唤起车机自带语音助手/媒体/应用；
+ * 例如实测某车机方向盘语音键 = 291 KEYCODE_VIDEO_APP_3，按下会弹出「帅哥你好」语音助手）。
+ */
+object CarKeyHotkeys {
+    private val SYSTEM_HOTKEYS: Set<Int> = buildSet {
+        add(84) // SEARCH
+        add(219) // ASSIST
+        add(231) // VOICE_ASSIST
+        add(284) // ALL_APPS
+        addAll(85..90) // MEDIA_PLAY_PAUSE / STOP / NEXT / PREVIOUS / REWIND / FAST_FORWARD
+        add(126) // MEDIA_PLAY
+        add(127) // MEDIA_PAUSE
+        addAll(289..304) // VIDEO_APP_1..8 / FEATURED_APP_1..4 / DEMO_APP_1..4
+    }
+
+    fun isLikelySystemHotkey(keyCode: Int): Boolean = keyCode in SYSTEM_HOTKEYS
+}
+
 /** 按键动作里的无状态辅助逻辑（纯函数，JVM 可测）。 */
 object CarKeyActions {
     /**

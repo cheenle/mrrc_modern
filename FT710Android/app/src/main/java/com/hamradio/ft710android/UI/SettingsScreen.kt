@@ -90,7 +90,10 @@ fun SettingsScreen(
     val listenOnly by vm.listenOnly.collectAsState()
     val diag by vm.diag.collectAsState()
     var showCloud by remember { mutableStateOf(false) }
+    // 学习硬件 PTT 按键的页内浮层（同一窗口；AlertDialog 窗口收不到 Activity 按键）
+    var showHwLearn by remember { mutableStateOf(false) }
 
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -217,7 +220,13 @@ fun SettingsScreen(
         // ── 物理 PTT（侧键 / 音量键 / 蓝牙咪）───────────────────
         // 车机版用新的多键映射（菜单 → 按键映射），隐藏手机版单键「硬件 PTT」区块
         if (!BuildConfig.CAR_EDITION) {
-            HardwarePttSection(settings = settings, prefs = prefs, scope = scope, onNotice = vm::showNotice)
+            HardwarePttSection(
+                settings = settings,
+                prefs = prefs,
+                scope = scope,
+                onNotice = vm::showNotice,
+                onOpenLearn = { showHwLearn = true },
+            )
         }
 
         // ── 入口（S7/S9）─────────────────────────────────────────
@@ -280,6 +289,21 @@ fun SettingsScreen(
             }
         }) { Text("退出登录") }
         Spacer(Modifier.height(24.dp))
+    }
+
+        if (showHwLearn) {
+            HardwarePttLearnOverlay(
+                onDismiss = { showHwLearn = false },
+                onConfirm = { keyCode, scanCode ->
+                    scope.launch {
+                        settings.putHwPttKey(keyCode, scanCode)
+                        settings.putHwPttEnabled(true)
+                    }
+                    showHwLearn = false
+                    vm.showNotice("硬件 PTT 已绑定：${keyLabel(keyCode, scanCode)}（按一下侧键试试）")
+                },
+            )
+        }
     }
 
     if (showCloud) CloudHubDialog(vm) { showCloud = false }

@@ -34,7 +34,11 @@ object ServiceLocator {
         lateinit var vm: MainViewModel
         val rx = RxAudioPlayer()
         val tx = TxAudioCapture(FT710App.instance) { bytes -> vm.connectionManager.sendTxAudioBinary(bytes) }
-        tx.onError = { msg -> vm.showError(msg) } // 采集/权限失败必须可见（此前静默）
+        tx.onError = { msg ->
+            vm.showError(msg) // 采集/权限失败必须可见（此前静默）
+            // 采集起不来就不要把电台留在"键控但没话音"状态（SSB 无功率 / FM 静默载波）
+            if (vm.pttManager?.isTX == true) vm.onPttRelease()
+        }
         val spectrum = SpectrumProcessor()
         val recordingsApi = RecordingsApi(client)
         val cloudApi = CloudApi(client)

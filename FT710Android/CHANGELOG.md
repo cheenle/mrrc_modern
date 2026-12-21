@@ -2,6 +2,70 @@
 
 App 版本独立于服务端版本；全功能需服务端 ≥ v1.22（txhb 闸门），更低版本自动降级。
 
+## [1.1.44] — 2026-12-21
+
+### 🚗 真机客户反馈修复（长城炮车机 / 手机音量键 / PDC680）
+
+**症状**
+- 手机端「硬件 PTT」无法学习音量键，也没有别的键可学；PDC680 侧键全学不到，只有大 PTT
+  上方那颗键会让「键码 300」和「确定」按钮快速闪现，手快才偶尔绑上，之后能键控但无功率。
+- 车机版在长城炮上把方向盘音量 ± / 上一首下一首设为 PTT：能键控、显示发射状态，但无功率输出；
+  PDC680 车机版用 PTT 下方侧键则正常有功率。
+
+**根因 / 修法**
+1. **学习框是 AlertDialog 独立窗口**：物理键事件到不了 `MainActivity.onKeyDown`（车机版用页内浮层
+   所以正常）→ 手机端改为 `HardwarePttLearnOverlay` 页内浮层（盖在 SettingsScreen 上，同一
+   Activity 窗口）；打开期间 `HardwarePtt.setKeyCapture(true)` 吞掉所有非导航键（音量键不再
+   同时改系统音量、捕获后多余键不再漏给系统），ON_STOP/离开立即释放。
+2. **PDC680 键 300 闪烁 / 学不稳**：300 是 `FEATURED_APP_4` 类系统热键，原来经 Dialog 窗口
+   重复事件外泄 → 页内浮层 + 吞键后只剩稳定「识别到」；学到系统热键时提示并给「重新学习」主按钮，
+   手机端可直接改学下方侧键（与车机版同一套键）。
+3. **键控但无功率（静默载波）**：
+   - `TxAudioCapture` 探测旧逻辑只看 `read() > 0`：车机 `UNPROCESSED` 能读但全 0（数字静音）
+     也被接受 → 一直发静音帧。现在必须看到**非零样本**才接受；全零音源直接跳过换 MIC
+     （同音源不再试另一个采样率；最后全静音才回落兜底）。
+   - 缺 `RECORD_AUDIO` / 采集失败时旧逻辑已经发了 `ptt:true` → 电台成静默载波。现在
+     `MainViewModel.onPttGesture` 无麦克风权限直接拒绝键控并报错；`TxAudioCapture.onError`
+     触发时若正在 TX 自动 `forceRelease` 松手。
+   - `TxAudioCapture` 两个生命周期 bug：循环检查类级 `scope.isActive`（`stop()` 后读循环不退出，
+     每次按 PTT 泄一条死循环并争用 AudioRecord）→ 改当前协程 `isActive`；探测失败后 `job`
+     不清空 → LAZY 启动 + finally 按身份清理，失败后可再次起采。
+   - 后台硬件 PTT：`RxForegroundService` 声明 `foregroundServiceType="mediaPlayback|microphone"`
+     并加 `FOREGROUND_SERVICE_MICROPHONE`；有录音权限时带 microphone 类型（权限回来后
+     `onMicPermissionChanged()` 再 start 升级），Android 10+/14+ 后台录音才合法。
+   - 可见性：车机顶栏显示「麦克风未授权」；TX 面板显示 `MIC pk`，键控 1.5 s 仍无非零采样时
+     提示「MIC 无输入 · 无功率」，无权限提示「无麦克风权限 · 无话音」。
+
+**新增测试**：`HardwarePttLearnOverlayTest`（页内浮层捕获音量键 / 系统热键警告 / 重新学习 /
+吞键）、`MainViewModelTest`（无麦克风权限拒绝键控，授权后正常）。
+
+## [1.1.43] — 2026-12-21
+
+### 🚗 真机车机实测修正（13804.mov）
+
+**症状（真实车机）**：
+1. 在「按键映射」页学习方向盘语音键（keyCode 291 = `VIDEO_APP_3`）后，选动作的弹窗期间只要再按一次
+   实体键，事件就从弹窗窗口漏给车机系统 —— 车机自带语音助手弹出（「帅哥你好 / 正在录音… / 您好像
+   没说话，请按语音键重说！」），挡住触摸，按键映射显示仍是 `0 个按键`。
+2. 车机版「完整设置」仍是手机版 SettingsScreen：SPAN/SPD 芯片与滑杆标签只有 10~13sp，在 10 寸
+   车机屏上太小；主屏状态行 / S 表刻度 / 菜单字阶也偏小。
+
+**修法**：
+- 按键映射页打开期间 `HardwarePtt.setKeyCapture(true)`：Router 吞掉所有非导航键
+  （BACK/HOME/APP_SWITCH 放行；学习捕获优先于吞键）；退后台/离开页面/`onStop` 立即释放，避免
+  在别的 App 里吞键。
+- 选动作弹窗从独立 `Dialog` 窗口改为**本页内浮层**（同一 Activity 窗口），并将「重新学习」做成
+  主按钮；学习到车机系统快捷键（`VIDEO_APP_*`/`VOICE_ASSIST`/媒体/应用键）时显示警告：
+  按下可能同时唤起车机自带语音助手，建议换一颗键（`CarKeyHotkeys`）。
+- 车机版「完整设置」按 `LocalDensity × 1.75` 整页放大（dp/sp 同步放大、仍可滚动，不复制设置逻辑）。
+- 车机字阶微调：状态行 26/20sp、频谱标题/标尺 22sp、菜单 28sp / 行高 72dp、小字 20sp、对话框标题
+  30sp / 按钮 28sp；S 表刻度文字更大更亮（alpha 0.90）；对话框遮罩加深（0.78）。
+- 新增测试：`HardwarePttCarKeysTest`（吞键/放行导航/学习优先/恢复）、`CarKeysTest`（热键判定）、
+  `CarMenuTest`（系统热键警告 → 重新学习 → 选动作落盘、离开页面释放捕获）。
+
+**验证**：`./gradlew test lintDebug lintCar assembleDebug assembleRelease assembleCar` 全绿；
+`release.sh --apk-only` + `publish-card.sh` 更新线上手机版/车机版 1.1.43 与两张下载卡。
+
 ## [1.1.42] — 2026-12-21
 
 ### 🚗 新增「MRRC 车机版」（`car` 构建类型，与手机版共存）

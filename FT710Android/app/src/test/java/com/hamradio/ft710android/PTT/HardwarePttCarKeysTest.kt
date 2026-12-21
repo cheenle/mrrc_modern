@@ -140,4 +140,37 @@ class HardwarePttCarKeysTest {
         assertEquals(1, h.releases)
         assertTrue(h.dispatched.isEmpty())
     }
+
+    @Test
+    fun `swallow mode consumes non navigation keys without dispatch and keeps learning`() {
+        val h = CarHarness()
+        h.router.swallowKeys = true
+        assertTrue(h.router.onKeyDown(291, 9, 0))
+        assertTrue(h.router.onKeyUp(291, 9))
+        assertTrue(h.router.onKeyDown(101, 1, 0)) // mapped key is swallowed too (no stray action)
+        assertTrue(h.router.onKeyUp(101, 1))
+        assertTrue(h.dispatched.isEmpty())
+        // 导航键放行，别把用户困在按键映射页
+        assertFalse(h.router.onKeyDown(4, 0, 0)) // BACK
+        assertFalse(h.router.onKeyDown(3, 0, 0)) // HOME
+        assertFalse(h.router.onKeyDown(187, 0, 0)) // APP_SWITCH
+        // 学习捕获优先于吞键：学习时仍能拿到键值
+        var captured: Int? = null
+        h.router.startLearn { k, _ -> captured = k }
+        assertTrue(h.router.onKeyDown(291, 9, 0))
+        assertEquals(291, captured)
+        // 关闭捕获后恢复正常映射
+        h.router.swallowKeys = false
+        assertTrue(h.router.onKeyDown(101, 1, 0))
+        assertEquals(listOf(CarKeyAction.PttHold to true), h.dispatched)
+    }
+
+    @Test
+    fun `swallow mode releases nothing and key up is consumed`() {
+        val h = CarHarness()
+        h.router.swallowKeys = true
+        assertTrue(h.router.onKeyUp(101, 1))
+        assertTrue(h.router.onKeyUp(291, 9))
+        assertTrue(h.dispatched.isEmpty())
+    }
 }

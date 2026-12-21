@@ -69,6 +69,8 @@ fun RootScreen(vm: MainViewModel, settings: SettingsStore) {
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) {
             vm.showNotice("未授予麦克风权限：发射没有话音（系统设置 → 应用 → MRRC Modern → 权限 → 麦克风）")
+        } else {
+            vm.onMicPermissionChanged()
         }
     }
     LaunchedEffect(loggedIn) {

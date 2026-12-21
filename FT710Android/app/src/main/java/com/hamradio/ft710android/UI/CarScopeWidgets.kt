@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,12 +68,12 @@ fun CarSmeterBlock(
             .padding(horizontal = m.scopeSidePad.dp, vertical = (m.scopeSidePad * 0.7f).toInt().dp),
     ) {
         val measurer = rememberTextMeasurer(cacheSize = 24)
-        val labelFs = m.statusSmallFontSize * 0.95f
+        val labelFs = m.statusSmallFontSize * 1.05f
         val readFs = m.afSignFontSize * 0.85f
         val dbFs = m.statusSmallFontSize
         val labelStyle =
             remember(labelFs) {
-                TextStyle(color = Color.White.copy(alpha = 0.78f), fontSize = labelFs.sp, fontFamily = MonoFont)
+                TextStyle(color = Color.White.copy(alpha = 0.90f), fontSize = labelFs.sp, fontFamily = MonoFont)
             }
         val labels = SMeter.LABELS.map { if (it.startsWith("S")) it.drop(1) else it }
         val anchors = SMeter.MARKERS.indices.filter { it % 2 == 0 }
@@ -258,6 +259,7 @@ fun CarScopePanel(
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (txStatus > 0) {
                     CarScopeTxPanel(
+                        vm = vm,
                         txStatus = txStatus,
                         powerWatts = powerWatts,
                         swrRatio = swrRatio,
@@ -298,6 +300,7 @@ fun CarScopePanel(
 /** 发射中的大号 TX 面板（POWER / SWR 大数字 + ID / VD / ALC + 秒数）。 */
 @Composable
 private fun CarScopeTxPanel(
+    vm: MainViewModel,
     txStatus: Int,
     powerWatts: Double,
     swrRatio: Double,
@@ -308,12 +311,29 @@ private fun CarScopeTxPanel(
     m: CarMetrics,
 ) {
     var secs by remember(txStatus) { mutableIntStateOf(0) }
+    var pk by remember(txStatus) { mutableIntStateOf(0) }
+    var micOk by remember(txStatus) { mutableStateOf(true) }
+    var sawAudio by remember(txStatus) { mutableStateOf(false) }
+    var ticks by remember(txStatus) { mutableIntStateOf(0) }
     LaunchedEffect(txStatus) {
         if (txStatus > 0) {
             secs = 0
             while (true) {
                 delay(1000)
                 secs++
+            }
+        }
+    }
+    // TX 话音体检：无麦克风权限 / 键控 1.5s 后仍无任何非零采样 → 无功率的可见原因
+    LaunchedEffect(txStatus) {
+        if (txStatus > 0) {
+            while (true) {
+                val p = vm.txPeak()
+                pk = p
+                if (p > 0) sawAudio = true
+                micOk = vm.canTransmitAudio()
+                ticks++
+                delay(250)
             }
         }
     }
@@ -383,6 +403,34 @@ private fun CarScopeTxPanel(
                 fontSize = m.txSmallFontSize.sp,
                 fontFamily = MonoFont,
             )
+            val warn = !micOk || (ticks >= 6 && !sawAudio)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "MIC pk $pk",
+                    color =
+                        when {
+                            !micOk -> MrrcColors.Danger
+                            sawAudio -> MrrcColors.TextPrimary
+                            warn -> MrrcColors.Warning
+                            else -> MrrcColors.TextSecondary
+                        },
+                    fontSize = m.txSmallFontSize.sp,
+                    fontFamily = MonoFont,
+                    fontWeight = if (warn) FontWeight.Bold else FontWeight.Normal,
+                )
+                if (warn) {
+                    Text(
+                        if (!micOk) "无麦克风权限 · 无话音" else "MIC 无输入 · 无功率",
+                        color = MrrcColors.Danger,
+                        fontSize = m.txSmallFontSize.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
         }
     }
 }

@@ -52,8 +52,8 @@ class CarMetrics(
     /** 主频字号：按左栏宽度（10 个半角字符）与顶栏高度取小，自动适配 438.500 这类 10 字符频率。 */
     val freqFontSize: Float =
         min(leftPaneWidth / (10f * 0.62f), topRowHeight * 0.78f).coerceAtLeast(f(20f))
-    val statusFontSize: Float = f(24f)
-    val statusSmallFontSize: Float = f(18f)
+    val statusFontSize: Float = f(26f)
+    val statusSmallFontSize: Float = f(20f)
     val gearButtonSize: Int = s(68f)
     val gearFontSize: Float = f(34f)
 
@@ -64,7 +64,7 @@ class CarMetrics(
     val memoryRows: Int = 2
     val afRowHeight: Int = s(86f)
     val afButtonSize: Int = s(72f)
-    val afValueFontSize: Float = f(24f)
+    val afValueFontSize: Float = f(26f)
     val afSignFontSize: Float = f(40f)
     val memoryCellWidth: Int = (leftPaneWidth - memoryGap * (memoryColumns - 1)) / memoryColumns
     val memoryCellHeight: Int =
@@ -89,8 +89,8 @@ class CarMetrics(
 
     val scopeHeaderHeight: Int = s(30f)
     val scopeScaleHeight: Int = s(36f)
-    val scopeHeaderFontSize: Float = f(20f)
-    val scopeScaleFontSize: Float = f(20f)
+    val scopeHeaderFontSize: Float = f(22f)
+    val scopeScaleFontSize: Float = f(22f)
     val scopeRowHeight: Int = s(4f)
     val scopeGap: Int = s(4f)
     val scopeSidePad: Int = s(10f)
@@ -99,17 +99,17 @@ class CarMetrics(
     val txSmallFontSize: Float = f(24f)
 
     // ── 菜单 / 对话框（大按钮页同样走这套）──────────────────────
-    val listRowHeight: Int = s(68f)
-    val listFontSize: Float = f(26f)
-    val sectionFontSize: Float = f(22f)
-    val smallFontSize: Float = f(18f)
+    val listRowHeight: Int = s(72f)
+    val listFontSize: Float = f(28f)
+    val sectionFontSize: Float = f(24f)
+    val smallFontSize: Float = f(20f)
     val sliderRowHeight: Int = s(76f)
 
     /** 频率数字键盘按钮尺寸（对话框内）。 */
     val keypadButtonSize: Int = s(96f)
     val keypadFontSize: Float = f(34f)
-    val dialogTitleFontSize: Float = f(28f)
+    val dialogTitleFontSize: Float = f(30f)
     val dialogButtonHeight: Int = s(76f)
-    val dialogButtonFontSize: Float = f(26f)
+    val dialogButtonFontSize: Float = f(28f)
     val dialogPad: Int = s(20f)
 }

@@ -6,6 +6,8 @@ import android.content.Intent
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,16 +15,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -33,6 +37,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -40,6 +48,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hamradio.ft710android.App.PttAccessibilityService
 import com.hamradio.ft710android.Data.SettingsStore
+import com.hamradio.ft710android.PTT.CarKeyHotkeys
 import com.hamradio.ft710android.PTT.HardwarePtt
 import com.hamradio.ft710android.PTT.HardwarePttMode
 import kotlinx.coroutines.CoroutineScope
@@ -49,7 +58,9 @@ import kotlinx.coroutines.launch
  * 设置页「硬件 PTT」卡片：侧键 / 音量键 / 蓝牙手咪。
  *
  * 这里只做配置与学习，真正的按键处理在 `PTT/HardwarePtt.kt`（前台 `MainActivity.onKeyDown/onKeyUp`
- * + 后台 `PttAccessibilityService`）。学习期间路由处于"只识别、绝不发射"状态。
+ * + 后台 `PttAccessibilityService`）。学习页是 `SettingsScreen` 根部的**页内浮层**
+ * (`HardwarePttLearnOverlay`)，不再用 AlertDialog —— Dialog 是独立窗口，键事件到不了
+ * `MainActivity.onKeyDown`（手机端音量键 / PDC680 侧键学不到的根因，2026-12-21 客户反馈）。
  */
 @Composable
 fun HardwarePttSection(
@@ -57,16 +68,16 @@ fun HardwarePttSection(
     prefs: UiPrefs,
     scope: CoroutineScope,
     onNotice: (String) -> Unit,
+    onOpenLearn: () -> Unit,
 ) {
     val context = LocalContext.current
     val hw = prefs.hwPtt
     val a11yOn = rememberAccessibilityEnabled()
-    var showLearn by remember { mutableStateOf(false) }
 
     Section("硬件 PTT")
     SwitchRowLocal("侧键 / 音量键发射", hw.enabled) { on ->
         scope.launch { settings.putHwPttEnabled(on) }
-        if (on && !hw.hasKey) showLearn = true // 先开却没有键：直接把学习页弹出来
+        if (on && !hw.hasKey) onOpenLearn() // 先开却没有键：直接把学习页弹出来
     }
 
     Row(
@@ -81,8 +92,9 @@ fun HardwarePttSection(
         )
         Spacer(Modifier.width(8.dp))
         Box(
-            Modifier.border(1.dp, MrrcColors.Border, RoundedCornerShape(6.dp))
-                .clickable { showLearn = true }
+            Modifier
+                .border(1.dp, MrrcColors.Border, RoundedCornerShape(6.dp))
+                .clickable { onOpenLearn() }
                 .padding(horizontal = 10.dp, vertical = 5.dp),
         ) { Text(if (hw.hasKey) "重新学习" else "学习", color = MrrcColors.Accent, fontSize = 12.sp) }
     }
@@ -103,7 +115,9 @@ fun HardwarePttSection(
     if (hw.mode == HardwarePttMode.Tap) {
         Text(
             "点按模式：离开界面/息屏后可能再也解不开，只在对端设了 TX 超时兜底时使用",
-            color = MrrcColors.Warning, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp),
+            color = MrrcColors.Warning,
+            fontSize = 10.sp,
+            modifier = Modifier.padding(top = 2.dp),
         )
     }
 
@@ -128,7 +142,8 @@ fun HardwarePttSection(
             )
         }
         Box(
-            Modifier.border(1.dp, MrrcColors.Border, RoundedCornerShape(6.dp))
+            Modifier
+                .border(1.dp, MrrcColors.Border, RoundedCornerShape(6.dp))
                 .padding(horizontal = 10.dp, vertical = 5.dp),
         ) { Text(if (a11yOn) "系统设置" else "去开启", color = MrrcColors.Accent, fontSize = 12.sp) }
     }
@@ -139,81 +154,158 @@ fun HardwarePttSection(
 
     Text(
         "支持侧键、音量键、蓝牙手咪与车机方向盘键；键值由「学习」现抓，不认固定码表。",
-        color = MrrcColors.TextMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 2.dp),
+        color = MrrcColors.TextMuted,
+        fontSize = 10.sp,
+        modifier = Modifier.padding(top = 2.dp),
     )
-
-    if (showLearn) {
-        LearnKeyDialog(
-            onDismiss = {
-                showLearn = false
-                HardwarePtt.cancelLearn()
-            },
-            onConfirm = { keyCode, scanCode ->
-                scope.launch {
-                    settings.putHwPttKey(keyCode, scanCode)
-                    settings.putHwPttEnabled(true)
-                }
-                showLearn = false
-                onNotice("硬件 PTT 已绑定：${keyLabel(keyCode, scanCode)}（按一下侧键试试）")
-            },
-        )
-    }
 }
 
+/**
+ * 学习 PTT 按键的页内浮层（同一 Activity 窗口）。
+ *
+ * 关键：必须盖在整个 SettingsScreen 上而不是 AlertDialog 里 —— Dialog 窗口会吃掉/分流键事件，
+ * `MainActivity.onKeyDown` 收不到音量键和多数侧键（手机端「无法设置音量键为发射键」的根因）。
+ * 同时 `HardwarePtt.setKeyCapture(true)` 吞掉学习期间的所有非导航键：音量键不会同时改音量，
+ * 捕获后的多余连发事件也不会漏给系统触发应用。
+ */
 @Composable
-private fun LearnKeyDialog(onDismiss: () -> Unit, onConfirm: (Int, Int) -> Unit) {
+internal fun HardwarePttLearnOverlay(
+    onDismiss: () -> Unit,
+    onConfirm: (Int, Int) -> Unit,
+) {
     val learned by HardwarePtt.learned.collectAsState()
     val owner = LocalLifecycleOwner.current
-    // 打开即进入「只识别、不发射」状态。退到后台必须退出学习：否则无障碍服务会在**别的 App 里**
-    // 接着吞掉下一个按键（它收到的键比应用早），用户莫名其妙丢一个键。
+    val focus = LocalFocusManager.current
+
+    // 打开即「只识别、不发射」；退后台必须退出学习并释放吞键（否则在别的 App 里继续吞键）。
     DisposableEffect(owner) {
         HardwarePtt.learn()
-        val observer = LifecycleEventObserver { _, e ->
-            when (e) {
-                Lifecycle.Event.ON_RESUME -> HardwarePtt.learn()
-                Lifecycle.Event.ON_STOP -> HardwarePtt.cancelLearn()
-                else -> Unit
+        HardwarePtt.setKeyCapture(true)
+        focus.clearFocus()
+        val observer =
+            LifecycleEventObserver { _, e ->
+                when (e) {
+                    Lifecycle.Event.ON_RESUME -> {
+                        HardwarePtt.learn()
+                        HardwarePtt.setKeyCapture(true)
+                        focus.clearFocus()
+                    }
+
+                    Lifecycle.Event.ON_STOP -> {
+                        HardwarePtt.cancelLearn()
+                        HardwarePtt.setKeyCapture(false)
+                    }
+
+                    else -> {
+                        Unit
+                    }
+                }
             }
-        }
         owner.lifecycle.addObserver(observer)
         onDispose {
             owner.lifecycle.removeObserver(observer)
             HardwarePtt.cancelLearn()
+            HardwarePtt.setKeyCapture(false)
         }
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("学习 PTT 按键") },
-        text = {
-            Column {
+    BackHandler(onBack = onDismiss)
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MrrcColors.BgPrimary)
+            .clickable { /* 吃掉空白点击，避免误触底层设置页 */ }
+            .padding(20.dp)
+            .testTag("hwLearnOverlay"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("学习 PTT 按键", color = MrrcColors.Accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "现在按一下要当 PTT 的物理键：侧键、音量键、蓝牙手咪或车机方向盘键。",
+                color = MrrcColors.TextPrimary,
+                fontSize = 15.sp,
+                lineHeight = 21.sp,
+            )
+            Spacer(Modifier.height(18.dp))
+            val k = learned
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .border(
+                        1.dp,
+                        if (k != null) MrrcColors.Accent else MrrcColors.Border,
+                        RoundedCornerShape(10.dp),
+                    ).padding(horizontal = 14.dp, vertical = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
-                    "现在按一下要当 PTT 的物理键：侧键、音量键、蓝牙手咪或车机方向盘键。",
-                    fontSize = 13.sp,
+                    k?.let { "识别到：${keyLabel(it.keyCode, it.scanCode)}" } ?: "等待按键…",
+                    color = if (k != null) MrrcColors.Accent else MrrcColors.TextMuted,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
                 )
+            }
+            if (k != null && CarKeyHotkeys.isLikelySystemHotkey(k.keyCode)) {
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    learned?.let { "识别到：${keyLabel(it.keyCode, it.scanCode)}" } ?: "等待按键…",
-                    color = if (learned != null) MrrcColors.Accent else MrrcColors.TextMuted,
-                    fontSize = 13.sp,
+                    "提示：这是系统/车机常用快捷键（语音 / 媒体 / 应用键），按下可能同时触发系统界面；" +
+                        "若被挡住，请点「重新学习」换一颗键。",
+                    color = MrrcColors.Warning,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
                 )
-                Spacer(Modifier.height(6.dp))
-                Text("学习期间不会发射。返回键/主页键不会被绑定。", color = MrrcColors.TextMuted, fontSize = 10.sp)
             }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = learned != null,
-                onClick = { learned?.let { onConfirm(it.keyCode, it.scanCode) } },
-            ) {
-                Text("确定", color = if (learned != null) MrrcColors.Accent else MrrcColors.TextMuted)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "学习期间不会发射，也不会改动系统音量；返回键/主页键不会被绑定。",
+                color = MrrcColors.TextMuted,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+            )
+            Spacer(Modifier.height(22.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f).testTag("hwLearnCancel"),
+                ) { Text("取消", color = MrrcColors.TextSecondary, fontSize = 14.sp) }
+                OutlinedButton(
+                    onClick = {
+                        HardwarePtt.learn()
+                        HardwarePtt.setKeyCapture(true)
+                        focus.clearFocus()
+                    },
+                    modifier = Modifier.weight(1f).testTag("hwLearnRelearn"),
+                ) { Text("重新学习", color = MrrcColors.Accent, fontSize = 14.sp) }
+                Button(
+                    onClick = { k?.let { onConfirm(it.keyCode, it.scanCode) } },
+                    enabled = k != null,
+                    colors =
+                        ButtonDefaults.buttonColors(
+                            containerColor = MrrcColors.Accent,
+                            contentColor = MrrcColors.BgPrimary,
+                        ),
+                    modifier = Modifier.weight(1.1f).testTag("hwLearnConfirm"),
+                ) {
+                    Text(
+                        "确定",
+                        color = if (k != null) MrrcColors.BgPrimary else MrrcColors.TextMuted,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消", color = MrrcColors.TextSecondary) } },
-    )
+        }
+    }
 }
 
 /** KEYCODE_F1 · 扫描码 87 —— 两者都显示，现场排查"按了没反应"时一眼能对。 */
-internal fun keyLabel(keyCode: Int, scanCode: Int): String {
+internal fun keyLabel(
+    keyCode: Int,
+    scanCode: Int,
+): String {
     if (keyCode == 0) return "未设置"
     val name = runCatching { KeyEvent.keyCodeToString(keyCode) }.getOrNull() ?: keyCode.toString()
     return "$name·$scanCode"
@@ -226,9 +318,10 @@ private fun rememberAccessibilityEnabled(): Boolean {
     val owner = LocalLifecycleOwner.current
     var on by remember { mutableStateOf(isPttServiceEnabled(context)) }
     DisposableEffect(owner) {
-        val observer = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_RESUME) on = isPttServiceEnabled(context)
-        }
+        val observer =
+            LifecycleEventObserver { _, e ->
+                if (e == Lifecycle.Event.ON_RESUME) on = isPttServiceEnabled(context)
+            }
         owner.lifecycle.addObserver(observer)
         on = isPttServiceEnabled(context)
         onDispose { owner.lifecycle.removeObserver(observer) }
@@ -238,12 +331,21 @@ private fun rememberAccessibilityEnabled(): Boolean {
 
 private fun isPttServiceEnabled(context: Context): Boolean {
     val am = context.getSystemService(AccessibilityManager::class.java) ?: return false
-    return am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
-        .any { it.resolveInfo.serviceInfo?.name?.endsWith(PttAccessibilityService::class.java.simpleName) == true }
+    return am
+        .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+        .any {
+            it.resolveInfo.serviceInfo
+                ?.name
+                ?.endsWith(PttAccessibilityService::class.java.simpleName) == true
+        }
 }
 
 @Composable
-private fun SwitchRowLocal(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SwitchRowLocal(
+    label: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, fontSize = 13.sp, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)

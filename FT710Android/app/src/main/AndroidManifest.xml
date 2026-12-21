@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- 后台硬件 PTT：Android 14+ 要 microphone 类型前台服务才能后台录音 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 物理 PTT 按下时点亮屏幕（PttAccessibilityService 只亮 5 秒） -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -28,7 +30,7 @@
         <service
             android:name=".App.RxForegroundService"
             android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
+            android:foregroundServiceType="mediaPlayback|microphone" />
         <!--
           物理 PTT 的后台/息屏捕获。exported + BIND_ACCESSIBILITY_SERVICE 是系统绑定服务的固定写法：
           只有持有该权限的系统组件（无障碍框架）能绑它，第三方 App 绑不了。

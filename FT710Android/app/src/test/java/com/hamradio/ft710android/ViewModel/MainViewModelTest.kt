@@ -170,4 +170,31 @@ class MainViewModelTest {
         override val bufferMs: Int get() = 0
         override fun stats(): String = "fake"
     }
+
+    @Test fun `ptt gesture refuses to key without microphone permission and keys when granted`() = runTest(UnconfinedTestDispatcher()) {
+        val scope = CoroutineScope(UnconfinedTestDispatcher())
+        var allow = false
+        val tx = object : MainViewModel.TxCaptureLike {
+            override fun start() {}
+            override fun stop() {}
+            override fun setMicVol(v: Int) {}
+            override fun stats(): String = "TX"
+            override fun peak(): Int = 0
+            override fun canRecord(): Boolean = allow
+        }
+        var keyed = 0
+        val ptt = PTTManager(
+            sendPTT = { on -> if (on) keyed++ },
+            sendTXAudioStop = {}, sendHeartbeat = {}, startTxAudio = {}, stopTxAudio = {},
+            serverTXStatus = { 0 }, isCtrlConnected = { true }, onStuckTX = {},
+            dispatcher = UnconfinedTestDispatcher(),
+        )
+        val vm = MainViewModel(null, cm(scope), null, tx, null, null, ptt, scope)
+        vm.onPttGesture()
+        assertEquals("缺麦克风权限时不能把电台键控成静默载波", 0, keyed)
+        assertTrue(vm.error.value?.contains("麦克风权限") == true)
+        allow = true
+        vm.onPttGesture()
+        assertEquals(1, keyed)
+    }
 }

@@ -3,7 +3,9 @@ package com.hamradio.ft710android.PTT
 import com.hamradio.ft710android.Data.MemoryChannel
 import com.hamradio.ft710android.Network.BandDto
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 车机版物理按键映射的纯逻辑（JSON 编解码 + 循环辅助函数）。 */
@@ -95,5 +97,14 @@ class CarKeysTest {
         assertEquals("LSB", CarKeyActions.cycleMode(modes, "FM"))
         assertEquals("LSB", CarKeyActions.cycleMode(modes, "UNKNOWN"))
         assertNull(CarKeyActions.cycleMode(emptyList(), "USB"))
+    }
+
+    @Test
+    fun `system hotkeys are flagged for warnings`() {
+        assertTrue(CarKeyHotkeys.isLikelySystemHotkey(291)) // VIDEO_APP_3 —— 实测车机方向盘语音键
+        assertTrue(CarKeyHotkeys.isLikelySystemHotkey(231)) // VOICE_ASSIST
+        assertTrue(CarKeyHotkeys.isLikelySystemHotkey(87)) // MEDIA_NEXT
+        assertFalse(CarKeyHotkeys.isLikelySystemHotkey(131)) // 普通可学习键
+        assertFalse(CarKeyHotkeys.isLikelySystemHotkey(66)) // ENTER
     }
 }

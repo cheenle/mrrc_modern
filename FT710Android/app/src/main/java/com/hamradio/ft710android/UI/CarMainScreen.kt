@@ -218,6 +218,15 @@ fun CarMainScreen(
                                 maxLines = 1,
                             )
                         }
+                        if (!vm.canTransmitAudio()) {
+                            Text(
+                                "麦克风未授权",
+                                color = MrrcColors.Danger,
+                                fontSize = m.statusSmallFontSize.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
                 Box(

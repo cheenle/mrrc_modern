@@ -4,6 +4,7 @@ import android.content.Intent
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -34,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +55,7 @@ import com.hamradio.ft710android.Data.CarMetrics
 import com.hamradio.ft710android.Data.CarSettingsWriter
 import com.hamradio.ft710android.PTT.CarKeyAction
 import com.hamradio.ft710android.PTT.CarKeyBinding
+import com.hamradio.ft710android.PTT.CarKeyHotkeys
 import com.hamradio.ft710android.PTT.HardwarePtt
 import com.hamradio.ft710android.PTT.LearnedKey
 import com.hamradio.ft710android.Spectrum.SpectrumTiers
@@ -405,6 +409,13 @@ private fun CarSliderRow(
 /**
  * 物理按键映射页（方向盘 / 车机面板键 / 蓝牙咪或遥控）：
  * 现场学习键值 → 选动作 → 落盘（SettingsStore.carKeys → ServiceLocator 推给 HardwarePtt.router）。
+ *
+ * 真实车机反馈（13804.mov，2026-12-21）：
+ *  - 选动作时用独立 Dialog 窗口，第二次物理按键会落到车机系统：方向盘语音键（keyCode 291 /
+ *    VIDEO_APP_3）直接弹出车机自带语音助手「帅哥你好 / 正在录音…」，挡住触摸、绑定没落盘。
+ *    现在选动作是**本页内浮层**（同一 Activity 窗口），且本页打开期间 Router 吞掉所有非导航键
+ *    （`HardwarePtt.setKeyCapture(true)`），重复按也不会漏进系统；
+ *  - 学习到车机系统快捷键时直接警告，并把「重新学习」做成橙色主按钮（语音键通常不能用，改学别的键）。
  */
 @Composable
 private fun CarKeysScreen(
@@ -421,6 +432,7 @@ private fun CarKeysScreen(
     var pending by remember { mutableStateOf<LearnedKey?>(null) }
     val pad = m.pagePad.dp
     val gap = m.gap.dp
+    val learningNow by rememberUpdatedState(learning)
 
     // 捕获到第一个按键 → 弹动作选择；学习模式永远不触发任何动作
     LaunchedEffect(learned, learning) {
@@ -431,204 +443,346 @@ private fun CarKeysScreen(
             HardwarePtt.cancelLearn()
         }
     }
-    // 退后台（ON_STOP）必须退出学习，否则会在别的 App 里继续吞键
-    DisposableEffect(lifecycleOwner, learning) {
+
+    // 进入本页即吞掉所有非导航键（见文件头注释）；退后台 / 离开本页必须释放并退出学习
+    DisposableEffect(lifecycleOwner) {
         val obs =
             LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_STOP && learning) {
-                    learning = false
-                    HardwarePtt.cancelLearn()
+                when (event) {
+                    Lifecycle.Event.ON_START -> HardwarePtt.setKeyCapture(true)
+                    Lifecycle.Event.ON_STOP -> {
+                        HardwarePtt.setKeyCapture(false)
+                        if (learningNow) {
+                            learning = false
+                            HardwarePtt.cancelLearn()
+                        }
+                    }
+                    else -> Unit
                 }
             }
         lifecycleOwner.lifecycle.addObserver(obs)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+        HardwarePtt.setKeyCapture(true)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(obs)
+            HardwarePtt.setKeyCapture(false)
+            HardwarePtt.cancelLearn()
+        }
     }
-    // 离开本页（返回菜单/关闭）也取消学习
-    DisposableEffect(Unit) {
-        onDispose { HardwarePtt.cancelLearn() }
-    }
+
+    // 浮层打开时系统返回键先关浮层（回到按键映射页），不退出整个菜单
+    BackHandler(enabled = pending != null) { pending = null }
 
     val a11yOn =
         remember {
             runCatching {
                 val am = context.getSystemService(AccessibilityManager::class.java) ?: return@runCatching false
-                am
-                    .getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
-                    .any { it.resolveInfo?.serviceInfo?.packageName == context.packageName }
+                am.getEnabledAccessibilityServiceList(
+                    android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK,
+                ).any { it.resolveInfo?.serviceInfo?.packageName == context.packageName }
             }.getOrDefault(false)
         }
 
-    Column(
+    Box(
         Modifier
             .fillMaxSize()
             .background(MrrcColors.BgPrimary)
-            .padding(pad)
             .testTag("carKeysScreen"),
     ) {
-        Row(
-            Modifier.fillMaxWidth().height(m.listRowHeight.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(gap),
-        ) {
-            val shape = RoundedCornerShape(gap)
-            Box(
-                Modifier
-                    .height(m.listRowHeight.dp)
-                    .clip(shape)
-                    .background(MrrcSurfaces.Key)
-                    .border(1.dp, MrrcSurfaces.Stroke, shape)
-                    .clickable {
-                        if (learning) {
-                            learning = false
-                            HardwarePtt.cancelLearn()
-                        }
-                        onBack()
-                    }.padding(horizontal = pad),
-                contentAlignment = Alignment.Center,
+        Column(Modifier.fillMaxSize().padding(pad)) {
+            Row(
+                Modifier.fillMaxWidth().height(m.listRowHeight.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(gap),
             ) {
-                Text("← 返回菜单", color = MrrcColors.Accent, fontSize = m.listFontSize.sp, fontWeight = FontWeight.Bold)
-            }
-            Text("按键映射", color = MrrcColors.TextPrimary, fontSize = m.dialogTitleFontSize.sp, fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(gap))
-        Column(
-            Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy((m.gap * 0.6f).toInt().coerceAtLeast(2).dp),
-        ) {
-            if (!a11yOn) {
                 val shape = RoundedCornerShape(gap)
-                Column(
+                Box(
                     Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(MrrcSurfaces.Panel)
-                        .border(1.dp, MrrcColors.Warning.copy(alpha = 0.6f), shape)
-                        .padding(pad),
-                ) {
-                    Text(
-                        "后台 / 息屏按键需要开启无障碍服务「MRRC 硬件 PTT」；未开启时仅在 App 前台可用。",
-                        color = MrrcColors.Warning,
-                        fontSize = m.smallFontSize.sp,
-                    )
-                    Spacer(Modifier.height(gap))
-                    Button(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = MrrcColors.Accent, contentColor = MrrcColors.BgPrimary),
-                        modifier = Modifier.fillMaxWidth().height(m.dialogButtonHeight.dp),
-                    ) {
-                        Text("打开系统无障碍设置", fontSize = m.dialogButtonFontSize.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-            if (prefs.carKeys.isEmpty() && !learning) {
-                Text(
-                    "还没有绑定按键。点下方「＋ 添加按键」，再按一下方向盘 / 面板 / 蓝牙上的实体键。\n音量键保留给系统媒体音量，不会被绑定。",
-                    color = MrrcColors.TextSecondary,
-                    fontSize = m.listFontSize.sp,
-                    lineHeight = (m.listFontSize * 1.3f).sp,
-                )
-            }
-            prefs.carKeys.forEach { b ->
-                val shape = RoundedCornerShape(m.gap.dp)
-                Row(
-                    Modifier
-                        .fillMaxWidth()
                         .height(m.listRowHeight.dp)
                         .clip(shape)
                         .background(MrrcSurfaces.Key)
                         .border(1.dp, MrrcSurfaces.Stroke, shape)
-                        .padding(horizontal = pad),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(gap),
+                        .clickable {
+                            if (learning) {
+                                learning = false
+                                HardwarePtt.cancelLearn()
+                            }
+                            onBack()
+                        }.padding(horizontal = pad)
+                        .testTag("carKeysBack"),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            b.action.label,
-                            color = MrrcColors.Accent,
-                            fontSize = m.listFontSize.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
-                        Text(
-                            "${keyName(b.keyCode)} · 键码 ${b.keyCode}",
-                            color = MrrcColors.TextSecondary,
-                            fontSize = m.smallFontSize.sp,
-                            maxLines = 1,
-                        )
-                    }
-                    val delShape = RoundedCornerShape(gap)
-                    Box(
+                    Text("← 返回菜单", color = MrrcColors.Accent, fontSize = m.listFontSize.sp, fontWeight = FontWeight.Bold)
+                }
+                Text("按键映射", color = MrrcColors.TextPrimary, fontSize = m.dialogTitleFontSize.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(gap))
+            Column(
+                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy((m.gap * 0.6f).toInt().coerceAtLeast(2).dp),
+            ) {
+                if (!a11yOn) {
+                    val shape = RoundedCornerShape(gap)
+                    Column(
                         Modifier
-                            .height((m.listRowHeight - m.gap * 1.2f).toInt().dp)
-                            .clip(delShape)
-                            .background(MrrcColors.Danger.copy(alpha = 0.16f))
-                            .border(1.dp, MrrcColors.Danger.copy(alpha = 0.6f), delShape)
-                            .clickable {
-                                val next = prefs.carKeys.filter { it.keyCode != b.keyCode }
-                                scope.launch { settings.putCarKeys(next) }
-                            }.padding(horizontal = m.pagePad.dp),
-                        contentAlignment = Alignment.Center,
+                            .fillMaxWidth()
+                            .clip(shape)
+                            .background(MrrcSurfaces.Panel)
+                            .border(1.dp, MrrcColors.Warning.copy(alpha = 0.6f), shape)
+                            .padding(pad),
                     ) {
-                        Text("删除", color = MrrcColors.Danger, fontSize = m.listFontSize.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "后台 / 息屏按键需要开启无障碍服务「MRRC 硬件 PTT」；未开启时仅在 App 前台可用。",
+                            color = MrrcColors.Warning,
+                            fontSize = (m.smallFontSize * 1.18f).sp,
+                            lineHeight = (m.smallFontSize * 1.5f).sp,
+                        )
+                        Spacer(Modifier.height(gap))
+                        Button(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = MrrcColors.Accent, contentColor = MrrcColors.BgPrimary),
+                            modifier = Modifier.fillMaxWidth().height(m.dialogButtonHeight.dp),
+                        ) {
+                            Text("打开系统无障碍设置", fontSize = m.dialogButtonFontSize.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                if (prefs.carKeys.isEmpty() && !learning) {
+                    Text(
+                        "还没有绑定按键。点下方「＋ 添加按键」，再按一下方向盘 / 面板 / 蓝牙上的实体键。\n音量键保留给系统媒体音量；方向盘语音键会同时唤起车机语音助手，建议换一颗键。",
+                        color = MrrcColors.TextSecondary,
+                        fontSize = m.listFontSize.sp,
+                        lineHeight = (m.listFontSize * 1.32f).sp,
+                    )
+                }
+                prefs.carKeys.forEach { b ->
+                    val shape = RoundedCornerShape(m.gap.dp)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(m.listRowHeight.dp)
+                            .clip(shape)
+                            .background(MrrcSurfaces.Key)
+                            .border(1.dp, MrrcSurfaces.Stroke, shape)
+                            .padding(horizontal = pad),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                b.action.label,
+                                color = MrrcColors.Accent,
+                                fontSize = m.listFontSize.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                            Text(
+                                "${keyName(b.keyCode)} · 键码 ${b.keyCode}",
+                                color = MrrcColors.TextSecondary,
+                                fontSize = m.smallFontSize.sp,
+                                maxLines = 1,
+                            )
+                        }
+                        val delShape = RoundedCornerShape(gap)
+                        Box(
+                            Modifier
+                                .height((m.listRowHeight - m.gap * 1.2f).toInt().dp)
+                                .clip(delShape)
+                                .background(MrrcColors.Danger.copy(alpha = 0.16f))
+                                .border(1.dp, MrrcColors.Danger.copy(alpha = 0.6f), delShape)
+                                .clickable {
+                                    val next = prefs.carKeys.filter { it.keyCode != b.keyCode }
+                                    scope.launch { settings.putCarKeys(next) }
+                                }.padding(horizontal = m.pagePad.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("删除", color = MrrcColors.Danger, fontSize = m.listFontSize.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(gap))
-        if (learning) {
-            Text(
-                "请按下要绑定的实体键…（音量键保留给系统，不会被捕获）",
-                color = MrrcColors.Accent,
-                fontSize = m.listFontSize.sp,
-                fontWeight = FontWeight.Bold,
-            )
             Spacer(Modifier.height(gap))
-            OutlinedButton(
-                onClick = {
-                    learning = false
-                    HardwarePtt.cancelLearn()
-                },
-                modifier = Modifier.fillMaxWidth().height(m.dialogButtonHeight.dp).testTag("carKeysCancel"),
-            ) {
-                Text("取消学习", color = MrrcColors.TextPrimary, fontSize = m.dialogButtonFontSize.sp)
+            if (learning) {
+                Text(
+                    "请按下要绑定的实体键…（音量键保留给系统，不会被捕获）",
+                    color = MrrcColors.Accent,
+                    fontSize = m.listFontSize.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(gap))
+                OutlinedButton(
+                    onClick = {
+                        learning = false
+                        HardwarePtt.cancelLearn()
+                    },
+                    modifier = Modifier.fillMaxWidth().height(m.dialogButtonHeight.dp).testTag("carKeysCancel"),
+                ) {
+                    Text("取消学习", color = MrrcColors.TextPrimary, fontSize = m.dialogButtonFontSize.sp)
+                }
+            } else {
+                Button(
+                    onClick = {
+                        pending = null
+                        learning = true
+                        HardwarePtt.learn(ignoreVolume = true)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MrrcColors.Accent, contentColor = MrrcColors.BgPrimary),
+                    modifier = Modifier.fillMaxWidth().height(m.dialogButtonHeight.dp).testTag("carKeysAdd"),
+                ) {
+                    Text("＋ 添加按键", fontSize = m.dialogButtonFontSize.sp, fontWeight = FontWeight.Bold)
+                }
             }
-        } else {
-            Button(
-                onClick = {
+        }
+
+        pending?.let { k ->
+            CarKeysActionOverlay(
+                key = k,
+                m = m,
+                onPick = { action ->
+                    val next =
+                        prefs.carKeys.filter { it.keyCode != k.keyCode } +
+                            CarKeyBinding(k.keyCode, k.scanCode, action)
+                    pending = null
+                    scope.launch { settings.putCarKeys(next) }
+                },
+                onRelearn = {
                     pending = null
                     learning = true
                     HardwarePtt.learn(ignoreVolume = true)
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = MrrcColors.Accent, contentColor = MrrcColors.BgPrimary),
-                modifier = Modifier.fillMaxWidth().height(m.dialogButtonHeight.dp).testTag("carKeysAdd"),
-            ) {
-                Text("＋ 添加按键", fontSize = m.dialogButtonFontSize.sp, fontWeight = FontWeight.Bold)
-            }
+                onDismiss = { pending = null },
+            )
         }
     }
+}
 
-    pending?.let { k ->
-        CarListPickerDialog(
-            title = "选择动作（键码 ${k.keyCode}）",
-            items = CarKeyAction.entries.map { CarPickerItem(it.label) },
-            m = m,
-            onDismiss = { pending = null },
-        ) { i ->
-            val action = CarKeyAction.entries.getOrNull(i)
-            if (action != null) {
-                val next =
-                    prefs.carKeys.filter { it.keyCode != k.keyCode } +
-                        CarKeyBinding(k.keyCode, k.scanCode, action)
-                scope.launch { settings.putCarKeys(next) }
+/**
+ * 选动作浮层（**不是 Dialog** —— 同一 Activity 窗口：按键仍被 Router 的 swallowKeys 吞掉，
+ * 不会在选动作时漏给车机系统的语音助手/快捷键）。
+ */
+@Composable
+private fun CarKeysActionOverlay(
+    key: LearnedKey,
+    m: CarMetrics,
+    onPick: (CarKeyAction) -> Unit,
+    onRelearn: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val pad = m.pagePad.dp
+    val gap = m.gap.dp
+    val hotkey = CarKeyHotkeys.isLikelySystemHotkey(key.keyCode)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.80f))
+            .clickable { /* 吃掉空白处点击，不误触底层 */ }
+            .testTag("carKeysPicker"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth(0.72f)
+                .clip(RoundedCornerShape(gap))
+                .background(MrrcSurfaces.Panel)
+                .border(1.dp, MrrcSurfaces.Stroke, RoundedCornerShape(gap))
+                .padding(pad),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                "选择动作（键码 ${key.keyCode} · ${keyName(key.keyCode)}）",
+                color = MrrcColors.Accent,
+                fontSize = m.dialogTitleFontSize.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            if (hotkey) {
+                Spacer(Modifier.height(gap))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(gap))
+                        .background(MrrcColors.Warning.copy(alpha = 0.12f))
+                        .border(1.dp, MrrcColors.Warning.copy(alpha = 0.55f), RoundedCornerShape(gap))
+                        .padding((m.pagePad * 0.75f).toInt().dp),
+                ) {
+                    Text(
+                        "提示：这是车机系统常用快捷键（语音 / 媒体 / 应用键）。按下时车机自带界面可能同时弹出并挡住触摸；" +
+                            "若被挡住，请点「重新学习」换一颗键（方向盘语音键通常不能用）。",
+                        color = MrrcColors.Warning,
+                        fontSize = (m.smallFontSize * 1.12f).sp,
+                        lineHeight = (m.smallFontSize * 1.42f).sp,
+                    )
+                }
             }
-            pending = null
+            Spacer(Modifier.height(gap))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = (m.heightDp * 0.42f).toInt().dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy((m.gap * 0.5f).toInt().coerceAtLeast(2).dp),
+            ) {
+                CarKeyAction.entries.forEachIndexed { i, action ->
+                    val shape = RoundedCornerShape(gap)
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(m.listRowHeight.dp)
+                            .clip(shape)
+                            .background(MrrcSurfaces.Key)
+                            .border(1.dp, MrrcSurfaces.Stroke, shape)
+                            .clickable { onPick(action) }
+                            .padding(horizontal = pad)
+                            .testTag("carKeyAction$i"),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(
+                            action.label,
+                            color = MrrcColors.TextPrimary,
+                            fontSize = m.listFontSize.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(gap))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                if (hotkey) {
+                    Button(
+                        onClick = onRelearn,
+                        colors = ButtonDefaults.buttonColors(containerColor = MrrcColors.Accent, contentColor = MrrcColors.BgPrimary),
+                        modifier = Modifier.weight(1f).height(m.dialogButtonHeight.dp).testTag("carKeysRelearn"),
+                    ) {
+                        Text("重新学习", fontSize = m.dialogButtonFontSize.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.height(m.dialogButtonHeight.dp).testTag("carKeysPickerClose"),
+                    ) {
+                        Text("关闭", color = MrrcColors.TextPrimary, fontSize = m.dialogButtonFontSize.sp)
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onRelearn,
+                        modifier = Modifier.weight(1f).height(m.dialogButtonHeight.dp).testTag("carKeysRelearn"),
+                    ) {
+                        Text("重新学习", color = MrrcColors.TextPrimary, fontSize = m.dialogButtonFontSize.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f).height(m.dialogButtonHeight.dp).testTag("carKeysPickerClose"),
+                    ) {
+                        Text("关闭", color = MrrcColors.TextPrimary, fontSize = m.dialogButtonFontSize.sp)
+                    }
+                }
+            }
         }
     }
 }

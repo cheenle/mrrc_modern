@@ -334,8 +334,23 @@ class MainViewModel(
         "filter", Capabilities.nextFilter(state.filterWidth, state.modeName, tables, _caps.value.filterModel),
     )
 
-    fun onPttGesture() { pttManager?.press() }
+    fun onPttGesture() {
+        val tx = txCapture
+        if (tx != null && !tx.canRecord()) {
+            // 键控了却发不出话音 = 电台静默载波（SSB 无功率 / FM 满功率裸载波）——先拦下并明示原因
+            showError("缺少麦克风权限：无法发送话音（系统设置 → 应用 → 权限 → 麦克风）")
+            return
+        }
+        pttManager?.press()
+    }
+
     fun onPttRelease() { pttManager?.forceRelease() }
+
+    /** 麦克风权限是否就绪（硬件 PTT 走 onPttGesture 前同一判据；车机 TX 面板也显示）。 */
+    fun canTransmitAudio(): Boolean = txCapture?.canRecord() ?: true
+
+    /** 权限结果回传后重启后台前台服务，让 Android 14+ 以 microphone 类型提供后台录音。 */
+    fun onMicPermissionChanged() { syncBackground() }
 
     fun recallMemory(index: Int) {
         val c = _mem.value.getOrNull(index) ?: return
@@ -497,7 +512,16 @@ class MainViewModel(
         val bufferMs: Int
         fun stats(): String
     }
-    interface TxCaptureLike { fun start(); fun stop(); fun setMicVol(v: Int); fun stats(): String; fun peak(): Int }
+    interface TxCaptureLike {
+        fun start()
+        fun stop()
+        fun setMicVol(v: Int)
+        fun stats(): String
+        fun peak(): Int
+
+        /** 是否有麦克风权限（默认 true 兼容测试替身）；缺权限时 onPttGesture 拒绝键控。 */
+        fun canRecord(): Boolean = true
+    }
     interface MemoryStore
 
     /** 后台 RX 前台服务的可注入接口（ServiceLocator 接到 RxForegroundService）。 */

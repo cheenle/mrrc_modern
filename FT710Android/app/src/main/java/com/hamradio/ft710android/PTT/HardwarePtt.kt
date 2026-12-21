@@ -76,6 +76,13 @@ class HardwarePttRouter(
     @Volatile
     var carDispatch: ((CarKeyAction, Boolean) -> Unit)? = null
 
+    /**
+     * 按键映射页打开期间为 true：吞掉所有非导航键（HOME / BACK / APP_SWITCH 放行）。
+     * 防止学习/选动作时物理键（尤其车机系统快捷键）落到系统，触发车机自带语音助手/应用。
+     */
+    @Volatile
+    var swallowKeys: Boolean = false
+
     /** 车机绑定键里当前按着的键（Activity 与无障碍两条路径去重）。 */
     private val carDown = HashSet<Int>()
 
@@ -147,6 +154,7 @@ class HardwarePttRouter(
             }
             return !learnIgnoredNow(keyCode)
         }
+        if (swallowKeys) return keyCode !in learnIgnored
         val c = config
         if (c.enabled && c.hasKey && keyCode == c.keyCode) {
             if (repeatCount > 0) return true // 按住不放：已经处理过，别再 press
@@ -179,6 +187,7 @@ class HardwarePttRouter(
         scanCode: Int,
     ): Boolean {
         if (learnSink != null) return true
+        if (swallowKeys) return keyCode !in learnIgnored
         val c = config
         if (c.enabled && c.hasKey && keyCode == c.keyCode) {
             when (c.mode) {
@@ -282,6 +291,11 @@ object HardwarePtt {
         router.carDispatch = dispatch
     }
 
+    /** 车机版：按键映射页打开时吞掉所有非导航键，防止触发车机自带语音助手/快捷键应用。 */
+    fun setKeyCapture(enabled: Boolean) {
+        router.swallowKeys = enabled
+    }
+
     fun cancelLearn() {
         router.cancelLearn()
         _learned.value = null
@@ -293,6 +307,7 @@ object HardwarePtt {
         router.config = HardwarePttConfig()
         router.carBindings = emptyList()
         router.carDispatch = null
+        router.swallowKeys = false
         _learned.value = null
         pressFn = {}
         releaseFn = {}

@@ -56,6 +56,18 @@ function wsUrlWithAuth(path) {
 	return proto + "//" + host + basePath() + path;
 }
 
+// Real-time channels prefer the hub-verified direct endpoint (GET /api/p2p via
+// MRRCP2P) and fall back to the entry origin; see modules/p2p_transport.js.
+function openChannelWS(path) {
+	if (window.MRRCP2P) {
+		console.log("Connecting to", wsUrlWithAuth(path));
+		return MRRCP2P.open(path, { binaryType: "arraybuffer" });
+	}
+	const url = wsUrlWithAuth(path);
+	console.log("Connecting to", url);
+	return new WebSocket(url);
+}
+
 // Same-auth URL for static files (uses http/https, not ws/wss)
 function staticUrlWithAuth(path) {
 	const proto = window.location.protocol;
@@ -66,9 +78,7 @@ function staticUrlWithAuth(path) {
 function connectWebSocket() {
 	if (wsRadio && wsRadio.readyState === WebSocket.OPEN) return;
 
-	const url = wsUrlWithAuth("/WSradio");
-	console.log("Connecting to", url);
-	wsRadio = new WebSocket(url);
+	wsRadio = openChannelWS("/WSradio");
 	wsRadio.binaryType = "arraybuffer";
 
 	wsRadio.onopen = () => {
@@ -162,8 +172,7 @@ function connectSpectrumSocket() {
 			wsSpectrum.readyState === WebSocket.CONNECTING)
 	)
 		return;
-	const url = wsUrlWithAuth("/WSspectrum");
-	wsSpectrum = new WebSocket(url);
+	wsSpectrum = openChannelWS("/WSspectrum");
 	wsSpectrum.binaryType = "arraybuffer";
 	wsSpectrum.onopen = () => {
 		sendSpectrumCaps();
@@ -994,9 +1003,7 @@ function AudioRX_start() {
 		AudioRX_source_node = null;
 	}
 
-	const url = wsUrlWithAuth("/WSaudioRX");
-	console.log("Connecting Audio RX to", url);
-	wsAudioRX = new WebSocket(url);
+	wsAudioRX = openChannelWS("/WSaudioRX");
 	wsAudioRX.binaryType = "arraybuffer";
 	wsAudioRX.onopen = wsAudioRXopen;
 	wsAudioRX.onclose = wsAudioRXclose;
@@ -1233,9 +1240,7 @@ function connectAudioTX() {
 	)
 		return;
 
-	const url = wsUrlWithAuth("/WSaudioTX");
-	console.log("Connecting Audio TX to", url);
-	wsAudioTX = new WebSocket(url);
+	wsAudioTX = openChannelWS("/WSaudioTX");
 	wsAudioTX.binaryType = "arraybuffer";
 
 	wsAudioTX.onopen = () => {

@@ -77,8 +77,10 @@
         if (!FT710Settings.getAuthToken()) return;
         const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
         try {
-            ws = new WebSocket(proto + '//' + location.host +
-                (FT710Settings.basePath ? FT710Settings.basePath() : '') + '/WSatr1000');
+            ws = window.MRRCP2P
+                ? MRRCP2P.open('/WSatr1000')
+                : new WebSocket(proto + '//' + location.host +
+                    (FT710Settings.basePath ? FT710Settings.basePath() : '') + '/WSatr1000');
         } catch(e) {
             scheduleReconnect();
             return;

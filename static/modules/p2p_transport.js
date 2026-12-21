@@ -23,9 +23,12 @@
 	const REFRESH_STALE_MS = 30000;
 
 	function basePath() {
-		return window.FT710Settings && FT710Settings.basePath
-			? FT710Settings.basePath()
-			: "";
+		if (window.FT710Settings && FT710Settings.basePath)
+			return FT710Settings.basePath();
+		try {
+			if (typeof URL_BASE === "string") return URL_BASE;
+		} catch (e) {}
+		return "";
 	}
 
 	function authToken() {

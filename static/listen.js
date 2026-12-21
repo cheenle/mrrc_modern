@@ -30,6 +30,11 @@ function wsUrlWithAuth(path) {
     return proto + '//' + window.location.host + URL_BASE + path;
 }
 
+function openChannelWS(path) {
+    if (window.MRRCP2P) return MRRCP2P.open(path, { binaryType: 'arraybuffer' });
+    return new WebSocket(wsUrlWithAuth(path));
+}
+
 function staticUrlWithAuth(path) {
     return URL_BASE + path;
 }
@@ -195,7 +200,7 @@ function sendSet(field, value) {
 }
 
 function connectControl() {
-    const ws = new WebSocket(wsUrlWithAuth('/WSradio'));
+    const ws = openChannelWS('/WSradio');
     ctrlWs = ws;
 
     ws.onopen = () => {
@@ -345,7 +350,7 @@ function drawWaterfallRow(wf1) {
 }
 
 function connectSpectrum() {
-    const ws = new WebSocket(wsUrlWithAuth('/WSspectrum'));
+    const ws = openChannelWS('/WSspectrum');
     ws.binaryType = 'arraybuffer';
 
     ws.onopen = () => { spectrumRetry = 0; };
@@ -589,7 +594,7 @@ function setupScriptProcessorFallback() {
 }
 
 function connectAudioRX() {
-    const ws = new WebSocket(wsUrlWithAuth('/WSaudioRX'));
+    const ws = openChannelWS('/WSaudioRX');
     ws.binaryType = 'arraybuffer';
     rxWs = ws;
 

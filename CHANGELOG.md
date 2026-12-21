@@ -1,3 +1,18 @@
+## [镜像线 v1.29.30 · FP116] — 2026-12-22 — IC-7610「接上就发射」修复、IC-705 现场反馈与 SunSDR WFM 384 kHz
+
+- **IC-7610 接上就发射**：根因是 pyserial 打开串口即拉高 DTR/RTS，电台菜单
+  `USB SEND=RTS`（或 USB Keying=DTR/RTS）只看线电平就发射；完整连接/同步/频谱
+  抓帧里没有任何 TX 命令。新增 `serial_lines.release_modem_lines()`，所有串口
+  打开后立刻释放 DTR/RTS（`rtscts` 时保留 RTS）：CI-V/CAT 控制器、macOS/Linux
+  首启探测与 `_diag_ic7300_scope.py`。新增 12 项回归（含变异验证）。
+- **IC-705**：NB/NR 电平补读回（`14 12`/`14 06`），AGC-T 只在带该能力的机型显示
+  且服务端干净拒绝，FT8 切换不再因广播失败报 500、引擎停掉时自愈启动并在失败时
+  显示 reason/detail。
+- **SunSDR2 DX**：WFM 默认切 384 kHz（768 kHz 仍可选）；`_FirFilter` 改用
+  `scipy.fft`、WFM 信道滤波器 complex64，768 kHz 该段约 1.69→1.02 ms/块。
+- **测试**：新增/相关 328 项通过；完整 unittest 4948 项中 6 项既有且无关失败
+  （知识库未重生成、打包排除表、站点答复页本地 URL、定时抖动）。
+
 ## [镜像线 v1.29.29 · FP115] — 2026-12-19 — SunSDR2 DX：高带宽音频滤波移到 48 kHz 域
 
 - **高带宽降载**：AM/NFM/WFM 先重采样到 48 kHz，再做音频 FIR；不再让滤波器 taps

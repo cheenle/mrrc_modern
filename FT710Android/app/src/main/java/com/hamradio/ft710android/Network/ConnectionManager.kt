@@ -2,11 +2,20 @@ package com.hamradio.ft710android.Network
 
 import com.hamradio.ft710android.Spectrum.SpectrumTiers
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+
+data class EndpointState(val entryBase: String, val directUrls: List<String>) {
+    fun describe(nowMs: Long, cooldownUntilMs: Long): String {
+        if (directUrls.isEmpty() || nowMs < cooldownUntilMs) return "relay"
+        return "direct:" + directUrls.first()
+    }
+}
 
 /** 4 路 (+可选 ATR1000) WS 编排：认证 token 注入、心跳、命令路由、连接状态聚合。 */
 class ConnectionManager(
@@ -67,6 +76,11 @@ class ConnectionManager(
 
     private var _baseUrl: String? = null
     private var _token: String? = null
+    private var _entryBase: String? = null
+    private var _directUrls: List<String> = emptyList()
+    private var _directCooldownUntil = 0L
+    private var _activeIsDirect = false
+    private var _endpointState: EndpointState? = null
 
     companion object {
         /**
@@ -88,6 +102,62 @@ class ConnectionManager(
             val host = baseUrl.removePrefix("https://").removePrefix("http://")
             return "$scheme://$host$path?token=$token"
         }
+
+        fun wsUrlDirect(baseUrl: String, path: String): String {
+            val scheme = if (baseUrl.startsWith("https")) "wss" else "ws"
+            val host = baseUrl.removePrefix("https://").removePrefix("http://")
+            return "$scheme://$host$path"
+        }
+    }
+
+    /** 登录后调用：先向入口问 /api/p2p，探活直连（3s），成功用直连，否则入口。 */
+    suspend fun startWithP2P(entryBase: String, token: String) {
+        val entry = entryBase.trimEnd('/')
+        _entryBase = entry
+        _token = token
+        val (urls, picked) = withContext(Dispatchers.IO) {
+            val found = P2PDiscovery.fetchDirectUrls(entry, token, client)
+            val now = System.currentTimeMillis()
+            val direct = if (now >= _directCooldownUntil) {
+                found.firstOrNull {
+                    it.trimEnd('/') != entry && P2PDiscovery.probeDirect(it, client)
+                }
+            } else null
+            found to direct
+        }
+        _directUrls = urls
+        _endpointState = EndpointState(entry, urls)
+        if (picked != null) {
+            _activeIsDirect = true
+            start(picked, token)
+            scheduleDirectFallback()
+        } else {
+            if (urls.isNotEmpty()) {
+                _directCooldownUntil = System.currentTimeMillis() + P2PDiscovery.COOLDOWN_MS
+            }
+            _activeIsDirect = false
+            start(entry, token)
+        }
+    }
+
+    private fun scheduleDirectFallback() {
+        if (!_activeIsDirect) return
+        scope.launch {
+            delay(P2PDiscovery.FALLBACK_DELAY_MS)
+            if (_activeIsDirect && !isConnected) {
+                _directCooldownUntil = System.currentTimeMillis() + P2PDiscovery.COOLDOWN_MS
+                _activeIsDirect = false
+                val entry = _entryBase ?: return@launch
+                val tok = _token ?: return@launch
+                start(entry, tok)
+            }
+        }
+    }
+
+    fun endpointSummary(): String {
+        val st = _endpointState ?: return "relay"
+        return st.describe(System.currentTimeMillis(), _directCooldownUntil) +
+            if (_activeIsDirect) "" else " (fallback)"
     }
 
     fun start(baseUrl: String, token: String) {
@@ -183,6 +253,11 @@ class ConnectionManager(
 
     fun reconnectAll() {
         val token = _token ?: return
+        val entry = _entryBase
+        if (entry != null) {
+            scope.launch { startWithP2P(entry, token) }
+            return
+        }
         val base = _baseUrl ?: return
         stopAll(); start(base, token)
     }
@@ -198,7 +273,9 @@ class ConnectionManager(
         // 记录"本次会话请求打开过哪些通道"：诊断与测试都靠它
         // （ATR 是可选选件，未启用时这里不该出现 /WSatr1000）
         synchronized(openedPathsLog) { openedPathsLog.add(path) }
-        val url = wsUrl(baseUrl, path, token)
+        val entry = _entryBase
+        val isDirect = entry != null && baseUrl.trimEnd('/') != entry.trimEnd('/')
+        val url = if (isDirect) wsUrlDirect(baseUrl, path) else wsUrl(baseUrl, path, token)
         val conn = WebSocketConnection(
             client, url, onText, onBinary,
             onStateChange = { state ->
@@ -208,6 +285,7 @@ class ConnectionManager(
                 updateConnected()
             },
             onClosedCode = onClosedCode,
+            headers = if (isDirect) mapOf("Authorization" to "Bearer $token") else emptyMap(),
         )
         conn.connect()
         return conn

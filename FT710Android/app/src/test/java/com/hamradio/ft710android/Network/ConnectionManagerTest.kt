@@ -10,6 +10,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConnectionManagerTest {
+
+    @Test fun `endpoint state tracks direct and relay fallback`() {
+        val state = EndpointState(
+            entryBase = "https://bg1sb.mrrc.vlsc.net",
+            directUrls = listOf("https://bg1sb-p2p.mrrc.vlsc.net:8888"),
+        )
+        assertEquals(
+            "direct:https://bg1sb-p2p.mrrc.vlsc.net:8888",
+            state.describe(nowMs = 1000, cooldownUntilMs = 0),
+        )
+        assertEquals("relay", state.describe(nowMs = 1000, cooldownUntilMs = 2000))
+    }
+
     @Test fun `sendSet routes by value type`() {
         val sent = mutableListOf<String>()
         val cm = ConnectionManager(

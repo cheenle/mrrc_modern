@@ -15,6 +15,7 @@ class WebSocketConnection(
     private val onBinary: (ByteArray) -> Unit,
     private val onStateChange: (State) -> Unit,
     private val onClosedCode: (Int) -> Unit = {},
+    private val headers: Map<String, String> = emptyMap(),
 ) {
     enum class State { Idle, Connecting, Connected, Failed }
 
@@ -22,7 +23,9 @@ class WebSocketConnection(
 
     fun connect() {
         onStateChange(State.Connecting)
-        val request = Request.Builder().url(url).build()
+        val builder = Request.Builder().url(url)
+        headers.forEach { (k, v) -> builder.header(k, v) }
+        val request = builder.build()
         socket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 onStateChange(State.Connected)

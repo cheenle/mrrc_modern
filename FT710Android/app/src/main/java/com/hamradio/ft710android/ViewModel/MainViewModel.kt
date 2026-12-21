@@ -245,7 +245,7 @@ class MainViewModel(
         val res = api.login(base, password)
         if (res is AuthResult.Success) {
             baseUrl = base; token = res.token
-            connectionManager.start(base, res.token)
+            connectionManager.startWithP2P(base, res.token)
             startStats()
         }
         return res
@@ -297,7 +297,8 @@ class MainViewModel(
                 _diag.value = (rxPlayer?.stats() ?: "A:none") +
                     " RTT:${_rttMs.value ?: -1}" +
                     " S:${_waterfall.value.size} ch:${connectionManager.channelsSummary()}" +
-                    " ${txCapture?.stats() ?: "TX[off]"} tx:${state.txStatus}"
+                    " ${txCapture?.stats() ?: "TX[off]"} tx:${state.txStatus}" +
+                    " P2P:${connectionManager.endpointSummary()}"
             }
         }
     }

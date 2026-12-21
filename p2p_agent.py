@@ -154,11 +154,13 @@ class P2PAgent:
                 pass
 
     def _run(self):
-        while not self._stop.wait(self.interval):
+        while True:
             try:
                 self.run_once()
             except Exception as exc:                   # noqa: BLE001
                 logger.warning("p2p agent cycle failed: %s", exc)
+            if self._stop.wait(self.interval):
+                return
 
     # ---- 证书 ----
     def _cert_report(self, names: list[str]) -> dict:

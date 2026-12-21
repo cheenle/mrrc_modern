@@ -1,0 +1,116 @@
+package com.hamradio.ft710android.PTT
+
+import com.hamradio.ft710android.Data.MemoryChannel
+import com.hamradio.ft710android.Network.BandDto
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+
+/**
+ * 车机版可学习的物理按键动作（方向盘键 / 车机面板键 / 蓝牙咪或遥控）。
+ *
+ * 键值一律现场学习（Android 没有标准 PTT keycode，各家车机/蓝牙键的 keyCode 都不同），
+ * 这里只定义「动作」——绑定表存 keyCode + 动作，见 [CarKeyMap]。
+ */
+enum class CarKeyAction(
+    val key: String,
+) {
+    PttHold("ptt_hold"),
+    PttToggle("ptt_toggle"),
+    MemPrev("mem_prev"),
+    MemNext("mem_next"),
+    StepUp("step_up"),
+    StepDown("step_down"),
+    BandNext("band_next"),
+    ModeNext("mode_next"),
+    ;
+
+    val isPtt: Boolean get() = this == PttHold || this == PttToggle
+
+    companion object {
+        fun parse(key: String?): CarKeyAction? = entries.firstOrNull { it.key == key }
+    }
+}
+
+/** 一条按键绑定：按 keyCode 匹配（scanCode 只用于展示/排查，同手机版 HardwarePtt）。 */
+data class CarKeyBinding(
+    val keyCode: Int,
+    val scanCode: Int = 0,
+    val action: CarKeyAction,
+)
+
+@Serializable
+private data class CarKeyBindingDto(
+    val keyCode: Int = 0,
+    val scanCode: Int = 0,
+    val action: String = "",
+)
+
+/** 绑定表的 JSON 存取（DataStore 单键字符串）。坏数据一律丢弃，不让一条坏绑定毁掉整张表。 */
+object CarKeyMap {
+    private val json = Json { ignoreUnknownKeys = true }
+    private val serializer = ListSerializer(CarKeyBindingDto.serializer())
+
+    fun toJson(list: List<CarKeyBinding>): String =
+        json.encodeToString(serializer, list.map { CarKeyBindingDto(it.keyCode, it.scanCode, it.action.key) })
+
+    fun parse(raw: String?): List<CarKeyBinding> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val dtos = runCatching { json.decodeFromString(serializer, raw) }.getOrNull() ?: return emptyList()
+        val byKey = LinkedHashMap<Int, CarKeyBinding>()
+        for (d in dtos) {
+            if (d.keyCode == 0) continue
+            val action = CarKeyAction.parse(d.action) ?: continue
+            byKey[d.keyCode] = CarKeyBinding(d.keyCode, d.scanCode, action)
+        }
+        return byKey.values.toList()
+    }
+}
+
+/** 按键动作里的无状态辅助逻辑（纯函数，JVM 可测）。 */
+object CarKeyActions {
+    /**
+     * 上一/下一记忆频道：当前频率正好等于某格 → 从那里按方向找下一个非空槽（循环，跳过空槽）；
+     * 当前频率不在任何记忆里 → 正向取第一个非空、反向取最后一个非空。
+     * 只有一个非空槽时永远回到它自己；全空返回 null。
+     */
+    fun nextMemoryIndex(
+        mem: List<MemoryChannel?>,
+        currentFreq: Long,
+        direction: Int,
+    ): Int? {
+        if (mem.isEmpty() || mem.none { it != null }) return null
+        val step = if (direction < 0) -1 else 1
+        val cur = mem.indexOfFirst { it != null && it.freq == currentFreq }
+        if (cur < 0) {
+            return if (step > 0) mem.indexOfFirst { it != null } else mem.indexOfLast { it != null }
+        }
+        var i = cur
+        repeat(mem.size - 1) {
+            i = (i + step + mem.size) % mem.size
+            if (mem[i] != null) return i
+        }
+        return cur
+    }
+
+    /** 下一波段：当前波段在列表里 → 下一项循环；找不到 → 第一项；defaultFreq 缺失(0) → null。 */
+    fun cycleBandFreq(
+        bands: List<BandDto>,
+        currentBand: String,
+    ): Long? {
+        if (bands.isEmpty()) return null
+        val idx = bands.indexOfFirst { it.name == currentBand }
+        val next = bands[(idx + 1).mod(bands.size)]
+        return next.defaultFreq.takeIf { it > 0 }
+    }
+
+    /** 下一模式：按 fullState.modes 顺序循环；找不到当前模式 → 第一个。 */
+    fun cycleMode(
+        modes: List<String>,
+        current: String,
+    ): String? {
+        if (modes.isEmpty()) return null
+        val idx = modes.indexOf(current)
+        return modes[(idx + 1).mod(modes.size)]
+    }
+}

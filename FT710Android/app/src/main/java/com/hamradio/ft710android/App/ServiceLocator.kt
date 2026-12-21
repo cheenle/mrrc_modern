@@ -7,6 +7,8 @@ import com.hamradio.ft710android.Network.AuthApi
 import com.hamradio.ft710android.Network.CloudApi
 import com.hamradio.ft710android.Network.ConnectionManager
 import com.hamradio.ft710android.Network.RecordingsApi
+import com.hamradio.ft710android.PTT.CarKeyAction
+import com.hamradio.ft710android.PTT.CarKeyActions
 import com.hamradio.ft710android.PTT.HardwarePtt
 import com.hamradio.ft710android.PTT.PTTManager
 import com.hamradio.ft710android.Spectrum.SpectrumProcessor
@@ -32,47 +34,52 @@ object ServiceLocator {
         lateinit var vm: MainViewModel
         val rx = RxAudioPlayer()
         val tx = TxAudioCapture(FT710App.instance) { bytes -> vm.connectionManager.sendTxAudioBinary(bytes) }
-        tx.onError = { msg -> vm.showError(msg) }   // 采集/权限失败必须可见（此前静默）
+        tx.onError = { msg -> vm.showError(msg) } // 采集/权限失败必须可见（此前静默）
         val spectrum = SpectrumProcessor()
         val recordingsApi = RecordingsApi(client)
         val cloudApi = CloudApi(client)
 
-        val cm = ConnectionManager(
-            client, scope,
-            onRadioEvent = { vm.onWsEvent(it) },
-            onAudioRx = { vm.onAudioRxFrame(it) },
-            onSpectrum = { vm.onSpectrumFrame(it) },
-            onAudioTxText = {},
-            onAtrEvent = { vm.onAtrEvent(it) },
-            onConnectionChange = { vm.onConnectionChange(it) },
-            onAudioRxChange = { vm.onAudioRxChange(it) },
-            onListenOnly = { vm.onListenOnly() },
-        )
-        vm = MainViewModel(
-            authApi = authApi,
-            connectionManager = cm,
-            rxPlayer = rx,
-            txCapture = tx,
-            spectrumProcessor = spectrum,
-            memoryChannelsStore = null,
-            recordingsApi = recordingsApi,
-            cloudApi = cloudApi,
-            background = MainViewModel.BackgroundRxController { on ->
-                val ctx = FT710App.instance
-                if (on) RxForegroundService.start(ctx) else RxForegroundService.stop(ctx)
-            },
-            pttManager = PTTManager(
-                sendPTT = { on -> cm.sendSet("ptt", on) },
-                sendTXAudioStop = { cm.sendTxAudioText("s:") },
-                sendHeartbeat = { cm.sendHeartbeat() },
-                startTxAudio = { tx.start() },
-                stopTxAudio = { tx.stop() },
-                serverTXStatus = { vm.state.txStatus },
-                isCtrlConnected = { cm.isRadioConnected },
-                onStuckTX = {},
-            ),
-            scope = scope,
-        )
+        val cm =
+            ConnectionManager(
+                client,
+                scope,
+                onRadioEvent = { vm.onWsEvent(it) },
+                onAudioRx = { vm.onAudioRxFrame(it) },
+                onSpectrum = { vm.onSpectrumFrame(it) },
+                onAudioTxText = {},
+                onAtrEvent = { vm.onAtrEvent(it) },
+                onConnectionChange = { vm.onConnectionChange(it) },
+                onAudioRxChange = { vm.onAudioRxChange(it) },
+                onListenOnly = { vm.onListenOnly() },
+            )
+        vm =
+            MainViewModel(
+                authApi = authApi,
+                connectionManager = cm,
+                rxPlayer = rx,
+                txCapture = tx,
+                spectrumProcessor = spectrum,
+                memoryChannelsStore = null,
+                recordingsApi = recordingsApi,
+                cloudApi = cloudApi,
+                background =
+                    MainViewModel.BackgroundRxController { on ->
+                        val ctx = FT710App.instance
+                        if (on) RxForegroundService.start(ctx) else RxForegroundService.stop(ctx)
+                    },
+                pttManager =
+                    PTTManager(
+                        sendPTT = { on -> cm.sendSet("ptt", on) },
+                        sendTXAudioStop = { cm.sendTxAudioText("s:") },
+                        sendHeartbeat = { cm.sendHeartbeat() },
+                        startTxAudio = { tx.start() },
+                        stopTxAudio = { tx.stop() },
+                        serverTXStatus = { vm.state.txStatus },
+                        isCtrlConnected = { cm.isRadioConnected },
+                        onStuckTX = {},
+                    ),
+                scope = scope,
+            )
         vmFactory = { vm }
 
         // 物理 PTT（侧键/音量键/蓝牙咪）：Activity 与无障碍服务都走同一个 router，
@@ -90,5 +97,55 @@ object ServiceLocator {
         scope.launch { settings.micGain.collect { vm.setSavedMicGain(it) } }
         scope.launch { settings.backgroundRx.collect { vm.setBackgroundRxPref(it) } }
         scope.launch { settings.hwPtt.collect { HardwarePtt.configure(it) } }
+
+        // 车机版：多键绑定表 + 调谐步进 → 硬件按键动作分发（手机版无绑定表，不会生效）。
+        var carStepHz = 1_000L
+        scope.launch { settings.carStepHz.collect { carStepHz = it } }
+        scope.launch { settings.carKeys.collect { HardwarePtt.configureCarKeys(it) } }
+        HardwarePtt.bindCar { action, down ->
+            when (action) {
+                CarKeyAction.PttHold -> {
+                    if (down) vm.onPttGesture() else vm.onPttRelease()
+                }
+
+                CarKeyAction.PttToggle -> {
+                    if (down) {
+                        if (vm.pttManager?.isTX == true) vm.onPttRelease() else vm.onPttGesture()
+                    }
+                }
+
+                CarKeyAction.MemPrev -> {
+                    CarKeyActions
+                        .nextMemoryIndex(vm.memChannels.value, vm.state.activeFrequency, -1)
+                        ?.let { vm.recallMemory(it) }
+                }
+
+                CarKeyAction.MemNext -> {
+                    CarKeyActions
+                        .nextMemoryIndex(vm.memChannels.value, vm.state.activeFrequency, 1)
+                        ?.let { vm.recallMemory(it) }
+                }
+
+                CarKeyAction.StepUp -> {
+                    vm.setFrequencyStep(carStepHz)
+                }
+
+                CarKeyAction.StepDown -> {
+                    vm.setFrequencyStep(-carStepHz)
+                }
+
+                CarKeyAction.BandNext -> {
+                    CarKeyActions
+                        .cycleBandFreq(vm.bands.value, vm.state.bandName)
+                        ?.let { vm.sendSet("freq", it) }
+                }
+
+                CarKeyAction.ModeNext -> {
+                    CarKeyActions
+                        .cycleMode(vm.modes.value, vm.state.modeName)
+                        ?.let { vm.setMode(it) }
+                }
+            }
+        }
     }
 }

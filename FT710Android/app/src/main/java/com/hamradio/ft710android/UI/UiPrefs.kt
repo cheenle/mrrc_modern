@@ -1,6 +1,7 @@
 package com.hamradio.ft710android.UI
 
 import com.hamradio.ft710android.Data.SettingsStore
+import com.hamradio.ft710android.PTT.CarKeyBinding
 import com.hamradio.ft710android.PTT.HardwarePttConfig
 import com.hamradio.ft710android.Spectrum.SpectrumTiers
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +23,9 @@ data class UiPrefs(
     val spectrumProfile: String = SpectrumTiers.DEFAULT,
     /** 物理 PTT（侧键/音量键/蓝牙咪）：键值由用户学习，见 `PTT/HardwarePtt.kt`。 */
     val hwPtt: HardwarePttConfig = HardwarePttConfig(),
+    /** 车机版：物理按键绑定表与调谐步进（Hz）。 */
+    val carKeys: List<CarKeyBinding> = emptyList(),
+    val carStepHz: Long = 1_000L,
 )
 
 /** 把 SettingsStore 的偏好流合成一个快照（逐层 combine，避开 5 流以上的重载限制）。 */
@@ -44,5 +48,9 @@ fun UiPrefsFlow(settings: SettingsStore): Flow<UiPrefs> {
         combine(withLevels, settings.keepScreenOn, settings.backgroundRx) { p, keepOn, bgRx ->
             p.copy(keepScreenOn = keepOn, backgroundRx = bgRx)
         }
-    return combine(withBg, settings.hwPtt) { p, hw -> p.copy(hwPtt = hw) }
+    val withHw = combine(withBg, settings.hwPtt) { p, hw -> p.copy(hwPtt = hw) }
+    val carPrefs = combine(settings.carKeys, settings.carStepHz) { keys, step -> keys to step }
+    return combine(withHw, carPrefs) { p, (keys, step) ->
+        p.copy(carKeys = keys, carStepHz = step)
+    }
 }

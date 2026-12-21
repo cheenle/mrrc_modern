@@ -2,6 +2,8 @@
 
 ## Overview
 
+2026-12-21 P2P 直连客户端：新增 `test_p2p_ws_auth.py`（5 项）、`test_p2p_web_contract.py`（5 项）；Android `P2PDiscoveryTest`（4 项）、`ConnectionManagerTest` +1；iOS `P2PSelector` 以 swiftc 独立校验（仓内无可用 Xcode test target）。
+
 2026-12-21 P2P 直连盒子侧新增 `test_p2p_nat.py`（12 项）、`test_p2p_agent.py`（9 项）、`test_p2p_server.py`（4 项）；不新增既有模块改动。
 
 Automated test suite covering the core backend modules for MRRC Web Control

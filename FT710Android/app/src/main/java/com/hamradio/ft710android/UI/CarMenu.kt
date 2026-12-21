@@ -1,9 +1,9 @@
 package com.hamradio.ft710android.UI
 
-import android.view.accessibility.AccessibilityManager
 import android.content.Intent
 import android.provider.Settings
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable

@@ -53,14 +53,18 @@ interface LoginCredentials {
  */
 interface CarSettingsWriter {
     suspend fun putCarKeys(list: List<CarKeyBinding>)
+
     suspend fun putCarStepHz(v: Long)
+
     suspend fun putScopeProfile(v: String)
+
     suspend fun putMicGain(v: Int)
 }
 
 class SettingsStore(
     private val context: Context,
-) : LoginCredentials, CarSettingsWriter {
+) : LoginCredentials,
+    CarSettingsWriter {
     private object Keys {
         val host = stringPreferencesKey("host")
         val port = stringPreferencesKey("port")

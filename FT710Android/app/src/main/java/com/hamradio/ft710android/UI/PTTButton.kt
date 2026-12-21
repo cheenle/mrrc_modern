@@ -4,13 +4,12 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -20,11 +19,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hamradio.ft710android.PTT.PTTManager
@@ -36,7 +37,13 @@ import com.hamradio.ft710android.PTT.PTTManager
  * 松手/系统取消手势都走 `finally { release() }`（PTT 安全铁律，不可退化）。
  */
 @Composable
-fun PTTButton(manager: PTTManager, modifier: Modifier = Modifier) {
+fun PTTButton(
+    manager: PTTManager,
+    modifier: Modifier = Modifier,
+    /** 车机版可传大字号（默认保持手机版 22/23sp 不变）。 */
+    fontSize: TextUnit = 22.sp,
+    txFontSize: TextUnit = 23.sp,
+) {
     val isTX = manager.isTX
     val shape = RoundedCornerShape(16.dp)
     val interaction = remember { MutableInteractionSource() }
@@ -54,43 +61,46 @@ fun PTTButton(manager: PTTManager, modifier: Modifier = Modifier) {
     )
 
     Box(
-        modifier = modifier
-            // 发射时的外发光（红晕），常态收起；spotColor 在 API28+ 生效，低版本退化为普通阴影
-            .shadow(glow, shape, ambientColor = MrrcColors.DangerGlow, spotColor = MrrcColors.DangerGlow)
-            .graphicsLayer {
-                val k = if (pressed || isTX) 0.985f else 1f
-                scaleX = k; scaleY = k
-            }
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        face.copy(alpha = if (isTX) 1f else 0.92f),
-                        if (isTX) Color(0xFFB91C1C) else Color(0xFF8F1D1D),
+        modifier =
+            modifier
+                // 发射时的外发光（红晕），常态收起；spotColor 在 API28+ 生效，低版本退化为普通阴影
+                .shadow(glow, shape, ambientColor = MrrcColors.DangerGlow, spotColor = MrrcColors.DangerGlow)
+                .graphicsLayer {
+                    val k = if (pressed || isTX) 0.985f else 1f
+                    scaleX = k
+                    scaleY = k
+                }.clip(shape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            face.copy(alpha = if (isTX) 1f else 0.92f),
+                            if (isTX) Color(0xFFB91C1C) else Color(0xFF8F1D1D),
+                        ),
                     ),
-                ),
-                shape,
-            )
-            .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.10f), Color.Transparent)), shape)
-            .border(
-                if (isTX) 2.dp else 1.dp,
-                if (isTX) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f),
-                shape,
-            )
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = {
-                        manager.press()
-                        try { tryAwaitRelease() } finally { manager.release() }
-                    },
-                )
-            },
+                    shape,
+                ).background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.10f), Color.Transparent)), shape)
+                .border(
+                    if (isTX) 2.dp else 1.dp,
+                    if (isTX) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f),
+                    shape,
+                ).pointerInput(Unit) {
+                    detectTapGestures(
+                        onPress = {
+                            manager.press()
+                            try {
+                                tryAwaitRelease()
+                            } finally {
+                                manager.release()
+                            }
+                        },
+                    )
+                },
         contentAlignment = Alignment.Center,
     ) {
         Text(
             if (isTX) "发射中" else "PTT",
             color = Color.White,
-            fontSize = if (isTX) 23.sp else 22.sp,
+            fontSize = if (isTX) txFontSize else fontSize,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 2.sp,
         )

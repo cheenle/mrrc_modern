@@ -125,7 +125,6 @@
         siteLink('mrrc_handheld', isCN ? '手持' : 'Handheld') +
         siteLink('mrrc_hub', 'Hub') +
         siteLink('mrrc_ft8', 'FT-8') +
-        siteLink('sunmrrc', 'SunMRRC') +
         siteLink('efhw', 'EFHW') +
         siteLink('blog', isCN ? '博客' : 'Blog') +
         siteLink('rig', 'RIG') +

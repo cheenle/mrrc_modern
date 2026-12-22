@@ -46,7 +46,6 @@
         siteLink('mrrc', 'MRRC') +
         siteLink('mrrc_modern', 'Modern') +
         siteLink('mrrc_ft8', 'FT-8') +
-        siteLink('sunmrrc', 'SunMRRC') +
         siteLink('efhw', 'EFHW') +
         siteLink('blog', 'Blog') +
       '</nav>' +

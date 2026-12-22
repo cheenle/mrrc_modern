@@ -356,8 +356,13 @@ class P2PAgent:
         except Exception as exc:                       # noqa: BLE001
             with self._lock:
                 cur = dict(self._snapshot)
-                cur.update({"enabled": True, "state": "pending", "urls": [],
-                            "reason": f"上报失败：{exc}"})
+                cur["enabled"] = True
+                # 丢包/超时下上报失败是瞬态的（2026-12-22 bg2hco：Hub↔盒子 50–70% 丢包）。
+                # 保留上一次已验证的直连 URL，否则一次请求超时就会让 /api/p2p 暂时
+                # 变成空列表，客户端白白回到中转；真失效时客户端直连失败会立即回落。
+                if not cur.get("urls"):
+                    cur["state"] = "pending"
+                cur["reason"] = f"上报失败：{exc}"
                 self._snapshot = cur
             return
         p2p = reply.get("p2p") if isinstance(reply, dict) else None

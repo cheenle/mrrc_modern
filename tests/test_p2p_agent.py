@@ -203,6 +203,34 @@ class AgentTests(unittest.TestCase):
         self.assertTrue(snap["enabled"])
         self.assertEqual(snap["state"], "pending")
 
+    def test_transient_report_failure_keeps_last_direct_url(self):
+        """丢包导致一次上报超时，不得把上次已验证的直连 URL 清空。"""
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            calls = []
+
+            def report(payload):
+                calls.append(payload)
+                if len(calls) == 1:
+                    return {"ok": True, "p2p": {
+                        "enabled": True, "host": "bg1zz-p2p.mrrc.vlsc.net",
+                        "state": "direct",
+                        "urls": ["https://bg1zz-p2p.mrrc.vlsc.net:8888"],
+                        "reason": ""}}
+                raise RuntimeError("timed out")
+
+            agent = self._agent(tmp, report=report)
+            agent.run_once()
+            first = agent.snapshot()
+            self.assertEqual(first["state"], "direct")
+            self.assertEqual(first["urls"], ["https://bg1zz-p2p.mrrc.vlsc.net:8888"])
+            agent.run_once()
+            snap = agent.snapshot()
+        self.assertTrue(snap["enabled"])
+        self.assertEqual(snap["state"], "direct")
+        self.assertEqual(snap["urls"], ["https://bg1zz-p2p.mrrc.vlsc.net:8888"])
+        self.assertIn("上报失败", snap["reason"])
+
     def test_static_ipv4_candidate_when_upnp_unavailable(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)

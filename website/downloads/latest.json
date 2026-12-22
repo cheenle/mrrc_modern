@@ -17,20 +17,20 @@
     "size": 105382383
   },
   "boxLine": {
-    "version": "1.29.31",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.31.tar.gz",
-    "sha256": "69bd031b2dbb46c26733544b21c56a88bc15fda5932bccd24e8dee55228bec98",
-    "size": 8896183,
-    "fixpack": "FP117",
-    "notes": "P2P 直连：客户端登录后自动发现 Hub 已验证的直连端点（UPnP IPv4 / 公网 IPv6 + 每实例证书）并优先直连，失败即时回落中转；含盒子 agent、/api/p2p、WS 子协议鉴权与网页直连 transport。",
+    "version": "1.29.33",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.33.tar.gz",
+    "sha256": "035952b4b66697b457f6887d4abc122826784d2995d44c855b3d9e06ed6ac861",
+    "size": 8896685,
+    "fixpack": "FP118",
+    "notes": "P2P 上报超时保留上次直连 URL（丢包容错）：Hub↔盒子链路丢包时不再清空 /api/p2p 快照；配合 Hub V0.48 的探测/上报 300 s 宽限。",
     "patch": {
-      "version": "1.29.31",
-      "fixpack": "FP117",
-      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.31.tar.gz",
-      "sha256": "291b5288b8f03286dbfde0f64d46a4700184664f1c8d48bec33d56ede374d843",
-      "size": 241391,
-      "requires": "1.29.30",
-      "notes": "只在 1.29.30 上用这个 ~236 KB 小包：P2P agent（UPnP/IPv6/证书/上报）、/api/p2p、WS 子协议鉴权、网页直连 transport 与静态资源。其他版本走整包。"
+      "version": "1.29.33",
+      "fixpack": "FP118",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.33.tar.gz",
+      "sha256": "fd930ae589ba4384b3d0e629952f114061b7ec22162357cf5ea0ff90545b5651",
+      "size": 5105,
+      "requires": "1.29.31",
+      "notes": "只在 1.29.31 上用这个 ~5 KB 小包：p2p_agent.py（上报失败保留上次已验证直连 URL）。其他版本走整包。"
     }
   }
 }

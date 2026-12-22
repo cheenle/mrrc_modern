@@ -97,7 +97,8 @@ class P2PAgent:
                  web_port: int, cert_path: Path, key_path: Path, pending_key_path: Path,
                  status_fn, report_fn, cert_fn, discover_fn=None, ipv6_fn=None,
                  local_ipv4_fn=None, on_cert_installed=None, clock=time.time,
-                 sleep_fn=time.sleep, interval: float = 30.0, enabled: bool = True):
+                 sleep_fn=time.sleep, interval: float = 30.0, enabled: bool = True,
+                 static_ipv4: str = ""):
         import p2p_nat
 
         self.portal = portal
@@ -123,6 +124,7 @@ class P2PAgent:
         self._thread = None
         self._lock = threading.Lock()
         self._snapshot = {"enabled": False, "state": "disabled", "urls": [], "reason": ""}
+        self._static_ipv4 = str(static_ipv4 or "").strip()
         self._igd = None
         self._external_ip = ""
         self._mapping_at = 0.0
@@ -299,8 +301,12 @@ class P2PAgent:
             return None
 
     def _candidates(self, now: float) -> tuple[list[dict], str]:
+        import p2p_nat
         out = []
         v4 = self._ipv4_candidate(now)
+        if not v4 and self._static_ipv4 and p2p_nat.is_public_ipv4(self._static_ipv4):
+            v4 = {"kind": "ipv4_static", "ip": self._static_ipv4, "port": self.web_port}
+            self._nat_reason = ""
         if v4:
             out.append(v4)
         try:

@@ -11151,7 +11151,8 @@ def _p2p_start_agent() -> None:
         status_fn=lambda: cloud_hub.status(portal, callsign, token),
         report_fn=lambda payload: cloud_hub.p2p_report(portal, callsign, token, payload),
         cert_fn=lambda csr: cloud_hub.p2p_cert(portal, callsign, token, csr),
-        on_cert_installed=_p2p_cert_installed)
+        on_cert_installed=_p2p_cert_installed,
+        static_ipv4=os.environ.get("MRRC_P2P_STATIC_IPV4", ""))
     with _p2p_lock:
         if _p2p_agent is not None:
             return

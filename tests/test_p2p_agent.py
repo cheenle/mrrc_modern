@@ -202,6 +202,32 @@ class AgentTests(unittest.TestCase):
         self.assertTrue(snap["enabled"])
         self.assertEqual(snap["state"], "pending")
 
+    def test_static_ipv4_candidate_when_upnp_unavailable(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            cert_pem, key_pem = _make_self_signed(
+                ["bg1zz.mrrc.vlsc.net", "bg1zz-p2p.mrrc.vlsc.net"])
+            (tmp / "server.crt").write_text(cert_pem, encoding="utf-8")
+            (tmp / "server.key").write_text(key_pem, encoding="utf-8")
+            agent = p2p_agent.P2PAgent(
+                portal="https://p.example", callsign="BG1ZZ", token="tok",
+                entry_hosts=["bg1zz.mrrc.vlsc.net"], web_port=8888,
+                cert_path=tmp / "server.crt", key_path=tmp / "server.key",
+                pending_key_path=tmp / "pending.key",
+                status_fn=lambda: {"status": "granted",
+                                   "p2p": {"enabled": True, "host": "bg1zz-p2p.mrrc.vlsc.net"}},
+                report_fn=lambda payload: (self.report_payloads.append(payload) or {
+                    "ok": True, "p2p": {"enabled": True, "host": "bg1zz-p2p.mrrc.vlsc.net",
+                                        "state": "pending", "urls": [], "reason": ""}}),
+                cert_fn=lambda csr: {"status": "pending"},
+                discover_fn=lambda: None, ipv6_fn=lambda: [], local_ipv4_fn=lambda: "",
+                clock=_FakeClock(), sleep_fn=lambda s: None, static_ipv4="8.8.8.8")
+            self.report_payloads = []
+            agent.run_once()
+            payload = self.report_payloads[0]
+        self.assertEqual(payload["candidates"],
+                         [{"kind": "ipv4_static", "ip": "8.8.8.8", "port": 8888}])
+
     def test_upnp_718_gives_reason_and_no_ipv4_candidate(self):
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)

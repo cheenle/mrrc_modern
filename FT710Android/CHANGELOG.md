@@ -2,6 +2,18 @@
 
 App 版本独立于服务端版本；全功能需服务端 ≥ v1.22（txhb 闸门），更低版本自动降级。
 
+## [1.1.47] — 2026-12-22
+
+### 🚀 P2P 直连：登录后优先直连盒子，失败自动回落入口
+
+**功能**
+- 新增 `P2PDiscovery`：登录后带 Bearer 请求 `/api/p2p`，解析 Hub 已验证的直连 URL（仅接受 `https://` 且不同于入口），3 秒探测 `/api/health` 探活。
+- `ConnectionManager.startWithP2P`：探活通过后把全部 WebSocket 切到直连，直连握手用 `Authorization: Bearer` 请求头（令牌不进 URL）；4 秒内未全部连上自动回落入口并进入 60 秒冷却；该会话重连时重新走发现。
+- 诊断行新增 `P2P:relay` / `P2P:direct:https://…` / `P2P:… (fallback)`，现场可一眼确认走的是直连还是中转。
+- 老服务端没有 `/api/p2p`（404 / 失败）时完全按旧行为走入口；手机版与车机版共用同一实现。
+
+**验证**：`./gradlew test lintDebug lintCar assembleRelease assembleCar` 全绿；新增 `P2PDiscoveryTest` 4 项与 `ConnectionManagerTest` P2P 用例。
+
 ## [1.1.46] — 2026-12-21
 
 ### 🎛 手机版物理按键升级为车机版同款「多键映射」

@@ -42,6 +42,7 @@ class WebP2PContractTests(unittest.TestCase):
         self.assertIn("/api/p2p", js)
         self.assertIn("mrrc-token.", js)
         self.assertIn("cooldownUntil", js)
+        self.assertIn("settled", js)
         self.assertIn("new WebSocket(", js)
 
 

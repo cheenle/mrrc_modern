@@ -142,9 +142,14 @@
 			current = sock;
 			sock.binaryType = proxy.binaryType;
 			let opened = false;
+			let settled = false;
 
 			function fail() {
-				if (opened || closedByUs) return;
+				// A failed attempt closes its own socket; the async onclose of
+				// that same socket must not call fail()/startNext() a second
+				// time (that used to eat the relay fallback channel).
+				if (opened || closedByUs || settled) return;
+				settled = true;
 				clearTimeout(openTimer);
 				try {
 					sock.close();
@@ -159,6 +164,7 @@
 			);
 			sock.onopen = (ev) => {
 				opened = true;
+				settled = true;
 				clearTimeout(openTimer);
 				if (cand.direct) state.cooldownUntil = 0;
 				if (proxy.onopen) proxy.onopen(ev);
@@ -167,7 +173,7 @@
 				if (proxy.onmessage) proxy.onmessage(ev);
 			};
 			sock.onerror = (ev) => {
-				if (proxy.onerror) proxy.onerror(ev);
+				if (opened && proxy.onerror) proxy.onerror(ev);
 			};
 			sock.onclose = (ev) => {
 				if (!opened) {

@@ -1856,7 +1856,7 @@ class RecordingsPanelContractTests(unittest.TestCase):
     "modules/atr1000.js": (6, "ec26975ae8fb"),
     "modules/cloud_hub.js": (4, "1b1daa6e9972"),
     "modules/power_switch.js": (1, "604d8b78a743"),
-    "modules/p2p_transport.js": (1, "9471cb78c3ed"),
+    "modules/p2p_transport.js": (2, "5467ed023cf6"),
     }
 
     def test_every_cached_asset_version_tracks_its_content(self):

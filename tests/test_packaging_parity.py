@@ -236,6 +236,7 @@ class ExclusionListTests(unittest.TestCase):
             "/.worktrees/", "/ref/", "/.superpowers/", "/.agnes/", "/.claude/",
             "/.pytest_cache/", "/.mypy_cache/", "nohup.out",
             "vendor/ftdi/*.zip", "/.ruff_cache/", "/dev_tools/", "/tools/",
+            "/sunsdr/",
             "/support-out/", "/lib/", "/biome.json", "/build_mrrc_v1101.ps1",
             "/*.md", "/*.pdf", "/*.jpg", "/*.JPG", "/*.PNG", "/*.m4a",
             "/bp/", "/patches/",

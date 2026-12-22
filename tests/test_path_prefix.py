@@ -74,7 +74,9 @@ class BuilderTests(unittest.TestCase):
         self.assertIn("window.FT710Settings && FT710Settings.basePath", MAIN)
 
     def test_websocket_call_sites_use_the_builders(self):
-        self.assertEqual(len(re.findall(r'wsUrlWithAuth\("/WS', MAIN)), 4)
+        self.assertEqual(len(re.findall(r'openChannelWS\("/WS', MAIN)), 4)
+        self.assertIn("const url = wsUrlWithAuth(path);", MAIN)  # fallback still uses the builder
+        self.assertIn("MRRCP2P.open(path", MAIN)                  # P2P wrapper is the primary path
         self.assertIn("FT710Settings.basePath ?", ATR)          # /WSatr1000 is built inline
 
 

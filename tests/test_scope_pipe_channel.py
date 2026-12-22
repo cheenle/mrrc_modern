@@ -40,9 +40,18 @@ def run_child(code: str, **env_overrides: str) -> subprocess.CompletedProcess:
             "PYTHONPATH": str(REPO),
             "PYTHONIOENCODING": "utf-8",
         }
+        if os.name == "nt":
+            # Windows Python needs SYSTEMROOT to locate its system DLLs; without
+            # it the child starts but imports fail. Decode explicitly as UTF-8
+            # below: the child speaks UTF-8 because of PYTHONIOENCODING, while
+            # text=True would decode its output with the GBK locale and turn a
+            # valid warning into a UnicodeDecodeError (stderr becomes None).
+            env["SystemRoot"] = os.environ.get("SystemRoot", r"C:\Windows")
+            env["SYSTEMROOT"] = env["SystemRoot"]
         env.update(env_overrides)
         return subprocess.run([sys.executable, "-c", code], cwd=str(REPO),
-                              env=env, capture_output=True, text=True, timeout=180)
+                              env=env, capture_output=True, encoding="utf-8",
+                              errors="replace", timeout=180)
 
 
 class ConfigWarningsGoToStderrTests(unittest.TestCase):

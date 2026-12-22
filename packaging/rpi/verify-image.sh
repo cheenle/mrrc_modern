@@ -79,7 +79,7 @@ done
 
 echo "== step 2: what got installed"
 n=$(find /mnt/opt/mrrc_modern/profiles -name "*.env" 2>/dev/null | wc -l)
-[ "$n" = 11 ] && ok "11 radio profiles" || fail "profiles: $n"
+[ "$n" -ge 15 ] && ok "$n radio profiles" || fail "profiles: $n"
 for f in mrrc-update mrrc-radio mrrc-show-password; do
 	[ -e "/mnt/usr/local/bin/$f" ] && ok "/usr/local/bin/$f" || fail "/usr/local/bin/$f missing"
 done

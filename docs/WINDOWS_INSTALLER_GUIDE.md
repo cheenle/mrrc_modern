@@ -7,74 +7,37 @@ The package is designed for Windows 11 and
 Windows 12-class x64 desktop systems. It installs a user-launched desktop app
 with an embedded Python runtime; users do not need to install Python manually.
 
-## Download (v1.29.15 Stable)
+## Download (v1.29.32 Stable)
 
 | File | Size | SHA-256 |
 |------|------|---------|
-| `MRRC-Modern-v1.29.15-Windows-x64-Setup.exe` | 105.4 MB (105,382,383 bytes) | `2dc2ecf903ce4cdb44e056b090667210e8c0e6dc86ed267c63168ec2efdce555` |
+| `MRRC-Modern-v1.29.32-Windows-x64-Setup.exe` | 100.8 MB (105,681,580 bytes) | `82dc64e1baa99f407d5712142aa39c1e84113c2d2945cc84d7af4027fea3fd64` |
 
 - Fast mirror (recommended in CN): <https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-Setup.exe>
-- Versioned mirror: <https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-v1.29.15-Windows-x64-Setup.exe>
+- Versioned mirror: <https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-v1.29.32-Windows-x64-Setup.exe>
 - GitHub repository: <https://github.com/cheenle/mrrc_modern>
 
-**v1.29.15 is the published Windows installer.** It was built from a source pack
-(`src1280.tgz`, 72 MB, made 2026-10-16 23:06) on Windows 11 (the KVM build VM)
-with Python 3.12.4, PyInstaller 6.21.0 and Inno Setup 6.7.3, extracted over the VM's tree with its
-venv kept and `tests\*.py` cleared first. The build gate ran **2271 tests OK (37 platform skips)**,
-three PyInstaller targets, `dev_tools/tls_trust_gate.py` (it empties the CA environment on purpose
-and still requires a live handshake — measured 200 against the portal and the download manifest),
-and the installer compiled into a scratch directory before being copied in. The gate found this
-release's Windows-only red the same way the previous one did: **three tests that only make sense on
-a POSIX host** (the support autopilot's `fcntl.flock` single-flight lock, and the stager test that
-needs bash + rsync) had never been collected on Windows — now skipped there, with the reason in the
-decorator. The FT8 native library is still built on the VM (MSYS2 mingw-w64 → `wsjt_core.dll`, the
-runtime DLL closure walked with `objdump -p`) and bundled at `_internal\`. **This release adds
-`_internal\ALLCALL7.TXT`** — the Fortran callsign database is opened relative to the process's cwd
-(`prog_args.f90:4` is literally `share_dir = '.'`) and had never been packaged, so every installed
-build ran the deep decoder with an empty callsign DB (`ALLCALL7.TXT is too short or broken?`). It is
-also why v1.28.6's FT8 worker no longer dies on every deep decode: the decoder wants ≈4 MB of stack
-and Windows gives a thread 2 MB. Evidence taken from the artifact: `version.txt` = `1.28.6`,
-size **80,113,936 bytes** (v1.28.2 was 79,703,701), mtime **2026-11-01 01:57**, and the
-cross-host SHA-256 matched (build VM == build Mac) — **`263e80a0…`**.
-
-**Layer 3 — the frozen entry is the source tree** (a lesson that cost one discarded build in
-v1.25.3): that build passed every gate — 1612 tests OK, `version.txt` = 1.25.3, a new size and SHA —
-and still froze the **pre-fix** `server.py`. PyInstaller only re-analyzes a file whose (size, mtime)
-changed; a tree shipped as a tar keeps the build Mac's mtimes, and the fix's `server.py` mtime
-(2026-10-04 23:04) predated the v1.25.2 cache (2026-10-05 07:46), so only `COLLECT-00.toc` was
-rewritten and the old bytecode was reused. The walk caught it: `_execute_set_command` differed from
-the source by 10 instructions, its generator expression sat at line 2469 instead of 2484 (exactly
-the +15 lines the fix added), and `_tx_hb_capable` / `_tx_hb_last` were source-only names.
-`build.ps1` now removes `build\pyinstaller` before invoking PyInstaller (with a guard test).
-
-This release's walk (`dev_tools/bundle_check_v1254.py`) is exact. `server.lifespan` — the entry-script
-function this release changed — matches `server.py` in `co_code` (4874 bytes), `co_consts` and
-`co_firstlineno`; `cloud_hub`'s `_terminate`, `_kill_stale_frpc`, `_enumerate_frpc`,
-`_stale_frpc_pids` and `_windows_norm` are byte-identical too; and `signal`, `SIGTERM`, `ps`, `-eo`
-and `pid=,command=` are all present where the source puts them. The script carries a **self-control**:
-it compares two unrelated functions first and fails the run unless that comparison reports a
-difference — without it, "everything matches" can just mean the comparison is vacuous. The launcher
-entry carries `launcher_net`, `first_run`, `ssl_material`, `acquire_single_instance` and
-`_create_launcher_mutex`; the PYZ carries `net_tls`, `cloud_hub`, `ssl_bootstrap`, `upgrade_core` and
-`config`, and `cloud_hub` also carries `_NO_WINDOW`.
-
-**Layer 4 — clean-room run of the packaged binaries, then the real installer.** An isolated
-`LOCALAPPDATA`, a pre-seeded config on a free port (18896 — the VM's own resident tenant holds 8888)
-and `BROWSER=no-such-browser`, launched the way the Start Menu shortcut does: the first-run probe
-settled (`MRRC_FIRST_RUN_DONE=1`, a 22-character web password written, `MRRC_SERIAL_PORT=COM1`), the
-server logged `starting on port 18896`, `https /login` → **200**, plain HTTP → **nothing usable**,
-`/api/health` → **401**, and the live handshake was **TLS 1.3** with subject `CN=localhost` and a SAN
-of `localhost, DESKTOP-SSDDF0B, DESKTOP-SSDDF0B.local, 127.0.0.1, ::1, 192.168.122.133`.
-`Recording ready:` named the per-user directory; the install directory was **165 files before and
-after**; junk 0. The second launcher declined, one `LISTENING` row remained during the run and zero
-after it was stopped. The shipped `MRRC-Modern-Setup.exe` was then installed **silently into an
-isolated `/DIR=`** (so the VM's resident tenant was never touched): 167 files, `version.txt` =
-1.27.0, fleet payload present, junk 0; the installed Launcher served `https /login` **200**,
-rejected plaintext (**000**), answered `/api/health` **401**, and the install directory stayed
-167→167; the uninstaller removed it cleanly. This round the frozen entry was also walked for the
-release's own symbols (`spectrumCaps`, `_spectrum_fanout`, `manage.html`, `setup.html` in `server`;
-`env_store`, `net_wifi`, `cloud_hub` in the PYZ) — `grep` cannot see into a compressed PYZ, so a
-stale bundle and a fresh one look identical there.
+**v1.29.32 is the published Windows installer.** It was built from the
+`mrrc_modern_src12932.tgz` source pack on Windows 11 (the KVM build VM) with
+Python 3.12.4, PyInstaller 6.21.0 and Inno Setup 6.7.3, extracted over the VM's tree with its venv
+kept and `tests\*.py` cleared first. The build gate ran **4949 tests OK (121 platform skips)**,
+`dev_tools/tls_trust_gate.py` (empty CA environment still verifies the portal and download
+manifest), three PyInstaller targets, the FT8 native DSP rebuild (MSYS2 mingw-w64 ->
+`wsjt_core.dll`, runtime DLL closure walked with `objdump -p`), and compiled the installer into a
+scratch directory before copying it into place. Structural checks on the artifact: `version.txt` =
+1.29.32, three executables, `fleet\` 13 files at the app root, `_internal\ALLCALL7.TXT`,
+`_internal\static\modules\p2p_transport.js`, zero `.DS_Store`/`._*`, and only the shipped CA bundle
+in `.pem` shape. Layer 3 walked the frozen archive: the `server` entry carries `lifespan`,
+`_ws_accept` and `_p2p_payload`; the PYZ carries `p2p_agent`, `p2p_nat`, `serial_lines`, `net_tls`,
+`cloud_hub`, `backends.sunsdr.backend/protocol`, `backends.kenwood.backend` and
+`backends.icom_net.protocol`; `p2p_agent.P2PAgent`/`make_key_and_csr` and
+`p2p_nat.discover_igd`/`UpnpIgd` bytecode match the source. Layer 4 clean-room runs (built tree
+and a silent install into an isolated directory) both passed: HTTPS `/login` 200, plain HTTP no
+answer, `/api/health` 401, SSL/Recording paths under the isolated `LOCALAPPDATA`, log 27 lines /
+25 distinct, second instance exit 1 with no `Server ready`, install tree unchanged (578→578 /
+580→580 files) and no per-user leaks. Artifact: **105,681,580 bytes**, SHA-256
+`82dc64e1baa99f407d5712142aa39c1e84113c2d2945cc84d7af4027fea3fd64` (VM `Get-FileHash` == Mac
+`shasum`).
 
 **v1.25.2 (previous release).** It was built from `0983c2d` in a **clean
 worktree** (so a parallel session's unfinished `server.py` / `test_tx_liveness.py` are not in the

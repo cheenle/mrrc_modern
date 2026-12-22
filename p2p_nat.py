@@ -7,6 +7,7 @@ from __future__ import annotations
 import ipaddress
 import re
 import socket
+import ssl
 import struct
 from pathlib import Path
 import subprocess
@@ -116,7 +117,7 @@ def _ssdp_locations(timeout: float = 2.0) -> list[str]:
 
 
 def _http_get(url: str, timeout: float = 3.0) -> str:
-    with urllib.request.urlopen(url, timeout=timeout) as resp:
+    with urllib.request.urlopen(url, timeout=timeout, context=ssl.create_default_context()) as resp:
         return resp.read().decode("utf-8", "replace")
 
 
@@ -175,7 +176,7 @@ def local_ipv4() -> str:
 
 def _http_post(url: str, body: bytes, headers: dict, timeout: float = 3.0) -> str:
     req = urllib.request.Request(url, data=body, headers=headers)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context()) as resp:
         return resp.read().decode("utf-8", "replace")
 
 

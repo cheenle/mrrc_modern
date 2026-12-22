@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -270,7 +271,8 @@ class AgentTests(unittest.TestCase):
             agent._cert_fn = lambda csr: {"status": "ready", "cert": ready_cert}
             agent.run_once()
             self.assertTrue((tmp / "server.crt").exists())
-            self.assertEqual((tmp / "server.key").stat().st_mode & 0o777, 0o600)
+            if os.name == "posix":
+                self.assertEqual((tmp / "server.key").stat().st_mode & 0o777, 0o600)
             self.assertEqual(len(installed), 1)
             self.assertIn("BEGIN CERTIFICATE", installed[0])
             agent.run_once()

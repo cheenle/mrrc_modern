@@ -1,20 +1,20 @@
 {
-  "latest": "1.29.15",
+  "latest": "1.29.32",
   "installer": {
+    "version": "1.29.32",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-v1.29.32-Windows-x64-Setup.exe",
+    "sha256": "82dc64e1baa99f407d5712142aa39c1e84113c2d2945cc84d7af4027fea3fd64",
+    "size": 105681580
+  },
+  "minSupported": "",
+  "mandatory": false,
+  "releasedAt": "2026-12-22T11:00:00",
+  "notes": "1.29.32：桌面安装包与盒子/树莓派镜像全面追平镜像线 1.29.31 · FP117。新增 P2P 直连；IC-7610 串口 DTR/RTS 释放；IC-705 NB/NR/AGC-T/FT8 修复；SunSDR2 DX 语音 TX 与 VHF/FM/WDSP 更新；Kenwood TS-590S/TS-450SAT 与 G90；远端 SWR SCAN / CW 解码；ATR-1000 协议重做；USB 音频设备丢失自愈。",
+  "previous": {
     "version": "1.29.15",
     "url": "https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-v1.29.15-Windows-x64-Setup.exe",
     "sha256": "2dc2ecf903ce4cdb44e056b090667210e8c0e6dc86ed267c63168ec2efdce555",
     "size": 105382383
-  },
-  "minSupported": "",
-  "mandatory": false,
-  "releasedAt": "2026-12-04T09:00:00",
-  "notes": "1.29.15：桌面安装包重建，追平镜像线 FP48–FP101。新增 FlexRadio SmartSDR 与 SCU-LAN10 两个可选机型；瀑布横轴跟随 panadapter、亮度窗口、滚动与帧率解耦；RX 音频按墙钟推进；PTT 活性闸门把持键 socket 的上行音频帧算作活着。另修掉一个打包缺陷：FlexRadio 整族后端原本没进安装包。",
-  "previous": {
-    "version": "1.28.60",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-v1.28.60-Windows-x64-Setup.exe",
-    "sha256": "bdaa9c90aad26597b1a457ebb8c73e0662195db90908c902fd52f88c286d69c2",
-    "size": 171415253
   },
   "boxLine": {
     "version": "1.29.31",

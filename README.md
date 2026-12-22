@@ -60,11 +60,11 @@ Windows 11/12 users can install the desktop package — no Python install
 required. The installer runs a user-launched desktop app with an embedded
 Python runtime; closing the launcher window stops the server.
 
-**Download v1.29.15 Stable** (105,382,383 bytes, SHA-256
-`2dc2ecf903ce4cdb44e056b090667210e8c0e6dc86ed267c63168ec2efdce555`):
+**Download v1.29.32 Stable** (105,681,580 bytes, SHA-256
+`82dc64e1baa99f407d5712142aa39c1e84113c2d2945cc84d7af4027fea3fd64`):
 
 - Fast mirror: <https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-Setup.exe>
-- Versioned mirror: <https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-v1.29.15-Windows-x64-Setup.exe>
+- Versioned mirror: <https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-v1.29.32-Windows-x64-Setup.exe>
 - GitHub repository: <https://github.com/cheenle/mrrc_modern>
 
 After install, edit `%LOCALAPPDATA%\MRRC-Modern\mrrc_modern.env` (Start Menu →
@@ -86,10 +86,10 @@ Apple-silicon Macs (macOS 11+) can install the desktop package — no Python
 install required. The app lives in the menu bar (no Dock icon), starts the
 server itself, and opens the browser.
 
-**Download v1.29.15 Stable** (101,727,683 bytes, SHA-256
-`73edad09bf62c46597cb47c8ad40c2adff67f0d69be20e8efbea149277bf11e2`):
+**Download v1.29.32 Stable** (102,029,268 bytes, SHA-256
+`13773bc7fe9b60f8cc48933e560da6188f74c0662e609b450a523c263a096113`):
 
-- <https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-v1.29.15-arm64.dmg>
+- <https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-v1.29.32-arm64.dmg>
 
 Two things to know before the first launch (full guide:
 [docs/MACOS_INSTALLER_GUIDE.md](docs/MACOS_INSTALLER_GUIDE.md)):
@@ -150,7 +150,10 @@ S905L3A, 2 GB / 32 GB). Published as a download (~1.25 GB, version listed on the
 
 - <https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-w103d.img.gz>
   (the version-less alias the download cards use; the current build is
-  1.28.97, 1,251,186,642 bytes)
+  1.29.31, 1,303,903,859 bytes)
+- Raspberry Pi image (rebuilt at 1.29.31 from the same tree):
+  <https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-rpi64.img.xz>
+  (538,532,640 bytes)
 
 Rebuild it locally when you need a version that is not published yet (needs Docker running):
 

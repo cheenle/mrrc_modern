@@ -1,3 +1,31 @@
+## [v1.29.32] — 2026-12-22 — 桌面安装包与盒子镜像全面更新：追平镜像线 1.29.31 · FP117
+
+- **桌面安装包全量追平**：Windows / macOS 自 v1.29.15 后首次重建，收进镜像线 1.29.16–1.29.31
+  （FP102–FP117）以及期间的全部客户端/服务端更新。W103D 与树莓派镜像同步重切到盒子线
+  **1.29.31**，三端代码同源。
+- **P2P 直连（AD-046）**：盒子侧新增 `p2p_nat.py`/`p2p_agent.py`（UPnP IGD 端口映射 + 公网 IPv6
+  枚举、每实例 LE 证书、`GET /api/p2p`、`MRRC_P2P_STATIC_IPV4`；`MRRC_P2P=0` 可关），Linux 盒子
+  镜像改绑 `::` 双栈；网页 WS 支持 `mrrc-token.<token>` 子协议并以 `p2p_transport.js` 直连优先、
+  失败即时回落 Hub 中转；Android 1.1.47 与 iOS 同步接入直连发现与回落（Android 手机/车机版已发布）。
+- **IC-7610 / IC-705 现场修复**：IC-7610 串口打开即释放 DTR/RTS，修掉「接上就发射」；IC-705 补齐
+  NB/NR 电平读写与轮询、AGC-T 仅按能力显示并干净拒绝、FT8 切换不再因广播失败误报 500、FT8 引擎
+  自愈启动并在失败时显示 reason/detail。两款仍为实验机型，默认发射门禁不变。
+- **SunSDR2 DX**：MCU 97 当前厂商 boot + 1210 B `0x0041` 语音 TX 帧（真机 CQ 实测峰值 7.07 W、
+  零丢帧）、ExpertSDR3 2.0.2 TCI、SSB 前清 CW 键控、独立 100 ms PTT 重试与实时前向功率；
+  接收扩展 FM 88–108 MHz/WFM、Air 108–137 MHz/AM、2m 144–146 MHz/NFM，WFM 默认 384 kHz、
+  高带宽音频滤波移到 48 kHz 域并改用 `scipy.fft`，NR/AN 初始化移出事件循环并真正接入音频处理，
+  SPAN 使用真实采样率表、拒绝不假成功。
+- **新机型与更多电台**：Kenwood TS-590S / TS-450SAT（profile 驱动共享 ASCII-CAT 核，S 表合成
+  瀑布，TX 默认门禁）；协谷 G90 按 Hamlib 与官方扩展手册收尾（四个 SSB 档、地址探测、旧固件
+  回落、功率表与 toggle 天调、输入源说明）；FlexRadio SmartSDR 与 SCU-LAN10 继续保留。
+- **新功能**：远端 SWR SCAN（101 点、30 s 上限、TX1 载波、逐点重试与安全恢复）与服务器端 CW
+  解码；ATR-1000 按厂商协议重做（长度白名单、METER `/10`、RELAY 偏移、PING 保活、调谐会话、
+  频率拖尾防抖与学习门）；音频设备丢失后空设备表不再 SEGV、设备回来可自动恢复。
+- **测试与产物**：macOS / Windows 全量 unittest 通过（Windows 构建机含平台 skip），两端各做
+  洁净室真跑、第二实例与符号走查；W103D / 树莓派镜像按四步验证（代码身份、装机内容、D-11、
+  arm64 chroot 真跑）验收。绑定登录仍走 HTTPS，未验证机型发射门禁、PTT 释放安全链不变；
+  macOS 仍为 ad-hoc 签名，首次打开需右键 → 打开。
+
 ## [镜像线 v1.29.31 · FP117] — 2026-12-22 — P2P 直连：客户端登录后自动发现并优先直连盒子，失败即时回落中转
 
 - **P2P 直连（AD-046）**：新增 `p2p_nat.py`（UPnP IGD SSDP/SOAP 端口映射、默认网关单播 M-SEARCH、公网 IPv6 枚举）与 `p2p_agent.py`（CSR/证书校验与原子安装、启动即跑首轮、30 s 上报、支持 `MRRC_P2P_STATIC_IPV4` 上报 `ipv4_static` 候选）；`server.py` 新增登录后可见的 `GET /api/p2p` 并接线 agent；`cloud_hub.py` 新增 `p2p_report`/`p2p_cert`；Linux 盒子镜像改绑 `::` 双栈监听以接受公网 IPv6 直连；`MRRC_P2P=0` 可关。门户与 frpc 中转保持不动，任何一步失败客户端立即回落入口。
@@ -67,7 +95,7 @@
   独立可取消的 100 ms 确认重试，运行时调谐统一走 SEC 封装；低功率下功率表可回退峰值。
 - **ExpertSDR3 2.0.2 TCI**：hello 同时接受 `start;` 与当前 `ready;` 结束符，每次读取有超时。
 - **测试**：SunSDR 相关 257 项 + 3 子测试通过；新 TX 字节回归先红后绿。完整 unittest
-  4903 项中的 5 个既有失败位于非 SunSDR 范围，本次没有新增失败。
+  4903 项中的 5 个既有且无关的失败位于非 SunSDR 范围，本次没有新增失败。
 
 ## [镜像线 v1.29.25 · FP111] — 2026-12-16 — 协谷 G90 收尾：四个 SSB 档、地址/回落/功率表按手册校对
 

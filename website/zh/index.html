@@ -41,7 +41,7 @@
 <div class="hero-content">
 <div class="hero-badge">
 <i class="fas fa-check-circle"></i>
-<span>v1.29.15 · 稳定版</span>
+<span>v1.29.32 · 稳定版</span>
 </div>
 <h1 class="hero-title">
           一根 USB 线<br/>
@@ -55,10 +55,10 @@
           CAT/CI-V 控制，无需 200 美元的硬件盒子。
         </p>
 <div class="hero-actions">
-<a class="btn btn-primary btn-large" href="../downloads/MRRC-Modern-v1.29.15-arm64.dmg"><i class="fab fa-apple"></i> 下载 macOS v1.29.15
+<a class="btn btn-primary btn-large" href="../downloads/MRRC-Modern-v1.29.32-arm64.dmg"><i class="fab fa-apple"></i> 下载 macOS v1.29.32
           </a>
 <a class="btn btn-secondary btn-large" href="../downloads/MRRC-Modern-Setup.exe">
-<i class="fab fa-windows"></i> Windows 安装包 v1.29.15
+<i class="fab fa-windows"></i> Windows 安装包 v1.29.32
           </a>
 <a class="btn btn-secondary btn-large" href="../downloads/MRRC-Modern-Android.apk">
 <i class="fab fa-android"></i>安卓 APK v1.1.47
@@ -88,13 +88,13 @@
           ">
 <p style="margin: 0 0 0.6rem; font-size: 1.05rem">
 <i class="fas fa-star" style="color: var(--scope-primary)"></i>
-<strong> v1.29.15 更新内容</strong>
+<strong> v1.29.32 更新内容</strong>
               <a href="https://github.com/cheenle/mrrc_modern/blob/main/CHANGELOG.md" rel="noopener" style="font-size: 0.8rem; color: var(--scope-primary)">完整更新日志 →</a>
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.95rem">
 <i class="fas fa-box" style="color: var(--scope-primary)"></i>
-<strong>盒子线 1.29.14 · FP101</strong>：这个安装包上次构建之后，镜像线发了 51 个修复包；桌面操作员能感觉到的那部分全部在本包里（FlexRadio 的天线与 pan 接线、瀑布亮度与横轴、RX 循环按墙钟走、PTT 活性闸门）。最新的那一包修的是 <code>/watch</code> 刷写：页面从来不发送 <code>tls_cert</code>，而刷写器把它列为必需，于是每一次写入都答 400 —— 现在由服务端补上盒子自己正在用的那张证书。
-<a href="../downloads/mrrc-modern-src-1.29.14.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">盒子源码包 →</a>
+<strong>盒子线 1.29.31 · FP117</strong>：Windows / macOS 安装包现在带上了 v1.29.15 以来镜像线的全部更新 —— P2P 直连（UPnP IPv4 / 公网 IPv6 + 每实例证书 + 失败即时回落中转）、IC-7610 串口 DTR/RTS 释放、IC-705 NB/NR/AGC-T/FT8 现场修复、SunSDR2 DX 语音 TX 与 VHF/FM 扩展、Kenwood TS-590S/TS-450SAT、G90、远端 SWR SCAN/CW 解码、ATR-1000 协议重做、以及音频设备丢失自愈。中兴 W103D 与树莓派镜像同步以 1.29.31 代码重切。
+<a href="../downloads/mrrc-modern-src-1.29.31.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">盒子源码包 →</a>
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.98rem">
 <i class="fas fa-pen-nib" style="color: var(--scope-primary)"></i>
@@ -102,7 +102,14 @@
 </p>
 <ul style="margin: 0; padding-left: 1.2rem; color: var(--scope-text-muted); line-height: 1.75">
             <li>
-              <strong>v1.29.15 —— 桌面安装包追上镜像线（FP48–FP101）；FlexRadio 与 SCU-LAN10 成为可选机型</strong> ——
+              <strong>v1.29.32 —— 桌面安装包与盒子镜像全面追平至 1.29.31 · FP117</strong> ——
+              本版收进 P2P 直连（盒子发布 Hub 已验证的 UPnP IPv4 / 公网 IPv6 端点 + 每实例证书，网页实时通道直连优先、失败即时回落中转）、
+              IC-7610「接上就发射」DTR/RTS 修复、IC-705 NB/NR/AGC-T/FT8 现场修复、SunSDR2 DX MCU 97 语音 TX 与 VHF/FM/WDSP 改进、
+              Kenwood TS-590S/TS-450SAT 与协谷 G90 机型、远端 SWR SCAN 与 CW 解码、ATR-1000 协议重做，以及 USB 音频设备丢失后的自动恢复。
+              W103D 与树莓派镜像以 1.29.31 同步重切。
+            </li>
+            <li>
+              <strong>上一版（v1.29.15）—— 桌面安装包追上镜像线（FP48–FP101）；FlexRadio 与 SCU-LAN10 成为可选机型</strong> ——
               两次桌面构建之间落了 51 个修复包，本包把它们全部带上。两个新的电台入口：
               FlexRadio SmartSDR（发现 → 握手 → pan/slice → VITA-49 频谱与音频）与 SCU-LAN10
               （Yaesu FTDX101D/MP、FTDX10、FT-710 用一根网线出 CAT、瀑布与接收音频）。
@@ -530,25 +537,27 @@
           ">
 <p style="margin: 0 0 0.25rem; font-size: 1.15rem">
 <i class="fab fa-windows" style="color: var(--scope-primary)"></i>
-<strong> MRRC-Modern-Setup.exe — v1.29.15 稳定版</strong>
+<strong> MRRC-Modern-Setup.exe — v1.29.32 稳定版</strong>
 </p>
 <p style="color: var(--scope-text-muted); margin: 0 0 1rem">
-            105.4 MB · x64 · 105,382,383 bytes<br/>
-<code style="font-size: 0.76rem">SHA-256: 2dc2ecf9…</code>
+            100.8 MB · x64 · 105,681,580 bytes<br/>
+<code style="font-size: 0.76rem">SHA-256: 82dc64e1…</code>
 </p>
 <p style="color: var(--scope-text-muted); margin: 0 0 1.25rem">
-            ☰ 菜单里现在有电台自己的电源开关（「重开」= 关机后按有界、可取消的循环持续唤醒；「关机」= 关掉就不
-            再上电），菜单最下边还会显示你正在跑的版本号。出站 HTTPS（门户、隧道、诊断包上传）只信安装包里随包的根证书，不再采信本机的证书库。原生 DSP 库与它的运行期依赖依旧一起装进安装包，你机器上不需要编译任何东西。首次运行
-            仍然是零配置：自动生成网页密码并显示在登录页，自动识别电台（FT-710 ASCII CAT / Icom CI-V）与串口。网页「连接设置」依旧可以改电台型号、串口、RX+TX 声卡与口令，保存后自动重启。
+            v1.29.32 收进镜像线 1.29.31 · FP117 的全部更新：P2P 直连（失败即时回落中转）、IC-7610 串口
+            DTR/RTS 释放、IC-705 NB/NR/AGC-T/FT8 修复、SunSDR2 DX 语音 TX 与 VHF/FM 扩展、Kenwood
+            TS-590S/TS-450SAT、协谷 G90、远端 SWR SCAN 与 CW 解码、ATR-1000 协议重做，以及 USB 音频
+            设备丢失后的自动恢复。原生 FT8 DSP 库与运行期依赖随包携带，无需本机编译；首次运行仍是零配置，
+            自动识别电台与串口，网页「连接设置」可改机型、串口、音频设备与口令并保存重启。
           </p>
 <div style="display: flex; gap: 1rem; flex-wrap: wrap; justify-content: center">
 <a class="btn btn-primary btn-large" href="../downloads/MRRC-Modern-Setup.exe">
 <i class="fab fa-windows"></i> 下载 Windows 版
             </a>
-<a class="btn btn-secondary btn-large" href="../downloads/MRRC-Modern-v1.29.15-Windows-x64-Setup.exe">
-<i class="fas fa-fingerprint"></i> v1.29.15 版本化安装包
+<a class="btn btn-secondary btn-large" href="../downloads/MRRC-Modern-v1.29.32-Windows-x64-Setup.exe">
+<i class="fas fa-fingerprint"></i> v1.29.32 版本化安装包
             </a>
-<div class="dl-meta">105,382,383 bytes · SHA-256 2dc2ecf9…</div>
+<div class="dl-meta">105,681,580 bytes · SHA-256 82dc64e1…</div>
 <a class="btn btn-secondary btn-large" href="https://github.com/cheenle/mrrc_modern/releases" rel="noopener" target="_blank">
 <i class="fab fa-github"></i> GitHub Releases
             </a>
@@ -564,26 +573,25 @@
           ">
 <p style="margin: 0 0 0.25rem; font-size: 1.15rem">
 <i class="fab fa-apple" style="color: var(--scope-primary)"></i>
-<strong> MRRC-Modern-v1.29.15-arm64.dmg — v1.29.15 稳定版 </strong>
+<strong> MRRC-Modern-v1.29.32-arm64.dmg — v1.29.32 稳定版 </strong>
 </p>
 <p style="color: var(--scope-text-muted); margin: 0 0 1rem">
-            101.7 MB · arm64 · Apple Silicon（M1/M2/M3/M4）· macOS 11+ · 101,727,683 bytes<br/>
-<code style="font-size: 0.76rem">SHA-256: 73edad09…</code>
+            97.3 MB · arm64 · Apple Silicon（M1/M2/M3/M4）· macOS 11+ · 102,029,268 bytes<br/>
+<code style="font-size: 0.76rem">SHA-256: 13773bc7…</code>
 </p>
 <p style="color: var(--scope-text-muted); margin: 0 0 1.25rem">
-            首次运行零配置：MRRC Modern 自动生成网页密码、自动识别电台（FT-710 ASCII CAT / Icom CI-V 0x19）与串口，并内置 FT4222 真频谱
-            动态库，FT-710 的 FFT 瀑布图开箱即用（v1.25.1 修好了启动器路径，此前采集进程根本
-            找不到这些动态库）。网页「连接设置」对话框可修改
-            电台型号、串口、RX+TX 音频设备与密码，支持保存并重启。默认启用
-            HTTPS（自动生成自签名证书），服务端绑定 <code>::</code>双栈（IPv4+IPv6），局域网设备可访问
-            <code>https://&lt;mac-ip&gt;:8888</code>（浏览器首次会提示证书不受
-            信任，点「高级 → 继续访问」即可）。DMG 为 ad-hoc 签名，首次启动请右键打开。
+            v1.29.32 收进镜像线 1.29.31 · FP117 的全部更新：P2P 直连、IC-7610 DTR/RTS 释放、IC-705
+            NB/NR/AGC-T/FT8 修复、SunSDR2 DX TX/RX 与 VHF/FM 改进、Kenwood TS-590S/TS-450SAT、协谷
+            G90、远端 SWR SCAN/CW 解码、ATR-1000 协议重做与 USB 音频设备自愈。首次运行零配置：自动生成
+            网页密码、自动识别电台（FT-710 ASCII CAT / Icom CI-V 0x19）与串口，内置 FT4222 真频谱动态库
+            与原生 FT8 DSP 库；HTTPS 默认启用，服务端绑定 <code>::</code> 双栈（自签证书首次点「高级 → 继续
+            访问」）。DMG 为 ad-hoc 签名，首次启动请右键打开。
           </p>
 <p style="margin-top: 0.5rem">
 <a href="../guide.html#macos-安装与初始化" style="color: var(--scope-primary)">macOS 安装与设置指引 →</a>
 </p>
 <div style="display: flex; gap: 1rem; flex-wrap: wrap; justify-content: center">
-<a class="btn btn-primary btn-large" href="../downloads/MRRC-Modern-v1.29.15-arm64.dmg">
+<a class="btn btn-primary btn-large" href="../downloads/MRRC-Modern-v1.29.32-arm64.dmg">
 <i class="fab fa-apple"></i> 下载 macOS 版
             </a>
 <a class="btn btn-secondary btn-large" href="https://github.com/cheenle/mrrc_modern/releases" rel="noopener" target="_blank">
@@ -610,8 +618,8 @@
 <strong> MRRC-Modern-rpi64.img.xz — 树莓派</strong>
 </p>
 <p style="color: var(--scope-text-muted); margin: 0 0 1rem">
-            521 MB (521,035,580 bytes) · arm64 · Pi 3B+/4/5 · Raspberry Pi OS Lite 64-bit（Bookworm）<br/>
-<code style="font-size: 0.76rem">SHA-256: 69cc45ca1b02f1029d1f16225a17df82124303b238e9017a3a52f8900c4377a5</code>
+            514 MB (538,532,640 bytes) · arm64 · Pi 3B+/4/5 · Raspberry Pi OS Lite 64-bit（Bookworm）<br/>
+<code style="font-size: 0.76rem">SHA-256: d6da201dca643702dab6167c96793ea28470414c78cf4cceacafef5878cc8d24</code>
 </p>
 <p style="color: var(--scope-text-muted); margin: 0 0 1.25rem">
             用 Raspberry Pi Imager（「使用自定义镜像」）烧卡，上电后浏览器打开
@@ -648,8 +656,8 @@
           <strong> MRRC-Modern-w103d.img.gz — 中兴 W103D 盒子</strong>
           </p>
           <p style="color: var(--scope-text-muted); margin: 0 0 1rem">
-              1.25 GB（1,251,186,642 字节）· arm64 · 中兴 W103D（Amlogic S905L3A，2 GB 内存）· Armbian 26.11 bookworm<br/>
-          <code style="font-size: 0.76rem">SHA-256: d2cbccbb319e03a572645c0b99ddbdc867bfd0cb0373be670af07605484ec5e4</code>
+              1.30 GB（1,303,903,859 字节）· arm64 · 中兴 W103D（Amlogic S905L3A，2 GB 内存）· Armbian 26.11 bookworm<br/>
+          <code style="font-size: 0.76rem">SHA-256: e2bd24b964a438d82f00f4f3b9a7ac8840f4ec28b65df61322b18883f145bae2</code>
           </p>
           <p style="color: var(--scope-text-muted); margin: 0 0 1.25rem">
               针对这款盒子预装好的服务端镜像，出厂即用、不需要任何初始化：网页口令与系统账号 <code>root</code>／<code>mrrc</code>已分别是 <code>abcd!1234</code>与 <code>abcd1234</code>，时区 <code>Asia/Shanghai</code>、区域 <code>zh_CN.UTF-8</code>。烧到 U 盘、从 U 盘启动（只写一次 u-boot 启动顺序，不碰原厂安卓的分区与数据），打开 <code>https://&lt;盒子IP&gt;:8888</code>就能登录。<strong>第一件事是把这三个口令改掉</strong>，用户指南里有步骤。<code>mrrc-radio</code>在 15 个支持的机型之间切换。验收通过后把系统固化进机身 eMMC，最终只剩一根电源线和一根网线，而 U 盘上的整盘备份随时可以退回去。
@@ -722,10 +730,10 @@
 <div class="step">
 <h4>2 · 运行安装包</h4>
 <p>
-              MRRC-Modern-Setup.exe — v1.29.15，x64。开始菜单 +
+              MRRC-Modern-Setup.exe — v1.29.32，x64。开始菜单 +
               可选桌面快捷方式。
             </p>
-<code>SHA-256 2dc2ecf903ce4cdb44e056b090667210e8c0e6dc86ed267c63168ec2efdce555</code>
+<code>SHA-256 82dc64e1baa99f407d5712142aa39c1e84113c2d2945cc84d7af4027fea3fd64</code>
 </div>
 <div class="step">
 <h4>3 · 编辑配置</h4>
@@ -1209,7 +1217,7 @@
 <h2 class="section-title">软件设计描述（SDD）</h2>
 <p class="section-subtitle">
             IBM TeamSD 方法论 · 15 章 ·
-            <strong>V3.50</strong> · 架构决策、组件模型、PTT 安全与
+            <strong>V3.51</strong> · 架构决策、组件模型、PTT 安全与
             完整版本历史。
           </p>
 </div>
@@ -1264,7 +1272,7 @@
 <div class="footer-section">
 <h4>资源</h4>
 <ul>
-<li><a href="../downloads/MRRC-Modern-Setup.exe"><i class="fab fa-windows"></i> Windows 安装包 v1.29.15</a></li>
+<li><a href="../downloads/MRRC-Modern-Setup.exe"><i class="fab fa-windows"></i> Windows 安装包 v1.29.32</a></li>
 <li><a href="../downloads/MRRC-Modern-rpi64.img.xz"><i class="fab fa-raspberry-pi"></i> 树莓派镜像</a></li>
 <li><a href="https://github.com/cheenle/mrrc_modern" rel="noopener" target="_blank">GitHub</a></li>
 <li><a href="https://github.com/cheenle/mrrc_modern/blob/main/README.md" rel="noopener" target="_blank">README</a></li>

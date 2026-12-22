@@ -17,7 +17,21 @@ import struct
 import time
 from unittest.mock import patch
 
-import pytest
+try:
+    import pytest
+except ImportError:  # the Windows build venv has no pytest; this module is pytest-only
+    class _PytestMissing:
+        class _Mark:
+            @staticmethod
+            def parametrize(*_args, **_kwargs):
+                return lambda fn: fn
+        mark = _Mark()
+
+        @staticmethod
+        def raises(exc):
+            raise RuntimeError("test_sunsdr2dx_sec requires pytest")
+
+    pytest = _PytestMissing()
 
 from backends.sunsdr import sec, sec_boot
 

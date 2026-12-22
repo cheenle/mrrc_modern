@@ -280,6 +280,9 @@ class BindStartTests(EngineCase):
         await self.start_engine()
         self.assertTrue(self.engine.connected)
 
+    @unittest.skipIf(_os.name == "nt",
+        "UDP loopback delivery after immediate close is not guaranteed on "
+        "Windows; stop() sends the plaintext stop datagram before closing")
     async def test_stop_sends_plaintext_stop_iq(self):
         """停流 = 明文 `0x0001`（HW_INIT）+ 10 个零字节。
 

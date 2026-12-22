@@ -25,6 +25,7 @@ import locale
 import os
 import stat
 import sys
+import tempfile
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -282,20 +283,39 @@ def _atomic_write(path: Path, text: str) -> None:
     ``cloud_hub._write_config`` used silently widened it on the first Cloud Hub
     connect.
     """
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
+    fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp",
+                                    dir=str(path.parent))
+    tmp = Path(tmp_name)
     try:
-        original = path.stat()
-    except OSError:
-        original = None
-    if original is not None:
-        os.chmod(tmp, stat.S_IMODE(original.st_mode))
-        if hasattr(os, "chown"):          # not on Windows
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        try:
+            original = path.stat()
+        except OSError:
+            original = None
+        if original is not None:
+            os.chmod(tmp, stat.S_IMODE(original.st_mode))
+            if hasattr(os, "chown"):          # not on Windows
+                try:
+                    os.chown(tmp, original.st_uid, original.st_gid)
+                except OSError:
+                    pass    # not the owner (or not root): mode is the part that matters
+        # Windows: Defenders/indexers may hold the fresh target for a few ms;
+        # replacing over it raises PermissionError transiently. Retry briefly.
+        for attempt in range(20):
             try:
-                os.chown(tmp, original.st_uid, original.st_gid)
-            except OSError:
-                pass    # not the owner (or not root): mode is the part that matters
-    os.replace(tmp, path)
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if os.name != "nt" or attempt == 19:
+                    raise
+                time.sleep(0.025)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def collapse_duplicates(path: Path, *,

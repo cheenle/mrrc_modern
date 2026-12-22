@@ -181,7 +181,15 @@ IGNORE_FILE_CHANGES=1 PRESERVE_CONTAINER=1 ./build-docker.sh
 
 # ── artifact ──
 mkdir -p "$OUT"
-IMG=$(ls "$WORK/deploy/"*.img | head -1)
+# Match THIS release's image, not whichever .img sorts first: deploy/ keeps
+# earlier builds' images, and `ls *.img | head -1` picked the previous release
+# (2026-12-22: compressed the 1.28.62 archive to 4.6 MB and deleted it, while
+# 1.29.31 sat next to it unpublised).
+IMG=$(ls -t "$WORK/deploy/"*"-MRRC-Modern-v${VERSION#v}-rpi64.img" 2>/dev/null | head -1)
+[ -f "$IMG" ] || {
+	echo "ERROR: pi-gen produced no MRRC-Modern-v${VERSION#v}-rpi64.img under $WORK/deploy" >&2
+	exit 1
+}
 XZ_OUT="$OUT/MRRC-Modern-v${VERSION#v}-rpi64.img.xz"
 xz -T0 -9 -c "$IMG" >"$XZ_OUT"
 rm -f "$IMG"

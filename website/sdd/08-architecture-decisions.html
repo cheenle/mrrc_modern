@@ -869,6 +869,11 @@
 <td>Kenwood ASCII-CAT family (<code class="scope-code">ts590</code> TS-590S / <code class="scope-code">ts450</code> TS-450SAT): a new <code class="scope-code">backends/kenwood/</code> package with a shared <code class="scope-code">KenwoodCatController</code> whose transport skeleton is ported from the Yaesu core while every wire form is Kenwood’s (<code class="scope-code">FA/FB</code> 11 digits, <code class="scope-code">MD&lt;digit&gt;</code>, <code class="scope-code">TX;/RX;</code>, <code class="scope-code">?;</code> = rejected); all per-model differences are profile data (serial shape incl. per-baud stop bits and RTS/CTS, <code class="scope-code">SM0</code> vs <code class="scope-code">SM</code>, mode read <code class="scope-code">SF0</code> vs <code class="scope-code">IF</code>, <code class="scope-code">SH</code>/<code class="scope-code">FW</code> vs <code class="scope-code">FL</code> filters, S-meter curve, capabilities); TS-590S USB audio needs menu 63 = USB, TS-450SAT is 4800 8N2 + RTS/CTS with an external sound card; both have no scope stream (<code class="scope-code">scope_type="none"</code>); initial <code class="scope-code">verified=False</code> / <code class="scope-code">tx_gated=True</code></td>
 <td>Implemented offline (2026-12-16); real-radio acceptance on the W103D box pending</td>
 </tr>
+<tr>
+<td>AD-046</td>
+<td>P2P direct link: box publishes hub-verified UPnP IPv4 / public IPv6 candidates with a per-instance LE certificate (private key stays on the box), <code class="scope-code">GET /api/p2p</code> returns only verified URLs, browser realtime WebSockets prefer direct with instant relay fallback, and Android/iOS switch base URL with fallback; relay/frpc stays untouched</td>
+<td>Implemented and field-verified on ba4eg (IPv6) and bg2hco (ipv4_static) (2026-12-22); SDD V3.50</td>
+</tr>
 </tbody>
 </table>
 <h2 id="ad-018-yaesu-多机型走-profile-驱动的共享-ascii-cat-核心ft-710-验证路径保持独立">AD-018: Yaesu 多机型走 profile 驱动的共享 ASCII-CAT 核心（FT-710 验证路径保持独立）</h2>
@@ -1934,7 +1939,7 @@
 <footer class="scope-footer" style="margin-top: 0;">
     <div class="container">
         <div class="footer-bottom">
-            <p>&copy; 2026 MRRC Modern Project · V3.50 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
+            <p>&copy; 2026 MRRC Modern Project · V3.51 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
         </div>
     </div>
 </footer>

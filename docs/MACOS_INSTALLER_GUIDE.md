@@ -1,14 +1,14 @@
-# macOS 安装与使用指南（MRRC Modern v1.29.15）
+# macOS 安装与使用指南（MRRC Modern v1.29.32）
 
 本指南面向**第一次使用 MRRC Modern 的 macOS 用户**：从下载到出声，全程**不需要打开终端、不需要编辑配置文件**。
 只有「故障排查」和「高级用法」两章需要命令行，且都是可选。
 
-> **本版（v1.29.15）是把桌面安装包追平镜像线**：上一个桌面包是 v1.28.60，之后镜像线落了 51 个
-> 修复包（FP48–FP101），全部收进本包。对桌面用户最要紧的是三件：**两个新电台入口** —— FlexRadio
-> SmartSDR（一根网线，地址可留空自动发现）与 **SCU-LAN10**（FTDX101D/MP、FTDX10、FT-710 用一根网线
-> 出 CAT、瀑布与接收音频）；**瀑布与频谱终于对得上**（亮度窗口、横轴跟着 panadapter、CI-V 标定的
-> 16 字节子头、滤波器 `SH` 末两位是带宽级数而不是槽号）；**发射不再「按下去五秒自己放开」** ——
-> 活性闸门现在也把持键 socket 的上行音频帧算作活着。
+> **本版（v1.29.32）是桌面安装包与盒子镜像的全面追平**：自 v1.29.15 后镜像线走了 17 个修复包
+> （FP102–FP117），全部收进本包；W103D 与树莓派镜像也重切到 1.29.31。对桌面用户最要紧的更新：
+> **P2P 直连**（客户端登录后自动发现 Hub 已验证的直连端点并优先连接、失败即时回落中转）、
+> **IC-7610 串口打开即释放 DTR/RTS**（修掉「接上就发射」）、**IC-705** NB/NR/AGC-T/FT8 现场修复、
+> **SunSDR2 DX** 语音 TX 与 VHF/FM/WDSP 改进、**Kenwood TS-590S/TS-450SAT** 与 **协谷 G90** 机型、
+> 远端 **SWR SCAN / CW 解码**、**ATR-1000** 协议重做，以及 USB 音频设备丢失后的自动恢复。
 >
 > **原生 DSP 库随包携带**：`libwsjt_core.dylib` 与它的五个依赖（FFTW / gfortran / gomp / quadmath /
 > libgcc_s）都在 app 内，load command 全部改写成 `@loader_path` —— 你机器上不需要装任何编译器或
@@ -37,12 +37,12 @@
 | 权限 | **麦克风**（= 音频输入，必需）；局域网访问时还需要 macOS 防火墙放行 |
 
 下载地址：<https://www.vlsc.net/mrrc_modern/> → **Download macOS**，文件名为
-`MRRC-Modern-v1.29.15-arm64.dmg`（101,727,683 bytes，SHA-256 `73edad09…`）。
+`MRRC-Modern-v1.29.32-arm64.dmg`（102,029,268 bytes，SHA-256 `13773bc7…`）。
 
 **校验下载完整性（可选，命令行）**：
 
 ```bash
-shasum -a 256 ~/Downloads/MRRC-Modern-v1.29.15-arm64.dmg
+shasum -a 256 ~/Downloads/MRRC-Modern-v1.29.32-arm64.dmg
 ```
 
 与官网下载卡片上的 SHA-256 一致即可。
@@ -51,7 +51,7 @@ shasum -a 256 ~/Downloads/MRRC-Modern-v1.29.15-arm64.dmg
 
 ## 2. 安装（约 1 分钟）
 
-1. 双击打开 `MRRC-Modern-v1.29.15-arm64.dmg`。
+1. 双击打开 `MRRC-Modern-v1.29.32-arm64.dmg`。
 2. 把 **MRRC Modern** 图标拖进右侧的**应用程序**文件夹快捷方式。
 3. 在访达侧边栏弹出该磁盘映像（点 ⏏）。
 4. 到「应用程序」里找到 **MRRC Modern**。

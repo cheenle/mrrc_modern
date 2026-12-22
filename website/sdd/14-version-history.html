@@ -123,6 +123,12 @@
 </thead>
 <tbody>
 <tr>
+<td>SDD V3.51</td>
+<td>2026-12-22</td>
+<td>pi</td>
+<td><strong>桌面安装包 / 盒子镜像全面更新（桌面 v1.29.32；镜像线 1.29.31 · FP117）。</strong> Windows / macOS 安装包自 v1.29.15 后重建，收进 1.29.16–1.29.31（FP102–FP117）的全部更新：P2P 直连（AD-046：盒子 agent/UPnP/IPv6/每实例证书、<code class="scope-code">/api/p2p</code>、WS 子协议、网页/Android/iOS 客户端回落）、IC-7610 DTR/RTS 释放与 IC-705 NB/NR/AGC-T/FT8 修复、SunSDR2 DX MCU 97 语音 TX 与 VHF/FM/WDSP 改进、Kenwood TS-590S/TS-450SAT 与协谷 G90 收尾、远端 SWR SCAN / CW 解码、ATR-1000 协议重做、音频设备丢失自愈。W103D 与树莓派镜像重切到盒子线 1.29.31（含同一份代码，W103D 采用 <code class="scope-code">--preflash</code> 发货版）。验收：macOS 4984 项 unittest 全绿 + codesign/DMG 布局/空 HOME 洁净室；Windows 4949 项 OK（121 skip）三 exe/fleet 13/ALLCALL7.TXT/p2p_transport.js 结构核对、符号走查（server._ws_accept/_p2p_payload、p2p_agent/p2p_nat/ serial_lines、新后端）与打包/安装静默洁净室（HTTPS 200/HTTP 000/health 401、第二实例 exit 1、目录零泄漏）；W103D 与树莓派各四步验证（代码身份、装机内容、D-11、arm64 chroot 真跑）全绿。产物：macOS <code class="scope-code">MRRC-Modern-v1.29.32-arm64.dmg</code> <strong>102,029,268 B</strong> SHA-256 <code class="scope-code">13773bc7fe9b60f8cc48933e560da6188f74c0662e609b450a523c263a096113</code>；Windows <code class="scope-code">MRRC-Modern-v1.29.32-Windows-x64-Setup.exe</code> <strong>105,681,580 B</strong> SHA-256 <code class="scope-code">82dc64e1baa99f407d5712142aa39c1e84113c2d2945cc84d7af4027fea3fd64</code>；W103D <code class="scope-code">MRRC-Modern-1.29.31-w103d.img.gz</code> <strong>1,303,903,859 B</strong> SHA-256 <code class="scope-code">e2bd24b964a438d82f00f4f3b9a7ac8840f4ec28b65df61322b18883f145bae2</code>；树莓派 <code class="scope-code">MRRC-Modern-v1.29.31-rpi64.img.xz</code> <strong>538,532,640 B</strong> SHA-256 <code class="scope-code">d6da201dca643702dab6167c96793ea28470414c78cf4cceacafef5878cc8d24</code>。</td>
+</tr>
+<tr>
 <td>SDD V3.50</td>
 <td>2026-12-22</td>
 <td>pi</td>
@@ -1381,6 +1387,10 @@ SDD V2.15 | 2026-07-31 | Codex | <strong>Windows TX end-to-end audit and diagnos
 <td>Kenwood ASCII-CAT family (<code class="scope-code">ts590</code> TS-590S / <code class="scope-code">ts450</code> TS-450SAT): new <code class="scope-code">backends/kenwood/</code> with a shared <code class="scope-code">KenwoodCatController</code> (Yaesu transport skeleton, Kenwood wire forms — <code class="scope-code">FA/FB</code> 11 digits, <code class="scope-code">MD&lt;digit&gt;</code>, <code class="scope-code">TX;/RX;</code>, <code class="scope-code">?;</code> rejected); per-model differences are profile data (serial shape incl. per-baud stop bits and RTS/CTS, <code class="scope-code">SM0</code> vs <code class="scope-code">SM</code>, <code class="scope-code">SF0</code> vs <code class="scope-code">IF</code> mode read, <code class="scope-code">SH</code>/<code class="scope-code">FW</code> vs <code class="scope-code">FL</code> filters); TS-590S USB audio requires menu 63 = USB; no scope stream (<code class="scope-code">scope_type="none"</code>); initial <code class="scope-code">verified=False</code> / <code class="scope-code">tx_gated=True</code></td>
 </tr>
 <tr>
+<td>AD-046</td>
+<td>P2P direct link (UPnP IPv4 / public IPv6, per-instance certificate, instant relay fallback)</td>
+</tr>
+<tr>
 <td>AD-034</td>
 <td>G7250 over the LAN (Icom RS-BA1): three UDP streams on three sockets (control 50001 / CI-V 50002 / audio 50003) with the local ports announced before the stream request; <code class="scope-code">transport.py</code> wraps the tunnel as a serial-port lookalike so <code class="scope-code">CivController</code> is unchanged; <code class="scope-code">MRRC_G7250_NET=1</code> moves CAT + spectrum + audio together, falling back to serial with the reason in the log. Five byte-level facts measured on the field unit (type byte 0x00, 16-bit big-endian status ports, token at 0x1C little-endian, per-stream sessions, repeated tunnel-open)</td>
 </tr>
@@ -1401,7 +1411,7 @@ SDD V2.15 | 2026-07-31 | Codex | <strong>Windows TX end-to-end audit and diagnos
 <footer class="scope-footer" style="margin-top: 0;">
     <div class="container">
         <div class="footer-bottom">
-            <p>&copy; 2026 MRRC Modern Project · V3.50 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
+            <p>&copy; 2026 MRRC Modern Project · V3.51 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
         </div>
     </div>
 </footer>

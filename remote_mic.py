@@ -605,7 +605,7 @@ class RemoteMic:
             device = await asyncio.to_thread(_probe_remote, REMOTE_MAC)
             if device is None:
                 log.info("remote not found; waiting for it (press a key)")
-                await asyncio.sleep(5)
+                await asyncio.sleep(15)
                 continue
             # **只在这个设备的 HID 链路活着时**才去连 ATVV。遥控器睡着时反复连它，
             # 会让 BlueZ 把它留在 "connecting"，反而挡掉它自己按唤醒键建 HID 链路

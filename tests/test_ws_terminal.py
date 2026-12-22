@@ -1304,7 +1304,7 @@ class TerminalPumpInstrumentationTests(_TerminalTestBase):
         q: asyncio.Queue = asyncio.Queue(maxsize=8)
         q.put_nowait((time.monotonic(), b"\x00frame"))
         pump = asyncio.create_task(server._terminal_pump(ws, q, box))
-        await asyncio.sleep(0.06)
+        await asyncio.sleep(0.15)                       # Windows timer granularity: 15.6 ms
         self.assertEqual(box.stalled_ms, 0)             # 还在写，尚未结算
         pump.cancel()
         with contextlib.suppress(asyncio.CancelledError):

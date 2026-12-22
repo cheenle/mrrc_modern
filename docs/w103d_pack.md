@@ -123,14 +123,15 @@ rootfs free before overlay: 963 MiB
 版本号、`release-artifacts.json` 的规则、网站下载卡、以及带 SHA 的线上复核。
 本手册不重复那套流程。
 
-**当前对外发布（2026-11-23 构建）**：`MRRC-Modern-1.28.97-w103d.img.gz`，**预置（`--preflash`）即发布**——
+**当前对外发布（2026-12-22 构建）**：`MRRC-Modern-1.29.31-w103d.img.gz`，**预置（`--preflash`）即发布**——
 三条口令固定、时区与区域已设，用户开箱不需要任何初始化（见 `W103D_GUIDE.md` §7）。
-它随镜像线 1.28.97 · FP84 一起切，因此带上了终端音频的毫秒计量、pump 的两数分离与
-`RX loop shape` 那行诊断（见 `W103D_GUIDE.md` §13「声音卡顿」）。
+它随镜像线 1.29.31 · FP117 一起切，因此带上了 P2P 直连（`p2p_agent.py`/`p2p_nat.py`、`GET /api/p2p`、
+`MRRC_WEB_HOST=::` 双栈）、IC-7610 DTR/RTS 释放、IC-705 现场修复、SunSDR2 DX 更新、Kenwood
+TS-590S/TS-450SAT 与 G90、SWR SCAN/CW 解码、ATR-1000 协议重做与 USB 音频设备丢失自愈。
 
 ```
-https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-1.28.97-w103d.img.gz
-1,251,186,642 bytes   SHA-256 d2cbccbb319e03a572645c0b99ddbdc867bfd0cb0373be670af07605484ec5e4
+https://www.vlsc.net/mrrc_modern/downloads/MRRC-Modern-1.29.31-w103d.img.gz
+1,303,903,859 bytes   SHA-256 e2bd24b964a438d82f00f4f3b9a7ac8840f4ec28b65df61322b18883f145bae2
 ```
 
 下载卡（`website/index.html`、`website/zh/index.html`）链的是**不带版本号**的别名

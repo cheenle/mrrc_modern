@@ -1893,13 +1893,48 @@
 </tr>
 </tbody>
 </table>
+<h2 id="ad-046-盒子侧-p2p-直连upnp-ipv4-公网-ipv6-每实例证书">AD-046: 盒子侧 P2P 直连（UPnP IPv4 / 公网 IPv6 + 每实例证书）</h2>
+<table class="scope-table">
+<colgroup>
+<col style="width: 50%" />
+<col style="width: 50%" />
+</colgroup>
+<thead>
+<tr>
+<th>Attribute</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Type</td>
+<td>Backend / Networking</td>
+</tr>
+<tr>
+<td>Status</td>
+<td>Implemented offline（2026-12-21）；现场验收待做（W103D + 家宽路由器）</td>
+</tr>
+<tr>
+<td>Decision</td>
+<td>①Linux 盒子新增 <code class="scope-code">p2p_nat.py</code>（SSDP/IGD SOAP/IPv6 枚举，注入式、std lib）与 <code class="scope-code">p2p_agent.py</code>（30s 循环：门户 <code class="scope-code">/status</code> → 证书 → UPnP/IPv6 候选 → <code class="scope-code">/p2p/report</code> → 缓存已验证 URL）；②证书走 <code class="scope-code">POST /p2p/cert</code>（盒子生成 ECDSA P-256 临时私钥 + CSR；Hub 用阿里云 DNS-01 签发；fullchain 回来先校验 SAN/剩余天数/配对再原子替换并 <code class="scope-code">/enroll</code> + <code class="scope-code">_schedule_restart()</code>，私钥不出盒子）；③<code class="scope-code">GET /api/p2p</code> 登录后可见，只返回门户已验证 URL；④Linux 盒子镜像统一 <code class="scope-code">MRRC_WEB_HOST='::'</code> 双栈（IPv6 直连带）；⑤不替代中转：frpc 与入口不动，任何一步失败继续走中转，<code class="scope-code">MRRC_P2P=0</code> 可关</td>
+</tr>
+<tr>
+<td>Alternatives</td>
+<td>①让盒子直接用自签证书做直连 ⇒ 浏览器拒绝/需用户安 CA，不可接受；②Hub 下发通配证书私钥 ⇒ 一台盒子被拿下即可冒充任意入口，拒绝；③打洞（STUN/TURN/WebRTC）覆盖 CGNAT ⇒ 复杂度大且浏览器不可控，本期只做 UPnP+公网 IPv6（失败如实显示原因并走中转）</td>
+</tr>
+<tr>
+<td>Consequences</td>
+<td>新增 <code class="scope-code">p2p_nat.py</code>/<code class="scope-code">p2p_agent.py</code>、<code class="scope-code">cloud_hub.p2p_report/p2p_cert</code>、<code class="scope-code">server._p2p_start_agent/_p2p_payload/GET /api/p2p</code>；<code class="scope-code">packaging/box/box-overlay.sh</code> 从 <code class="scope-code">0.0.0.0</code> 改 <code class="scope-code">::</code>（<code class="scope-code">tests/test_packaging_parity.py</code> 的 <code class="scope-code">WEB_HOST</code> 同步）；证书轮换会触发一次安全重启（<code class="scope-code">_schedule_restart</code> 先释放 PTT；续期失败保留旧证书）；门户/客户端的发现与回落分别在 Hub 与客户端计划里。</td>
+</tr>
+</tbody>
+</table>
     </main>
 </div>
 
 <footer class="scope-footer" style="margin-top: 0;">
     <div class="container">
         <div class="footer-bottom">
-            <p>&copy; 2026 MRRC Modern Project · V3.47 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
+            <p>&copy; 2026 MRRC Modern Project · V3.50 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
         </div>
     </div>
 </footer>

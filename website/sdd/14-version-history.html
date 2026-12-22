@@ -123,6 +123,24 @@
 </thead>
 <tbody>
 <tr>
+<td>SDD V3.50</td>
+<td>2026-12-22</td>
+<td>pi</td>
+<td><strong>P2P 直连交付（AD-046）与盒子线 1.29.31 · FP117。</strong> ① 盒子侧新增 <code class="scope-code">p2p_nat.py</code>（UPnP IGD SSDP/默认网关单播 M-SEARCH/SOAP 端口映射 + 公网 IPv6 枚举）与 <code class="scope-code">p2p_agent.py</code>（CSR 生成、每实例 LE 证书校验与原子安装、启动即跑首轮 30 s 循环、上报候选、缓存门户已验证 URL；<code class="scope-code">MRRC_P2P_STATIC_IPV4</code> 支持 <code class="scope-code">ipv4_static</code>；<code class="scope-code">MRRC_P2P=0</code> 可关）；<code class="scope-code">server.py</code> 新增登录后可见的 <code class="scope-code">GET /api/p2p</code> 与 <code class="scope-code">_p2p_start_agent()</code>，<code class="scope-code">cloud_hub.py</code> 新增 <code class="scope-code">p2p_report</code>/<code class="scope-code">p2p_cert</code>；Linux 盒子镜像（<code class="scope-code">packaging/box/box-overlay.sh</code>）改绑 <code class="scope-code">::</code> 双栈。② 客户端：<code class="scope-code">server.py</code> 接受 <code class="scope-code">Sec-WebSocket-Protocol: mrrc-token.&lt;token&gt;</code> 子协议并统一 <code class="scope-code">_ws_accept</code>；网页新增 <code class="scope-code">static/modules/p2p_transport.js</code>（直连优先、失败立即回落、60 s 冷却、业务关闭码不触发冷却），主界面/<code class="scope-code">/listen</code>/ATR-1000 全接入；Android 新增 <code class="scope-code">P2PDiscovery</code> 与 <code class="scope-code">ConnectionManager.startWithP2P</code>（Bearer 头、3 s 探活、4 s 回落、诊断行 <code class="scope-code">P2P:</code>），iOS 新增 <code class="scope-code">ConnectionManager.discoverP2P</code> + <code class="scope-code">P2PSelector</code> 并接入登录流程。③ Hub 侧同批上线 <code class="scope-code">mrrc_hub</code> AD-H16（<code class="scope-code">portal/p2p.py</code> 探测与对账、AliDNS 证书 worker、<code class="scope-code">/p2p/report</code> <code class="scope-code">/p2p/cert</code>、实例页 P2P 徽章）。④ 真机验收：<code class="scope-code">ba4eg</code>（W103D，公网 IPv6）与 <code class="scope-code">bg2hco</code>（<code class="scope-code">MRRC_P2P_STATIC_IPV4</code> 手动映射）经 Hub 每实例 LE 证书后 <code class="scope-code">GET /api/p2p</code> 返回 <code class="scope-code">state=direct</code>；ba4eg 浏览器 5 路 WS 实测直连盒子 <code class="scope-code">:8888</code>，bg2hco 经 Hub 探测直连通过；测试：P2P 相关 278 项 + Hub 控制面 63 项通过，Android JVM 单测全绿，真机链路已验。⑤ 盒子线 <strong>1.29.31 · FP117</strong>：热修 241,391 B / SHA-256 <code class="scope-code">291b5288b8f03286dbfde0f64d46a4700184664f1c8d48bec33d56ede374d843</code>（requires 1.29.30），整包 8,896,183 B / SHA-256 <code class="scope-code">69bd031b2dbb46c26733544b21c56a88bc15fda5932bccd24e8dee55228bec98</code>；Android <strong>1.1.47</strong>（versionCode 50，手机版 + 车机版）。</td>
+</tr>
+<tr>
+<td>SDD V3.49</td>
+<td>2026-12-21</td>
+<td>pi</td>
+<td><strong>P2P 直连客户端（AD-046 续）</strong>：<code class="scope-code">server.py</code> 增加 <code class="scope-code">Sec-WebSocket-Protocol: mrrc-token.&lt;token&gt;</code> 令牌解析（Bearer → cookie → 子协议 → query）与统一 <code class="scope-code">_ws_accept</code> 回显（7 个 WS 端点全改，防浏览器带子协议被断）；网页新增 <code class="scope-code">static/modules/p2p_transport.js</code>（<code class="scope-code">MRRCP2P.open</code>：<code class="scope-code">/api/p2p</code> 直连优先、3s 超时/失败立即回落入口、60s 冷却、业务关闭码不触发冷却），<code class="scope-code">ft710_main.js</code>/<code class="scope-code">listen.js</code>/<code class="scope-code">atr1000.js</code> 全部 WS 建连改走 <code class="scope-code">openChannelWS</code>/<code class="scope-code">MRRCP2P</code>，缓存版本戳同步（<code class="scope-code">sw.js mrrc-v73</code>、<code class="scope-code">ft710_main.js?v=49</code>、<code class="scope-code">atr1000.js?v=6</code>、<code class="scope-code">listen.js?v=16</code>、<code class="scope-code">p2p_transport.js?v=1</code>）；Android 新增 <code class="scope-code">P2PDiscovery</code>（Bearer <code class="scope-code">/api/p2p</code>、3s 探活、选择/冷却纯函数），<code class="scope-code">ConnectionManager.startWithP2P</code> 登录后切直连（直连 WS 用 <code class="scope-code">Authorization: Bearer</code> 头）、失败 4s 回落入口并冷却，诊断行加 <code class="scope-code">P2P:</code>；iOS <code class="scope-code">ConnectionManager.discoverP2P</code> + <code class="scope-code">P2PSelector</code> 同样先发现再连接（直连 WS 用 Bearer 头，失败回落），<code class="scope-code">RadioViewModel</code> 两处登录分支接入。测试：<code class="scope-code">test_p2p_ws_auth.py</code> 5、<code class="scope-code">test_p2p_web_contract.py</code> 5、Android <code class="scope-code">P2PDiscoveryTest</code> 4、<code class="scope-code">ConnectionManagerTest</code> +1；iOS 无可用 Xcode test target，以 swiftc 独立 harness 校验选择器逻辑。设计 spec 2026-12-21-p2p-direct-link-design.md §7；计划 2026-12-21-p2p-clients.md。现场验收（任务 8）待真机/路由器执行。</td>
+</tr>
+<tr>
+<td>SDD V3.48</td>
+<td>2026-12-21</td>
+<td>pi</td>
+<td><strong>P2P 直连盒子侧（AD-046）</strong>：新增 <code class="scope-code">p2p_nat.py</code>（UPnP IGD SSDP/SOAP 端口映射 + 公网 IPv6 枚举，注入式单测 12 项）与 <code class="scope-code">p2p_agent.py</code>（证书 CSR/校验/原子安装/<code class="scope-code">/enroll</code>/<code class="scope-code">_schedule_restart</code>、UPnP/IPv6 候选、30s 上报、快照；<code class="scope-code">MRRC_P2P=0</code> 可关，老门户无 <code class="scope-code">p2p</code> 段时不启动）；<code class="scope-code">cloud_hub.p2p_report/p2p_cert</code>；<code class="scope-code">server.py</code> 新增 <code class="scope-code">GET /api/p2p</code> 与 <code class="scope-code">_p2p_start_agent()</code>；<code class="scope-code">packaging/box/box-overlay.sh</code> 改绑 <code class="scope-code">::</code> 双栈（公网 IPv6 直连前提；<code class="scope-code">test_packaging_parity</code> 的 <code class="scope-code">WEB_HOST</code> 同步，且既有 <code class="scope-code">/sunsdr/</code> 排除表失败为基线已有）。测试：<code class="scope-code">test_p2p_nat.py</code> 12、<code class="scope-code">test_p2p_agent.py</code> 9、<code class="scope-code">test_p2p_server.py</code> 4。设计 spec 2026-12-21-p2p-direct-link-design.md §5；计划 2026-12-21-p2p-box-agent.md。</td>
+</tr>
+<tr>
 <td>SDD V3.47</td>
 <td>2026-12-21</td>
 <td>pi</td>
@@ -1383,7 +1401,7 @@ SDD V2.15 | 2026-07-31 | Codex | <strong>Windows TX end-to-end audit and diagnos
 <footer class="scope-footer" style="margin-top: 0;">
     <div class="container">
         <div class="footer-bottom">
-            <p>&copy; 2026 MRRC Modern Project · V3.47 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
+            <p>&copy; 2026 MRRC Modern Project · V3.50 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
         </div>
     </div>
 </footer>

@@ -17,20 +17,20 @@
     "size": 171415253
   },
   "boxLine": {
-    "version": "1.29.30",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.30.tar.gz",
-    "sha256": "761be9733156b2004f9df0da6ed3961cee0ebf444fdd67f8347b3f9ce66d270c",
-    "size": 8882261,
-    "fixpack": "FP116",
-    "notes": "IC-7610「接上就发射」修复（串口打开即释放 DTR/RTS）；IC-705 现场修复；SunSDR WFM 默认 384 kHz 与 scipy.fft 降载。",
+    "version": "1.29.31",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.31.tar.gz",
+    "sha256": "69bd031b2dbb46c26733544b21c56a88bc15fda5932bccd24e8dee55228bec98",
+    "size": 8896183,
+    "fixpack": "FP117",
+    "notes": "P2P 直连：客户端登录后自动发现 Hub 已验证的直连端点（UPnP IPv4 / 公网 IPv6 + 每实例证书）并优先直连，失败即时回落中转；含盒子 agent、/api/p2p、WS 子协议鉴权与网页直连 transport。",
     "patch": {
-      "version": "1.29.30",
-      "fixpack": "FP116",
-      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.30.tar.gz",
-      "sha256": "fbfb0f28558cd9cb6d2cdd99175b8bf55c900e593b9c641b84bd4ea8ac590d41",
-      "size": 338367,
-      "requires": "1.29.29",
-      "notes": "只在 1.29.29 上用这个 ~330 KB 小包：IC-7610 串口 DTR/RTS 释放、IC-705 现场修复、FT8 切换与 WFM 384 kHz。其他版本走整包。"
+      "version": "1.29.31",
+      "fixpack": "FP117",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.31.tar.gz",
+      "sha256": "291b5288b8f03286dbfde0f64d46a4700184664f1c8d48bec33d56ede374d843",
+      "size": 241391,
+      "requires": "1.29.30",
+      "notes": "只在 1.29.30 上用这个 ~236 KB 小包：P2P agent（UPnP/IPv6/证书/上报）、/api/p2p、WS 子协议鉴权、网页直连 transport 与静态资源。其他版本走整包。"
     }
   }
 }

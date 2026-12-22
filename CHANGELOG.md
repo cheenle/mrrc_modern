@@ -1,3 +1,11 @@
+## [镜像线 v1.29.31 · FP117] — 2026-12-22 — P2P 直连：客户端登录后自动发现并优先直连盒子，失败即时回落中转
+
+- **P2P 直连（AD-046）**：新增 `p2p_nat.py`（UPnP IGD SSDP/SOAP 端口映射、默认网关单播 M-SEARCH、公网 IPv6 枚举）与 `p2p_agent.py`（CSR/证书校验与原子安装、启动即跑首轮、30 s 上报、支持 `MRRC_P2P_STATIC_IPV4` 上报 `ipv4_static` 候选）；`server.py` 新增登录后可见的 `GET /api/p2p` 并接线 agent；`cloud_hub.py` 新增 `p2p_report`/`p2p_cert`；Linux 盒子镜像改绑 `::` 双栈监听以接受公网 IPv6 直连；`MRRC_P2P=0` 可关。门户与 frpc 中转保持不动，任何一步失败客户端立即回落入口。
+- **网页客户端**：WS 鉴权支持 `Sec-WebSocket-Protocol: mrrc-token.<token>` 子协议（令牌不进 URL），新增 `static/modules/p2p_transport.js`（`MRRCP2P.open`：直连优先、3 s 超时/失败立即回落入口、60 s 冷却、业务关闭码不触发冷却），主界面、`/listen`、ATR-1000 全部实时通道接入；缓存戳 `p2p_transport.js?v=2` 等同步。
+- **Android / iOS 客户端**：Android 新增 `P2PDiscovery` 与 `ConnectionManager.startWithP2P`（Bearer `/api/p2p`、3 s 探活、直连 WS 用 Bearer 头、失败 4 s 回落入口并冷却，诊断行新增 `P2P:`）；iOS 同步 `ConnectionManager.discoverP2P` + `P2PSelector` 登录后先发现再连接、失败回落。原生客户端需安装对应新包（Android 1.1.47 / iOS 随下版）。
+- **真机验收**：`ba4eg`（W103D）与 `bg2hco` 两台实例经 Hub 签发每实例 LE 证书后，`GET /api/p2p` 返回 `state=direct`；ba4eg 浏览器 5 路 WS 实测直连盒子 `:8888`，bg2hco 以 `ipv4_static` 手动映射直连通过 Hub 探测。
+- **测试**：P2P 相关 278 项通过（盒子侧 / WS 鉴权 / 网页契约 / 协议守卫）；Hub 控制面 63 项通过；Android JVM 单测全绿。
+
 ## [镜像线 v1.29.30 · FP116] — 2026-12-22 — IC-7610「接上就发射」修复、IC-705 现场反馈与 SunSDR WFM 384 kHz
 
 - **IC-7610 接上就发射**：根因是 pyserial 打开串口即拉高 DTR/RTS，电台菜单

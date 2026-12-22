@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">总览</a></li>
-          <li><a href="#updates">V3.47 更新</a></li>
+          <li><a href="#updates">V3.50 更新</a></li>
           <li><a href="#chapters">章节目录</a></li>
           <li><a href="#decisions">AD 索引</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.47 · 2026-12-21</span>
+          <span>SDD V3.50 · 2026-12-22</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient">软件设计说明书</span>
@@ -110,11 +110,11 @@
             </tr>
             <tr>
               <td>版本</td>
-              <td>V3.47</td>
+              <td>V3.50</td>
             </tr>
             <tr>
               <td>基线日期</td>
-              <td>2026-12-21</td>
+              <td>2026-12-22</td>
             </tr>
             <tr>
               <td>后端运行时</td>
@@ -143,6 +143,20 @@
           <h2 class="section-title">最新更新</h2>
         </div>
         <div class="features-grid">
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-network-wired"></i></div>
+            <h3>P2P 直连 <small>（V3.50）</small></h3>
+            <p>
+              客户端登录后自动发现 Hub 已验证的直连端点并优先使用：盒子以
+              每实例 Let&#39;s Encrypt 证书发布 UPnP IPv4 或公网 IPv6，网页把
+              实时 WebSocket 切到直连（令牌走子协议，不进 URL），Android/iOS
+              切到直连地址；任何一步失败立即回落 Hub 中转，旧客户端和老盒子
+              不受影响。
+            </p>
+            <p class="feature-metric">
+              IPv6 / UPnP IPv4 · 每实例证书 · 失败即时回落
+            </p>
+          </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-headphones"></i></div>
             <h3>IC-7610 接上就发射 <small>（V3.47）</small></h3>
@@ -484,7 +498,7 @@
       <div class="container">
         <div class="section-header">
           <span class="section-label">架构决策</span>
-          <h2 class="section-title">AD-001 ... AD-045</h2>
+          <h2 class="section-title">AD-001 ... AD-046</h2>
         </div>
         <div class="tech-stack">
           <span class="tech-tag">AD-001 FastAPI/Uvicorn</span>
@@ -532,6 +546,7 @@
           <span class="tech-tag">AD-043 盒子代刷 Passport</span>
           <span class="tech-tag">AD-044 盒子代刷 Watch</span>
           <span class="tech-tag">AD-045 Kenwood ASCII-CAT 家族</span>
+          <span class="tech-tag">AD-046 盒子侧 P2P 直连</span>
         </div>
       </div>
     </section>

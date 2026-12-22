@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1460" width="1600" height="1460">
-  <!-- diagram-version: V3.45 -->
+  <!-- diagram-version: V3.50 -->
   <!-- 电台站接线拓扑（全图）· 事实来源：docs/W103D_GUIDE.md、config.py、backends/（15 个机型键）、
        atr1000_client.py、cloud_hub.py、static/{index,listen,sdr,terminal}.html、FT710Mobile/、
        FT710Android/、docs/nano_vna.md、local_ctl.py、local_speaker.py、sdr_pipe.py -->

@@ -36,16 +36,28 @@ UNSUPPORTED = (
 
 
 def inline(text: str) -> str:
-    """Inline markdown, escaped first so HTML in prose cannot leak through."""
+    """Inline markdown, escaped first so HTML in prose cannot leak through.
+
+    Code spans are pulled out before emphasis/link regexes: a glob such as
+    `/dev/ttyUSB*` or `ttyACM*` would otherwise pair its asterisks across the
+    code delimiters and turn the rest of a table row into `<em>` — malformed
+    HTML that browsers swallow to the end of the page section.
+    """
     text = html.escape(text, quote=False)
+    code: list[str] = []
+    def _stash(m):
+        code.append(m.group(1))
+        return f"\x00CODE{len(code) - 1}\x00"
+    text = re.sub(r"`([^`]+)`", _stash, text)
     text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
     text = re.sub(r"(?<!\*)\*([^*]+)\*(?!\*)", r"<em>\1</em>", text)
-    text = re.sub(r"`([^`]+)`", r"<code>\1</code>", text)
     text = re.sub(
         r"\[([^\]]+)\]\(([^)]+)\)",
         lambda m: f'<a href="{m.group(2)}">{m.group(1)}</a>',
         text,
     )
+    for i, span in enumerate(code):
+        text = text.replace(f"\x00CODE{i}\x00", f"<code>{span}</code>")
     return text
 
 
@@ -60,10 +72,36 @@ def convert(md: str) -> str:
             out.append("<p>" + inline(" ".join(buf)) + "</p>")
             buf.clear()
 
+    def _split_row(line: str) -> list[str]:
+        """Split a markdown table row without breaking code spans or `\\|`."""
+        line = line.strip()
+        if line.startswith("|"):
+            line = line[1:]
+        if line.endswith("|") and not line.endswith("\\|"):
+            line = line[:-1]
+        cells, buf, in_code, i = [], [], False, 0
+        while i < len(line):
+            ch = line[i]
+            if ch == "\\" and i + 1 < len(line) and line[i + 1] == "|":
+                buf.append("|")
+                i += 2
+                continue
+            if ch == "`":
+                in_code = not in_code
+            elif ch == "|" and not in_code:
+                cells.append("".join(buf).strip())
+                buf = []
+                i += 1
+                continue
+            buf.append(ch)
+            i += 1
+        cells.append("".join(buf).strip())
+        return cells
+
     def flush_table(buf: list[str]) -> None:
         if not buf:
             return
-        rows = [[c.strip() for c in ln.strip().strip("|").split("|")] for ln in buf]
+        rows = [_split_row(ln) for ln in buf]
         head, body = rows[0], [r for r in rows[2:]]  # rows[1] is the --- separator
         out.append('<div class="table-scroll"><table>')
         out.append("<thead><tr>" + "".join(f"<th>{inline(c)}</th>" for c in head) + "</tr></thead><tbody>")

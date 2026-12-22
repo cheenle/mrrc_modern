@@ -315,6 +315,12 @@
 完成后你的入口是：  https://&lt;呼号&gt;.mrrc.vlsc.net/
    —— 就是呼号本身，没有端口、没有路径、没有产品后缀</code></pre>
       <p>
+        <strong>2026-12 补充：</strong>Cloud Hub 入口现在仍是兜底；自盒子线 1.29.31 · FP117 起还多了一条可选的
+        <strong>P2P 直连</strong>（<code>&lt;呼号&gt;-p2p.mrrc.vlsc.net:8888</code>，UPnP IPv4 / 公网 IPv6 /
+        手动端口转发，每实例 Let's Encrypt 证书，私钥只在盒子），网页与 Android/iOS 客户端先试直连，失败自动回落这里的中转——
+        详见<a href="w103d-radio-box.html#10">《125 元的盒子》§10</a>。
+      </p>
+      <p>
         出问题时：界面里点 🐞 一键带日志上报；环境乱掉了可以从站点下载
         <a href="../downloads/MRRC-Modern-Cleanup.cmd">一键清理脚本</a
         >，它先把你配置与证书备份到桌面，再彻底清干净重来（<strong>录音不进备份、但会被一起删除</strong>，脚本开始前会再提醒一次；细节见<a href="../guide.html#clean-slate">指南 §6.2</a>）。

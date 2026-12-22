@@ -7,6 +7,11 @@
 > 速查版（已熟悉流程时看）：`packaging/box/README.md`
 > 要自己出镜像才看：`docs/w103d_pack.md`
 
+> **2026-12-22 状态**：对外镜像 `MRRC-Modern-w103d.img.gz`（当前版本 1.29.31，1.30 GB，SHA-256
+> `e2bd24b9…`，`--preflash` 发货版）；盒子线当前 **1.29.33 · FP118**（2026-12-22 热修）。
+> 1.29.31 已包含 P2P 直连、`MRRC_WEB_HOST=::` 双栈监听、18 份电台画像、FT8 / `/sdr` / `/Nano`、
+> 多蓝牙遥控器、音频电平与软件更新卡片；之后的升级在 `/settings` 里完成，不用重刷。
+
 **三条前置说明，先说清楚：**
 
 1. **走 U 盘路线：Android 的分区与数据不动**（只写一次 u-boot 环境，见 §5）。刷坏了拔掉 U 盘重新上电就回到原厂安卓。验收通过后把系统**固化进 eMMC**（§17）
@@ -237,7 +242,7 @@ su -c 'reboot update'
 
 ## 6. 首启会自动完成什么
 
-镜像里已经烘好了不需要硬件的全部东西（用户、代码、venv、依赖、frpc、FTDI 库、15 份机型配置、systemd 单元）。
+镜像里已经烘好了不需要硬件的全部东西（用户、代码、venv、依赖、frpc、FTDI 库、18 份机型配置、systemd 单元）。
 首启只做**必须碰硬件**的几件事：
 
 ![HDMI 上的首启控制台：Armbian、本机 IP 与资源占用都在这一屏](../website/images/W103D/web/w103d-firstboot.jpg)
@@ -520,7 +525,7 @@ ip a show wlan0                                  # 拿到 IP 没
 | 页面 | 地址 | 干什么 |
 | --- | --- | --- |
 | **引导页** | `https://<盒子IP>:8888/setup` | 首次上线：设登录口令 + 从扫到的列表里选 Wi-Fi |
-| **设置页** | `https://<盒子IP>:8888/settings` | **盒子身份**（名字 / mDNS / 当前地址 / 时区 / 重启）、**网络体检**、**Wi-Fi**（扫描 + 手输 SSID + 连）、**有线口**（DHCP / 静态）、**公网入口**（填呼号申请，见下） |
+| **设置页** | `https://<盒子IP>:8888/settings` | **盒子身份**（名字 / mDNS / 当前地址 / 时区 / 重启）、**网络体检与 DNS 修复**、**Wi-Fi**（扫描 + 手输 SSID + 预存网络）、**有线口**（DHCP / 静态）、**登录/系统口令**、**音频电平**（RX/TX dB）、**蓝牙遥控器**、**软件更新**、**公网入口**（填呼号申请，见下） |
 | 主界面 | `https://<盒子IP>:8888/` | 电台控制（平时用的那个） |
 
 **引导窗口只在"盒子从未被用户设过口令"期间开放**：首次开机它对你**同一子网**的请求免口令；
@@ -548,15 +553,14 @@ ip a show wlan0                                  # 拿到 IP 没
 已申请过的盒子按钮会变成「查询状态」—— 门户对同一呼号的重复申请是查重拒绝的（要换人或转移走申诉）。
 联系人、批准码认领、隧道/证书细节仍在主界面 ☰ 菜单的「Cloud Hub」对话框里（§14）。
 
-**网页只监听 IPv4（盒子线的设计取舍）：**
+**网页默认已是双栈（1.29.31 起 `MRRC_WEB_HOST=::`）：**
 
 ```bash
-ss -ltn | grep 8888     # 0.0.0.0:8888  → IPv4 通、IPv6 不通
-                        # [::]:22       → SSH 两边都通
+ss -ltn | grep 8888     # 应为 [::]:8888 → IPv4 / IPv6 都通
 ```
 
-所以盒子就算拿到了全局 IPv6，`https://[<它的IPv6>]:8888` 也**打不开**（直连 IPv6 只能 SSH）。
-想让它也听 IPv6，改一行就行（`::` 是 dual-stack，IPv4 照旧能连）：
+早期镜像（2026-10-12 那一批）只绑 `0.0.0.0:8888`，`https://[<它的IPv6>]:8888` 打不开。
+现在的镜像默认已改成 `::`；旧盒子想启用 IPv6（也是 P2P 直连的 IPv6 前提），改一行即可：
 
 ```bash
 sed -i 's/^MRRC_WEB_HOST=.*/MRRC_WEB_HOST=::/' /opt/mrrc_modern/env/mrrc.env
@@ -604,10 +608,12 @@ aplay -l                            # 播放设备（TX）
 ## 11. 选机型
 
 ```bash
-mrrc-radio list        # 15 个型号，带 ✅已验证 / ⚠实验性
+mrrc-radio list        # 18 个型号，带 ✅已验证 / ⚠实验性
 ```
 
-已验证的三个：`ft710`、`ic7300`、`ic7300mk2`。其余 8 个是实验性（默认只收不发，见下）。
+已验证的四个：`ft710`、`ic7300`、`ic7300mk2`、`ft991a`。其余 14 个是实验性
+（`ic705` `ic7610` `ic7760` `ftdx10` `ftdx101d` `ftdx101mp` `ftx1` `ft891` `g7250` `g90`
+`ts590` `ts450` `sunsdr2dx` `flex`；默认只收不发，见下）。
 
 ![界面上的「连接设置」：机型与收发音频设备的图形入口](../website/images/W103D/web/w103d-setup.jpg)
 
@@ -623,13 +629,15 @@ mrrc-radio show                               # 核对当前生效的配置
 > **换机型时旧串口会被自动清掉。** FT-710 是 `ttyUSB0/1`、IC-7300 是 `ttyACM0`——
 > 留着上一个型号的串口等于配了一条**没有报错的死链路**。
 
-### 关于 8 个实验性机型（重要）
+### 关于 14 个实验性机型（重要）
 
-`ic705` `ic7610` `ic7760` `ftdx10` `ftdx101d` `ftdx101mp` `ftx1` `ft891` —— 这些机型的指令表来自
-Hamlib 与设备手册，**不是真机实测**。默认**只收不发**。
+`ic705` `ic7610` `ic7760` `ftdx10` `ftdx101d` `ftdx101mp` `ftx1` `ft891` `g7250` `g90`
+`ts590` `ts450` `sunsdr2dx` `flex` —— 这些机型的指令表来自 Hamlib、设备手册或协议分析，
+**没有全部完成真机验收**。默认**只收不发**。
 
-（在镜像里看得出来：这三个已验证机型的 profile **根本不写** `MRRC_ALLOW_UNVERIFIED_TX` 这一行，
-而那 8 个都显式写着 `=0`——默认是安全的，要发射得主动改。）
+（在镜像里看得出来：已验证机型的 profile **根本不写** `MRRC_ALLOW_UNVERIFIED_TX` 这一行，
+实验机型默认把发射门禁关着——默认是安全的，要发射得主动开。设置页「实验机型的发射」
+可以现场开启并对全盒子生效，改完立即生效、不需要重启；关闭不需要确认。）
 
 理由（AD-019）：在没有实测过的频率/功率语义上发射，对电台和天线都不好。
 
@@ -709,6 +717,11 @@ ssh root@<盒子IP> 'bash /tmp/verify.sh'
 | `MRRC_RECORDINGS_MIN_FREE_MB` | 剩余空间低于此值（默认 200）**拒绝开始**录音；`0` 关闭。只拒绝、从不删除已有录音 |
 | `MRRC_ATR1000_HOST` / `MRRC_ATR1000_PORT` | ATR-1000 天调的地址（§15） |
 | `MRRC_SESSION_METRICS_INTERVAL_S` | 会话遥测上报间隔（默认 300 秒，`0`=关） |
+| `MRRC_P2P` | P2P 直连 agent 开关（默认 on；`0` 关闭，账户页/`/api/p2p` 回到中转） |
+| `MRRC_P2P_STATIC_IPV4` | 路由器手动端口转发时上报的 `ipv4_static` 公网 IPv4（无 UPnP 时用） |
+| `MRRC_SDR` / `MRRC_SDR_PASSWORD` | `/sdr` 独立 SDR 接收机开关 / 口令（空 = 关闭） |
+| `MRRC_NANO` / `MRRC_NANO_PORT` | `/Nano` NanoVNA 天线诊断台开关 / 串口（默认自动发现） |
+| `MRRC_LOCAL_SPEAKER_DEVICE` | 可选：本机 ALSA/蓝牙 A2DP 扬声器（默认关闭） |
 
 **常用场景：**
 
@@ -768,6 +781,26 @@ journalctl -u mrrc-modern | grep -E "RX loop shape|Terminal media|Terminal audio
 **两条 PTT 防线互相独立，都要在**：防线①＝会话活性闸门（公网必经），防线②＝时长上限（`MRRC_PTT_MAX_TX_SECONDS`）。
 公网路径下 NAT 掉表、换 Wi-Fi、静默丢包都不会产生"断线"，只有这两条能兜住。
 
+### 14.1 P2P 直连（1.29.31 起）
+
+Cloud Hub 入口走「浏览器 → Hub → frpc 隧道 → 盒子」；**P2P 直连**给实时通道加了一条不经过隧道的路：
+
+1. 盒子每 30 s 上报候选：路由器 UPnP 开出的 `ipv4_upnp`、网卡上的公网 `ipv6`
+   （镜像默认 `MRRC_WEB_HOST=::` 双栈），或你手动端口转发后用 `MRRC_P2P_STATIC_IPV4` 报上的
+   `ipv4_static`。CGNAT/私网地址会被 Hub 拒绝。
+2. 盒子向 Hub 申请每实例 Let's Encrypt 证书：SAN 同时覆盖
+   `<呼号>.mrrc.vlsc.net` 与 `<呼号>-p2p.mrrc.vlsc.net`；私钥只在盒子，证书装好后自动重新登记并重启。
+3. Hub 对候选 IP:port 做真 TLS（按直连名验证书）并读 `/api/health`（200/401 都算活着），
+   通过后写 `<呼号>-p2p.mrrc.vlsc.net` 的 A/AAAA 记录（TTL 600）。
+4. 登录后的网页读 `GET /api/p2p`，5 路 WebSocket 先连直连地址（3 s 超时/失败立即回落原入口，
+   60 s 冷却；令牌走 `Sec-WebSocket-Protocol: mrrc-token.<token>`，不进 URL）；
+   Android 手机版/车机版与 iOS 客户端同样先探直连 baseUrl，再切通道，失败回落入口。
+
+**不成立也不影响中转**：旧客户端、老盒子、没有 UPnP/公网 IPv6/端口转发的网络仍走 Hub 入口。
+盒子侧 `MRRC_P2P=0` 可关；Hub 侧 `--p2p off` 会清理所有 `*-p2p` DNS 记录。直连端口就是盒子的
+`8888`，同样要求登录与令牌。Hub 对探测/上报有 300 s 宽限，盒子 1.29.33 热修在 `/p2p/report`
+单次超时时保留上次已验证的直连 URL；链路丢包仍会导致偶发超时，客户端会自动回落中转。
+
 ## 15. 天调 ATR-1000（可选）
 
 盒子支持 ATR-1000 自动天调。配好地址就能用：
@@ -792,7 +825,11 @@ journalctl -u mrrc-modern -n 100 --no-pager     # 服务日志
 tail -f /opt/mrrc_modern/logs/server-stdout.log # 服务 stdout
 ```
 
-**升级：**
+**页面升级（推荐）：** `https://<盒子IP>:8888/settings` → **软件更新**（1.28.2 起；镜像 1.29.31 已带）：
+检查、下载、校验、备份、覆盖、重启；发射中拒绝升级，配置/录音/记忆频道不动，新版本 90 秒内不应答
+自动回滚。当前盒子线是 **1.29.33 · FP118**（2026-12-22 热修，requires 1.29.31）。
+
+**命令行升级：**
 
 ```bash
 MRRC_UPDATE_SRC=<git url 或本地目录> mrrc-update
@@ -942,7 +979,7 @@ W103D 的 WiFi 完全依赖专属内核补丁 + MT7663S 固件 overlay。
 | 没有网口地址 | `nmcli device status` | 换网线/换口；路由器 DHCP |
 | **扫描列表是空的 / 页面列不出 Wi-Fi** | `dmesg \| grep -c "mailbox write"` | 计数 > 0 = 无线芯片已楔死（多半是连过 5 GHz）→ 重启盒子 |
 | **Wi-Fi 连上去了但没网** | `ip route` 看默认路由走哪个口；`ping <网关>` | **别用 5 GHz**：能关联、能拿地址，但数据面不通（§20.5）；只连 2.4 GHz |
-| **IPv6 直连打不开网页** | `ss -ltn \| grep 8888` | 盒子线的网页只绑 `0.0.0.0`（IPv4）；想听 IPv6 就把 `MRRC_WEB_HOST` 改成 `::`（§9.8） |
+| **IPv6 直连打不开网页** | `ss -ltn`（看 8888 端口） | 1.29.31 起镜像默认绑 `::`（`[::]:8888`）；旧镜像或手工改过 `MRRC_WEB_HOST` 的，按 §9.8 改回 `::` |
 | **公网 `w103d.vlsc.net` 指向的地址不对** | `dig +short AAAA w103d.vlsc.net @223.5.5.5` 与盒子实际 IPv6 对比 | 镜像里**没有** DDNS 组件（`/opt/w103d-ddns`）；重刷后 machine-id 变 → IID 变，记录就陈旧了 |
 | 没有串口 | `ls /dev/ttyUSB* /dev/ttyACM*` | USB 线；**FT-710 要插上方 Enhanced 口**；电台菜单 `MOD SOURCE = USB` |
 | 有串口但连不上 | `mrrc-radio show` 的串口对不对 | `mrrc-radio use <model> --port /dev/ttyXXX` |
@@ -1035,7 +1072,7 @@ systemctl reboot
 | **扫描本身没问题** | 芯片健康时一次 `nmcli … wifi list --rescan yes` 列出 11 个网络，扫完再查 `mailbox 报错` 仍然是 `0` |
 | **`/settings` 扫→选→连全链路跑通** | 服务端日志：`box: switching to WiFi 'CMCC-cnham'` + `POST /api/box/wifi 200` + 两次 `GET /api/box/wifi/status 200`；NM 落地 `CMCC-cnham.nmconnection`（**0600**、`autoconnect=yes`） |
 | **软重启能复位**（修订老结论） | 老结论“必须断电”来自 2020 版固件时代；钉版 2021 下 `systemctl reboot` 后 **47 秒**回来，固件重新加载、报错归零、扫描恢复 |
-| **网页只听 IPv4** | `ss -ltn \| grep 8888` = `0.0.0.0:8888`（无 `[::]:8888`）；`nc -6 <盒子IPv6> 8888` = CLOSED，而 `[::]:22` 的 SSH 通 |
+| **网页只听 IPv4（历史旧镜像）** | `ss -ltn` 看 8888 端口 = `0.0.0.0:8888`（无 `[::]:8888`）；`nc -6 <盒子IPv6> 8888` = CLOSED，而 `[::]:22` 的 SSH 通。**1.29.31 起默认已是 `[::]:8888`** |
 | **镜像里没有 DDNS 组件** | `ls /opt/w103d-ddns` 不存在、`systemctl list-timers \| grep ddns` 为空 → `w103d.vlsc.net` 的 AAAA 不会跟着新 IPv6 走（老盘那份是手工装的，实现计划见 `docs/superpowers/plans/2026-10-11-w103d-ddns.md`） |
 | **扫描空表时页面不给提示** | `GET /api/box/wifi` 返回 200 + `{"networks":[]}`，页面渲染空白列表（无错误文案）——已知小缺陷 |
 

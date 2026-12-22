@@ -350,6 +350,13 @@ checks every 30 seconds (v1.25.0), so there is nothing left to click.
 Your entry afterwards:  https://&lt;callsign&gt;.mrrc.vlsc.net/
    - the callsign itself: no port, no path, no product suffix</code></pre>
       <p>
+        <strong>Update (2026-12):</strong> the Hub entry remains the fallback; since box line 1.29.31 / FP117
+        an optional <strong>P2P direct link</strong> (<code>&lt;callsign&gt;-p2p.mrrc.vlsc.net:8888</code>,
+        UPnP IPv4 / public IPv6 / manual port forward, per-instance Let's Encrypt certificate, private key stays
+        on the box) lets browsers and Android/iOS clients try the box first and fall back to this relay
+        automatically — see the <a href="w103d-radio-box.html#10">W103D essay §10</a>.
+      </p>
+      <p>
         When something is wrong, the app's 🐞 button uploads a diagnosis bundle;
         if a machine's environment has accumulated leftovers, the site offers a
         <a href="downloads/MRRC-Modern-Cleanup.cmd">a cleanup script</a> that backs up

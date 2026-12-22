@@ -1,5 +1,7 @@
 # W103D 常见问题：一句话「连不上门户」
 
+> 适用于当前盒子线（2026-12-22：镜像 1.29.31，盒子线 **1.29.33 · FP118**）。
+
 盒子报「连不上 `portal.mrrc.vlsc.net`」的时候，**断点几乎从来不在 portal**。
 
 2026-10-25 同一天的两台盒子说明了这件事：一台的网络、DNS、时钟、TLS 全部正常，断在**本机配置
@@ -178,6 +180,37 @@ nmcli connection modify "<连接名>" ipv4.dns "114.114.114.114 8.8.8.8 223.5.5.
 **更常见的一层**：`/etc/resolv.conf` 本身就指向一个「外来」地址（2026-10-25 之前的镜像把它烤进了成品），这时连 NetworkManager 的 DNS 都没被用上 —— 见 [盒子的 DNS 坏了：在 Windows 上一条命令修好](fix-dns.html)，那张页面给了一个只要网页口令的小工具。
 
 **如果 `nmcli` 里能看到这几条、`/etc/resolv.conf` 里却只有一条**：那是 2026-10-25 之前的镜像（构建时把构建机的 `resolv.conf` 拷进了系统，`resolvectl status` 会显示 `resolv.conf mode: foreign`）。**不用敲任何 Linux 命令** —— 在 Windows 电脑上运行 [`MRRC-FixDNS.cmd`](fix-dns.html)，填一次盒子 IP 与网页口令就能修好；有 root 权限的运维也可以照 [从零指南 §20](W103D_GUIDE.md) 那条手工三行修。
+
+### P2P 直连域名（`<呼号>-p2p.mrrc.vlsc.net`）不解析 / 连不上 / 总是走中转
+
+**先分清三件事**：Cloud Hub 入口是 `<呼号>.mrrc.vlsc.net`（走 frpc 隧道），P2P 直连是
+`<呼号>-p2p.mrrc.vlsc.net`（走盒子自己的 8888 端口）。2026-12-21 起 Hub 支持这两条路并行，
+浏览器/Android/iOS 登录后读 `GET /api/p2p`，优先直连，失败立即回落入口中转——走中转本身不是故障。
+
+排查顺序：
+
+1. **看 `/api/p2p`**：登录后在浏览器打开 `https://<盒子地址>:8888/api/p2p`（或同地址的 Cloud Hub 入口）。
+   `state=direct` 且 `urls` 非空才是 Hub 已验证；`pending` 看 `reason`，`relay` 是无可用候选。
+2. **看候选条件**：`https://<盒子地址>:8888/settings` 的 P2P/公网面板（或主界面 ☰ 的 Cloud Hub/P2P 状态）
+   会显示候选与原因：
+   - `UPnP 不可用` → 路由器没开 UPnP；盒子会尝试默认网关单播 M-SEARCH，仍失败则无 `ipv4_upnp`。
+   - `无公网 IPv4（CGNAT/私网）` → 运营商 CGNAT，公网 IPv4 不可用；有公网 IPv6 会用 `ipv6`。
+   - `无公网 IPv6` → 路由器/运营商没给公网 IPv6，或盒子网卡没拿到全局地址；镜像 1.29.31 起默认
+     `MRRC_WEB_HOST=::` 双栈，`ss -ltn | grep 8888` 应为 `[::]:8888`。
+   - 手动端口转发 → 在 `env/mrrc.env` 写 `MRRC_P2P_STATIC_IPV4=<公网 IPv4>` 并重启；确认路由器把
+     TCP 8888 转发到盒子的 8888。
+3. **看 DNS 与证书**：`dig +short <呼号>-p2p.mrrc.vlsc.net @223.5.5.5` 应返回盒子的公网地址（TTL 600）；
+   Hub 只有对候选 IP:port 完成真 TLS（证书 SAN 含直连名）和 `/api/health` 后才写记录。
+   证书由 Hub 的 `p2p_cert_worker` 用 DNS-01 签发（SAN 同时含入口名与直连名），私钥只在盒子；
+   证书装好后盒子会重新登记并重启。签发失败可在门户实例页看到原因，60 分钟退避。
+4. **只走中转/偶尔超时**：Hub 到盒子的路径丢包时（例如实测 50–70% 丢包），直连探测会时好时坏；
+   Hub 现在保留 300 s 宽限（自上次成功起），盒子 **1.29.33 · FP118** 热修在 `/p2p/report` 超时时
+   保留上次已验证 URL，客户端失败仍立即回落中转。物理链路丢包只能靠改善网络路径解决（或等它恢复）。
+5. **要关掉 P2P**：盒子上 `env/mrrc.env` 写 `MRRC_P2P=0` 重启（不再上报/申请证书）；Hub 运维侧
+   `portal --p2p off` 会停探测并清理所有 `*-p2p` DNS 记录。旧客户端/老盒子不受影响，继续中转。
+
+> 直连端口就是盒子的 Web 端口 8888（TLS + 登录 + 令牌），页面与 HTTP API 仍走 Cloud Hub 入口；
+> 不要在路由器上把 8888 做无鉴权转发，务必保持强登录口令并保留登录限流。
 
 ### 时间不对还会影响什么
 

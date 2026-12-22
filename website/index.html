@@ -103,17 +103,24 @@ succeeded — get this version. Details: <a href="guide.html#macos-安装与初�
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.95rem">
 <i class="fas fa-box" style="color: var(--scope-primary)"></i>
-<strong>Box line 1.29.31 · FP117</strong>: the Windows/macOS installers now carry every box-line update since v1.29.15 — P2P direct link (UPnP IPv4 / public IPv6, per-instance certificate, instant relay fallback), IC-7610 DTR/RTS release, IC-705 NB/NR/AGC-T/FT8 fixes, SunSDR2 DX TX/RX and VHF/FM work, Kenwood TS-590S/TS-450SAT, G90, SWR SCAN and CW decoder, ATR-1000 rewrite, and audio-device recovery. The ZTE W103D and Raspberry Pi images are rebuilt at 1.29.31 from the same code.
-<a href="downloads/mrrc-modern-src-1.29.31.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">box source package →</a>
+<strong>Box line 1.29.33 · FP118</strong>: the current 5 KB hotfix (requires 1.29.31) keeps the last verified P2P direct URL across a timed-out report, built on the FP117 P2P direct-link release (UPnP IPv4 / public IPv6 / static IPv4, per-instance certificate, instant relay fallback). The v1.29.32 desktop installers and the ZTE W103D / Raspberry Pi images rebuilt at 1.29.31 carry the box-line code through FP117.
+<a href="downloads/mrrc-modern-src-1.29.33.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">box source package →</a>
+<a href="downloads/mrrc-modern-patch-1.29.33.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">hotfix patch →</a>
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.98rem">
 <i class="fas fa-pen-nib" style="color: var(--scope-primary)"></i>
 <strong>New on the blog</strong>:
               <a href="w103d-radio-box.html" style="color: var(--scope-primary)">A ¥125 Box as My FT-710's Remote Server</a>
-              — what a remote-radio server actually needs, how it compares with a Raspberry Pi or a mini PC, and the six defects the first real box exposed.
+              — updated 2026-12-22 with P2P direct links, the 1.29.31 image / 1.29.33 hotfix, FT8, SDR, NanoVNA, Bluetooth remotes, Android phone/car clients, and what the box still cannot do.
               <a href="blog.html" style="font-size: 0.8rem; color: var(--scope-primary)">all posts →</a>
 </p>
 <ul style="margin: 0; padding-left: 1.2rem; color: var(--scope-text-muted); line-height: 1.75">
+            <li>
+              <strong>Box line 1.29.33 · FP118 — P2P packet-loss tolerance hotfix (2026-12-22)</strong>
+              — the 5 KB patch for 1.29.31 keeps the last verified direct URL when a P2P report times out,
+              complementing the Hub's 300-second probe/report grace; the source package is also refreshed at
+              1.29.33. See <code>latest.json</code> for the box-line entry.
+            </li>
             <li>
               <strong>v1.29.32 — desktop installers and box images catch up through 1.29.31 · FP117</strong>
               — this release folds in P2P direct link (box publishes hub-verified UPnP IPv4 / public IPv6
@@ -1177,9 +1184,9 @@ succeeded — get this version. Details: <a href="guide.html#macos-安装与初�
 </div>
 </div>
 <div class="perf-card">
-<div class="metric">2327</div>
+<div class="metric">4985</div>
 <div class="metric-label">
-              Hardware-Free Tests<br/><small>3089 tests across 153 modules in the v1.28.23 release — no radio, serial port or sound card needed</small>
+              Hardware-Free Tests<br/><small>4985 tests across 226 modules — no radio, serial port or sound card needed</small>
 </div>
 </div>
 </div>
@@ -1229,7 +1236,7 @@ succeeded — get this version. Details: <a href="guide.html#macos-安装与初�
             </p>
 <ul>
 <li>4 encrypted WebSocket channels (wss)</li>
-<li>Token auth, password in Keychain</li>
+<li>Token auth, password in Keychain; discovers the P2P direct endpoint after login and falls back to the entry on failure</li>
 </ul>
 </div>
 <div class="feature-card animate">
@@ -1268,8 +1275,8 @@ succeeded — get this version. Details: <a href="guide.html#macos-安装与初�
               memory channels, and DataStore settings.
             </p>
 <ul>
-<li>PTT state machine designed-in from day one</li>
-<li>JVM-tested protocol &amp; PTT logic — device RF acceptance pending</li>
+<li>v1.1.47: discovers <code>/api/p2p</code> after login, prefers the direct endpoint (Bearer header), falls back to the entry within 4 seconds and cools down</li>
+<li>PTT state machine designed-in from day one; JVM tests cover protocol / PTT / spectrum / P2P selection</li>
 </ul>
 <!-- android-download:start -->
 <p><a class="btn btn-primary btn-large" href="downloads/MRRC-Modern-Android.apk">Download APK v1.1.47 (Android 8.0+)</a></p>
@@ -1284,7 +1291,7 @@ succeeded — get this version. Details: <a href="guide.html#macos-安装与初�
             </p>
 <ul>
 <li>Own package <code>com.hamradio.ft710android.car</code> — installs alongside the phone app</li>
-<li>Auto-login / auto-reconnect; 6 memory tiles; hardware key mapping</li>
+<li>Large-type driver dashboard: auto-login / auto-reconnect; 6 memory tiles; steering-wheel / panel key mapping; also uses P2P direct with relay fallback</li>
 </ul>
 <!-- android-car-download:start -->
 <p><a class="btn btn-primary btn-large" href="downloads/MRRC-Car-Android.apk">Download Car Edition APK v1.1.47 (Android 8.0+)</a></p>
@@ -1333,7 +1340,7 @@ succeeded — get this version. Details: <a href="guide.html#macos-安装与初�
 <div class="scope-card" style="display:inline-block;padding:1.25rem;max-width:280px;">
 <img alt="WeChat QR code for MRRC-HAM group" src="images/qr-wechat-group.jpg" style="border-radius:var(--scope-radius);"/>
 </div>
-<p style="color:var(--scope-text-muted);font-size:0.85rem;margin-top:1rem;">QR code valid until Oct 8, 2026. Will be updated when refreshed.</p>
+<p style="color:var(--scope-text-muted);font-size:0.85rem;margin-top:1rem;">If the QR code has expired, contact us through the support page for a fresh one.</p>
 </div>
 </section><section class="scope-section" id="sdd" style="background: var(--scope-surface)">
 <div class="container" style="text-align: center">
@@ -1361,13 +1368,12 @@ succeeded — get this version. Details: <a href="guide.html#macos-安装与初�
 </div>
 <div class="tech-stack" style="margin-top: 1.5rem">
 <span class="tech-tag"><i class="fas fa-check-circle" style="color: var(--scope-primary)"></i>
-            AD-001–016</span>
-<span class="tech-tag"><i class="fas fa-check-circle" style="color: var(--scope-primary)"></i> 65
-            NFRs</span>
-<span class="tech-tag"><i class="fas fa-check-circle" style="color: var(--scope-primary)"></i> 8
+            AD-001–046</span>
+<span class="tech-tag"><i class="fas fa-check-circle" style="color: var(--scope-primary)"></i> NFR-001–069</span>
+<span class="tech-tag"><i class="fas fa-check-circle" style="color: var(--scope-primary)"></i> 15
             Use Cases</span>
 <span class="tech-tag"><i class="fas fa-check-circle" style="color: var(--scope-primary)"></i>
-            7-Layer PTT Safety</span>
+            8-Layer PTT Safety</span>
 <span class="tech-tag"><i class="fas fa-check-circle" style="color: var(--scope-primary)"></i>
             Feasibility Assessment</span>
 </div>
@@ -1382,7 +1388,7 @@ succeeded — get this version. Details: <a href="guide.html#macos-安装与初�
 <div class="footer-grid">
 <div class="footer-section">
 <h4>MRRC Modern</h4>
-<p>Multi-Radio Remote Control<br/>One USB Cable, Any Device<br/>v1.25.1 Stable · GPLv3 License</p>
+<p>Multi-Radio Remote Control<br/>One USB Cable, Any Device<br/>v1.29.32 Stable · GPLv3 License</p>
 </div>
 <div class="footer-section">
 <h4>Links</h4>

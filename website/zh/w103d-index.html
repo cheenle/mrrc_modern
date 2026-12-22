@@ -128,7 +128,7 @@
     <main class="doc">
       <h1>W103D 盒子指南总览</h1>
       <p class="sub">
-        同一个盒子，八份文档，按处境选一页就行 —— 不必从第一页读到最后。
+        同一个盒子，十份文档，按处境选一页就行 —— 不必从第一页读到最后。当前镜像 1.29.31，盒子线 1.29.33 · FP118，已带 P2P 直连、FT8、SDR、NanoVNA 与蓝牙遥控器。
       </p>
 
       <h2>我该看哪一页</h2>
@@ -145,7 +145,7 @@
             <td><a href="../w103d-user.html"><strong>盒子用户指南</strong></a></td>
           </tr>
           <tr>
-            <td>盒子要升级（页面里有 ☰ →「软件更新」，盒子线 <strong>1.28.2 及以后</strong>）</td>
+            <td>盒子要升级（页面里有 ☰ →「软件更新」，盒子线 <strong>1.28.2 及以后</strong>；当前 <strong>1.29.33 · FP118</strong>）</td>
             <td><a href="../update.html"><strong>从 Windows 远程升级</strong></a></td>
           </tr>
           <tr>
@@ -191,7 +191,7 @@
           <span class="tag">已刷好</span><span class="tag">30 分钟</span>适合：拿到发货版盒子、插电就要用的人
         </p>
         <p>
-          三个出厂口令、连 Wi-Fi（含预置一个工作台上扫不到的网络）、接电台、五分钟验收、以及出问题时的分诊表。<strong>不需要 U 盘、显示器和键盘。</strong>
+          三个出厂口令、连 Wi-Fi（含预置一个工作台上扫不到的网络）、接电台、五分钟验收、P2P 直连与 Android 手机版/车机版入口、音频电平、蓝牙多遥控器，以及出问题时的分诊表。<strong>不需要 U 盘、显示器和键盘。</strong>
         </p>
         <p style="color: var(--muted)">
           第一件事：设成自己的口令 —— 网页在「登录口令」，root / mrrc 在「系统账号口令」。
@@ -272,7 +272,7 @@
           <span class="tag">刷机</span><span class="tag">1 小时</span>适合：要把一台盒子从头刷到能用，或批量代刷的人
         </p>
         <p>
-          刷机盘之后的全部环节：<strong>复位孔进 update 模式</strong>（HDMI 三种画面各是什么）、<code>armbian-install</code>固化进 eMMC、断电前四项验收、扩容根分区、预置客户 Wi-Fi（工作台上扫不到的那种）。
+          刷机盘之后的全部环节：<strong>复位孔进 update 模式</strong>（HDMI 三种画面各是什么）、<code>armbian-install</code>固化进 eMMC、断电前四项验收、扩容根分区、预置客户 Wi-Fi（工作台上扫不到的那种）；1.29.31 起镜像默认双栈监听（<code>::</code>）并内置 P2P 直连与 18 份电台画像。
         </p>
       </div>
 
@@ -282,15 +282,15 @@
           <span class="tag">外设</span><span class="tag">15 分钟</span>适合：买了蓝牙遥控器、想站在电台旁边操作的人
         </p>
         <p>
-          配对、按键映射、以及那个最坑的失败模式 ——
+          配对、按键映射、多支遥控器并行与语音键麦克风，以及那个最坑的失败模式 ——
           <strong>「配上了」但按键全死</strong>：链路没加密，bluez 的 HID 设备建了就拆。
         </p>
       </div>
 
       <div class="card">
         <h3><a href="../w103d-radio-box.html">一台 ¥125 的盒子当电台服务器</a></h3>
-        <p class="who"><span class="tag">长篇</span>适合：想知道「为什么是这台」的人</p>
-        <p>从选板到踩坑的过程记录，不是操作手册。</p>
+        <p class="who"><span class="tag">长篇</span><span class="tag">2026-12-22 更新</span>适合：想知道「为什么是这台」的人</p>
+        <p>从选板到踩坑的过程记录，不是操作手册；已更新到 P2P 直连、FT8、SDR、NanoVNA、蓝牙遥控器与 Android 手机/车机版现状。</p>
       </div>
 
       <h2>三条常走的路线</h2>

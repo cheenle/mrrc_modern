@@ -102,6 +102,7 @@
 <h1 id="w103d-盒子完整指南-从开箱到-mrrc-干活">W103D 盒子完整指南：从开箱到 MRRC 干活</h1>
 <p>面向<strong>手里刚拿到一台 W103D、什么都没做过</strong>的人。全程分两大段：<strong>先把系统刷进去</strong>（§1–§8）， <strong>再把 MRRC 配到能用</strong>（§9–§16）。最后一节是一张打勾清单。</p>
 <blockquote><p><strong>盒子是卖家刷好、直接交给你的？</strong> 那不用读本文，看 <a href="w103d-user.html"><code>W103D_USER_GUIDE.md</code></a>。 速查版（已熟悉流程时看）：<code>packaging/box/README.md</code> 要自己出镜像才看：<code>docs/w103d_pack.md</code></p></blockquote>
+<blockquote><p><strong>2026-12-22 状态</strong>：对外镜像 <code>MRRC-Modern-w103d.img.gz</code>（当前版本 1.29.31，1.30 GB，SHA-256 <code>e2bd24b9…</code>，<code>--preflash</code> 发货版）；盒子线当前 <strong>1.29.33 · FP118</strong>（2026-12-22 热修）。 1.29.31 已包含 P2P 直连、<code>MRRC_WEB_HOST=::</code> 双栈监听、18 份电台画像、FT8 / <code>/sdr</code> / <code>/Nano</code>、 多蓝牙遥控器、音频电平与软件更新卡片；之后的升级在 <code>/settings</code> 里完成，不用重刷。</p></blockquote>
 <p><strong>三条前置说明，先说清楚：</strong></p>
 <p>—— 那是推荐的最终形态：盒子 + 一根电源线 + 一根网线，不再需要 U 盘。</p>
 <p><strong>发货版</strong>：带的是一组<strong>公开的</strong>预置口令（§7），<strong>第一件事就是改掉它们</strong>；自己构建且 不传 <code>--preflash</code> 时，Web 口令才每台现生成。</p>
@@ -228,13 +229,13 @@ adb shell reboot update</code></pre>
 <p>第一次开机要几分钟：扩 rootfs、生成 SSH 密钥。</p>
 <blockquote><p><strong>回滚</strong>：断电 → 拔 U 盘 → 上电。u-boot 在 U 盘上找不到脚本，走 eMMC → 回安卓。 （u-boot 环境里那条“优先 U 盘”的偏好还在，但没有 U 盘时它是无害的。）</p></blockquote>
 <h2 id="6-首启会自动完成什么">6. 首启会自动完成什么</h2>
-<p>镜像里已经烘好了不需要硬件的全部东西（用户、代码、venv、依赖、frpc、FTDI 库、15 份机型配置、systemd 单元）。 首启只做<strong>必须碰硬件</strong>的几件事：</p>
+<p>镜像里已经烘好了不需要硬件的全部东西（用户、代码、venv、依赖、frpc、FTDI 库、18 份机型配置、systemd 单元）。 首启只做<strong>必须碰硬件</strong>的几件事：</p>
 <figure style="margin: 2rem 0"><a href="../images/W103D/web/w103d-firstboot.jpg" target="_blank" rel="noopener"><img src="../images/W103D/web/w103d-firstboot.jpg" alt="HDMI 上的首启控制台：Armbian、本机 IP 与资源占用都在这一屏" loading="lazy" style="max-width: 100%; max-height: 70vh; width: auto; height: auto; display: block; margin: 0 auto; border: 1px solid var(--border, #2a2a2a); border-radius: 12px"></a><figcaption style="text-align: center; color: var(--text-muted, #888); font-size: 0.82rem; margin-top: 0.65rem">HDMI 上的首启控制台：Armbian、本机 IP 与资源占用都在这一屏</figcaption></figure>
 <div class="table-scroll"><table>
 <thead><tr><th>首启做</th><th>为什么不能提前做</th></tr></thead><tbody>
 <tr><td><strong>Web 登录口令</strong></td><td>对外下载的镜像是发货版：构建期固定成一组公开口令（§7）。不传 <code>--preflash</code> 自建时才在首启现生成，每台不同</td></tr>
 <tr><td>生成<strong>自签证书</strong></td><td>证书要绑定本机名/IP，且私钥不该随镜像分发</td></tr>
-<tr><td>探测<strong>串口</strong>（<code>/dev/ttyUSB<em></code> / <code>ttyACM</em></code>）</td><td>端口号只有在真机上插了电台才知道</td></tr>
+<tr><td>探测<strong>串口</strong>（<code>/dev/ttyUSB*</code> / <code>ttyACM*</code>）</td><td>端口号只有在真机上插了电台才知道</td></tr>
 <tr><td>探测<strong>声卡</strong>（电台的 USB 声卡）</td><td>同上</td></tr>
 </tbody></table></div>
 <p><strong>首启不需要联网</strong>：上面几件事全在本机完成（写入口令、生成自签证书、探测串口与声卡）， 不下载任何东西。开机后 <code>mrrc-firstboot.service</code> 跑完会把自己标记成"已做"，之后不再重复 （<strong>没定型时不会标记</strong>，见下）。</p>
@@ -328,11 +329,11 @@ ip a show wlan0                                  # 拿到 IP 没</code></pre>
 <div class="table-scroll"><table>
 <thead><tr><th>检查</th><th>命令</th><th>说明</th></tr></thead><tbody>
 <tr><td>硬件在不在</td><td><code>rfkill list</code></td><td>显示 <code>Soft blocked: yes</code> → <code>rfkill unblock wifi</code>；<strong>看不到 wlan0 才往下查</strong></td></tr>
-<tr><td>驱动加载没</td><td>`lsmod \</td><td>grep mt76`</td><td>应有 <code>mt7663s</code> 与 <code>mt76_sdio</code>；没有就 <code>modprobe mt7663s</code></td></tr>
-<tr><td>固件加载成功没</td><td>`dmesg \</td><td>grep -i mt76`</td><td>有 <code>firmware</code> 失败字样 = 固件没加载上（本镜像带 4 个 mt7663 固件）</td></tr>
+<tr><td>驱动加载没</td><td><code>lsmod | grep mt76</code></td><td>应有 <code>mt7663s</code> 与 <code>mt76_sdio</code>；没有就 <code>modprobe mt7663s</code></td></tr>
+<tr><td>固件加载成功没</td><td><code>dmesg | grep -i mt76</code></td><td>有 <code>firmware</code> 失败字样 = 固件没加载上（本镜像带 4 个 mt7663 固件）</td></tr>
 <tr><td>网卡认出来没</td><td><code>iw dev</code></td><td>应列出 <code>wlan0</code></td></tr>
 <tr><td>扫描有结果没</td><td><code>nmcli device wifi list</code></td><td>空列表且 <code>dmesg</code> 里有 <code>mailbox write … failed: -110</code> → <strong>芯片楔死了</strong>，按右列重启；空列表但无报错 → 天线或信道问题</td></tr>
-<tr><td>芯片是否还活着</td><td>`dmesg \</td><td>grep -c "mailbox write"`</td><td>计数 &gt; 0 = 已楔死，<strong>重启</strong>（钉版固件实测软重启 47 秒即复位，见 §20.5）；连接期间别再选 5 GHz</td></tr>
+<tr><td>芯片是否还活着</td><td><code>dmesg | grep -c "mailbox write"</code></td><td>计数 &gt; 0 = 已楔死，<strong>重启</strong>（钉版固件实测软重启 47 秒即复位，见 §20.5）；连接期间别再选 5 GHz</td></tr>
 <tr><td>监管域</td><td><code>iw reg get</code></td><td>显示 <code>country 00</code> 时部分信道不可用；<code>iw reg set CN</code> 后重试</td></tr>
 </tbody></table></div>
 <p><strong>背景（决定你该查什么）</strong>：W103D 的无线是 <strong>MT7663S</strong>，WiFi 与<strong>蓝牙同一颗芯片</strong>，走 <strong>SDIO</strong> 而不是 USB。这块板的驱动是 ophub 专门适配的（上游 <strong>PR #3658 / #3659</strong>），所以 <strong>内核绝不能换</strong>——换通用内核 = <strong>静默丢 WiFi</strong>（见 §19 红线③）。</p>
@@ -358,7 +359,7 @@ ip a show wlan0                                  # 拿到 IP 没</code></pre>
 <div class="table-scroll"><table>
 <thead><tr><th>页面</th><th>地址</th><th>干什么</th></tr></thead><tbody>
 <tr><td><strong>引导页</strong></td><td><code>https://&lt;盒子IP&gt;:8888/setup</code></td><td>首次上线：设登录口令 + 从扫到的列表里选 Wi-Fi</td></tr>
-<tr><td><strong>设置页</strong></td><td><code>https://&lt;盒子IP&gt;:8888/settings</code></td><td><strong>盒子身份</strong>（名字 / mDNS / 当前地址 / 时区 / 重启）、<strong>网络体检</strong>、<strong>Wi-Fi</strong>（扫描 + 手输 SSID + 连）、<strong>有线口</strong>（DHCP / 静态）、<strong>公网入口</strong>（填呼号申请，见下）</td></tr>
+<tr><td><strong>设置页</strong></td><td><code>https://&lt;盒子IP&gt;:8888/settings</code></td><td><strong>盒子身份</strong>（名字 / mDNS / 当前地址 / 时区 / 重启）、<strong>网络体检与 DNS 修复</strong>、<strong>Wi-Fi</strong>（扫描 + 手输 SSID + 预存网络）、<strong>有线口</strong>（DHCP / 静态）、<strong>登录/系统口令</strong>、<strong>音频电平</strong>（RX/TX dB）、<strong>蓝牙遥控器</strong>、<strong>软件更新</strong>、<strong>公网入口</strong>（填呼号申请，见下）</td></tr>
 <tr><td>主界面</td><td><code>https://&lt;盒子IP&gt;:8888/</code></td><td>电台控制（平时用的那个）</td></tr>
 </tbody></table></div>
 <p><strong>引导窗口只在"盒子从未被用户设过口令"期间开放</strong>：首次开机它对你<strong>同一子网</strong>的请求免口令； 一旦设过一次口令（比如你在页面上改了，或者 <code>MRRC_WEB_PASSWORD</code> 已存在），<code>/setup</code> 就 <strong>302 跳到 <code>/settings</code></strong>，此后所有页面一律要登录。所以：</p>
@@ -373,10 +374,9 @@ ip a show wlan0                                  # 拿到 IP 没</code></pre>
 <li><strong>扫不到任何网络时页面会给一句提示</strong>（2026-10-17 起；以前是一片空白，看起来像“没点对”）。</li>
 </ol>
 <p><strong>「公网入口」面板（2026-10-17 新增）：</strong>填上呼号 → 点「申请公网入口」→ 状态行告诉你“已提交，等待批准”； 运维在门户批准后，<strong>盒子自己会接通</strong>（服务端每 30 s 轮一次），页面不用开着。接通后面板显示入口地址 （<code>https://&lt;label&gt;.mrrc.vlsc.net/</code>）。两条要记住的边界：<strong>改呼号 = 重新申请</strong>（旧入口不会自动迁移）； 已申请过的盒子按钮会变成「查询状态」—— 门户对同一呼号的重复申请是查重拒绝的（要换人或转移走申诉）。 联系人、批准码认领、隧道/证书细节仍在主界面 ☰ 菜单的「Cloud Hub」对话框里（§14）。</p>
-<p><strong>网页只监听 IPv4（盒子线的设计取舍）：</strong></p>
-<pre><code class="lang-bash">ss -ltn | grep 8888     # 0.0.0.0:8888  → IPv4 通、IPv6 不通
-                        # [::]:22       → SSH 两边都通</code></pre>
-<p>所以盒子就算拿到了全局 IPv6，<code>https://[&lt;它的IPv6&gt;]:8888</code> 也<strong>打不开</strong>（直连 IPv6 只能 SSH）。 想让它也听 IPv6，改一行就行（<code>::</code> 是 dual-stack，IPv4 照旧能连）：</p>
+<p><strong>网页默认已是双栈（1.29.31 起 <code>MRRC_WEB_HOST=::</code>）：</strong></p>
+<pre><code class="lang-bash">ss -ltn | grep 8888     # 应为 [::]:8888 → IPv4 / IPv6 都通</code></pre>
+<p>早期镜像（2026-10-12 那一批）只绑 <code>0.0.0.0:8888</code>，<code>https://[&lt;它的IPv6&gt;]:8888</code> 打不开。 现在的镜像默认已改成 <code>::</code>；旧盒子想启用 IPv6（也是 P2P 直连的 IPv6 前提），改一行即可：</p>
 <pre><code class="lang-bash">sed -i 's/^MRRC_WEB_HOST=.*/MRRC_WEB_HOST=::/' /opt/mrrc_modern/env/mrrc.env
 systemctl restart mrrc-modern
 ss -ltn | grep 8888     # 现在应是 [::]:8888</code></pre>
@@ -400,17 +400,17 @@ aplay -l                            # 播放设备（TX）</code></pre>
 <p>电台侧 TOT 管「物理上不许一直发」，服务端 <code>MRRC_PTT_MAX_TX_SECONDS</code>（本镜像默认 <code>120</code>）管 「远端会话断了也要松键」——两个都开才完整。操作指南里那份带截图的步骤见 <code>docs/OPERATION_GUIDE.md</code> §0.6.3。</p>
 <figure style="margin: 2rem 0"><a href="../images/W103D/web/w103d-desk.jpg" target="_blank" rel="noopener"><img src="../images/W103D/web/w103d-desk.jpg" alt="台面：盒子与电台各占一角" loading="lazy" style="max-width: 100%; max-height: 70vh; width: auto; height: auto; display: block; margin: 0 auto; border: 1px solid var(--border, #2a2a2a); border-radius: 12px"></a><figcaption style="text-align: center; color: var(--text-muted, #888); font-size: 0.82rem; margin-top: 0.65rem">台面：盒子与电台各占一角</figcaption></figure>
 <h2 id="11-选机型">11. 选机型</h2>
-<pre><code class="lang-bash">mrrc-radio list        # 15 个型号，带 ✅已验证 / ⚠实验性</code></pre>
-<p>已验证的三个：<code>ft710</code>、<code>ic7300</code>、<code>ic7300mk2</code>。其余 8 个是实验性（默认只收不发，见下）。</p>
+<pre><code class="lang-bash">mrrc-radio list        # 18 个型号，带 ✅已验证 / ⚠实验性</code></pre>
+<p>已验证的四个：<code>ft710</code>、<code>ic7300</code>、<code>ic7300mk2</code>、<code>ft991a</code>。其余 14 个是实验性 （<code>ic705</code> <code>ic7610</code> <code>ic7760</code> <code>ftdx10</code> <code>ftdx101d</code> <code>ftdx101mp</code> <code>ftx1</code> <code>ft891</code> <code>g7250</code> <code>g90</code> <code>ts590</code> <code>ts450</code> <code>sunsdr2dx</code> <code>flex</code>；默认只收不发，见下）。</p>
 <figure style="margin: 2rem 0"><a href="../images/W103D/web/w103d-setup.jpg" target="_blank" rel="noopener"><img src="../images/W103D/web/w103d-setup.jpg" alt="界面上的「连接设置」：机型与收发音频设备的图形入口" loading="lazy" style="max-width: 100%; max-height: 70vh; width: auto; height: auto; display: block; margin: 0 auto; border: 1px solid var(--border, #2a2a2a); border-radius: 12px"></a><figcaption style="text-align: center; color: var(--text-muted, #888); font-size: 0.82rem; margin-top: 0.65rem">界面上的「连接设置」：机型与收发音频设备的图形入口</figcaption></figure>
 <pre><code class="lang-bash">mrrc-radio use ft710                          # 自动探测串口 → 写配置 → 重启服务
 mrrc-radio use ic7300 --port /dev/ttyACM0     # 或者你直接指定端口
 mrrc-radio show                               # 核对当前生效的配置</code></pre>
 <p><code>use</code> 做了四件事：<strong>停服务 → 探测串口（真发包问电台）→ 写配置 → 起服务</strong>。 所以它需要电台是开机状态。</p>
 <blockquote><p><strong>换机型时旧串口会被自动清掉。</strong> FT-710 是 <code>ttyUSB0/1</code>、IC-7300 是 <code>ttyACM0</code>—— 留着上一个型号的串口等于配了一条<strong>没有报错的死链路</strong>。</p></blockquote>
-<h3 id="关于-8-个实验性机型-重要">关于 8 个实验性机型（重要）</h3>
-<p><code>ic705</code> <code>ic7610</code> <code>ic7760</code> <code>ftdx10</code> <code>ftdx101d</code> <code>ftdx101mp</code> <code>ftx1</code> <code>ft891</code> —— 这些机型的指令表来自 Hamlib 与设备手册，<strong>不是真机实测</strong>。默认<strong>只收不发</strong>。</p>
-<p>（在镜像里看得出来：这三个已验证机型的 profile <strong>根本不写</strong> <code>MRRC_ALLOW_UNVERIFIED_TX</code> 这一行， 而那 8 个都显式写着 <code>=0</code>——默认是安全的，要发射得主动改。）</p>
+<h3 id="关于-14-个实验性机型-重要">关于 14 个实验性机型（重要）</h3>
+<p><code>ic705</code> <code>ic7610</code> <code>ic7760</code> <code>ftdx10</code> <code>ftdx101d</code> <code>ftdx101mp</code> <code>ftx1</code> <code>ft891</code> <code>g7250</code> <code>g90</code> <code>ts590</code> <code>ts450</code> <code>sunsdr2dx</code> <code>flex</code> —— 这些机型的指令表来自 Hamlib、设备手册或协议分析， <strong>没有全部完成真机验收</strong>。默认<strong>只收不发</strong>。</p>
+<p>（在镜像里看得出来：已验证机型的 profile <strong>根本不写</strong> <code>MRRC_ALLOW_UNVERIFIED_TX</code> 这一行， 实验机型默认把发射门禁关着——默认是安全的，要发射得主动开。设置页「实验机型的发射」 可以现场开启并对全盒子生效，改完立即生效、不需要重启；关闭不需要确认。）</p>
 <p>理由（AD-019）：在没有实测过的频率/功率语义上发射，对电台和天线都不好。</p>
 <p>要发射必须显式开门：</p>
 <pre><code class="lang-bash">vi /opt/mrrc_modern/env/mrrc.env      # 加一行 MRRC_ALLOW_UNVERIFIED_TX=1
@@ -423,7 +423,7 @@ ssh root@&lt;盒子IP&gt; 'bash /tmp/verify.sh'</code></pre>
 <div class="table-scroll"><table>
 <thead><tr><th>项</th><th>查什么</th></tr></thead><tbody>
 <tr><td>1/12</td><td><strong>有线网络</strong>（<code>nmcli device status</code>）</td></tr>
-<tr><td>2/12</td><td><strong>电台串口</strong>（<code>/dev/ttyUSB<em></code> / <code>ttyACM</em></code>）</td></tr>
+<tr><td>2/12</td><td><strong>电台串口</strong>（<code>/dev/ttyUSB*</code> / <code>ttyACM*</code>）</td></tr>
 <tr><td>3/12</td><td><strong>电台 USB 声卡</strong>（<code>arecord -l</code>）</td></tr>
 <tr><td>4/12</td><td>Python 与依赖</td></tr>
 <tr><td>5/12</td><td>服务在跑</td></tr>
@@ -461,6 +461,11 @@ ssh root@&lt;盒子IP&gt; 'bash /tmp/verify.sh'</code></pre>
 <tr><td><code>MRRC_RECORDINGS_MIN_FREE_MB</code></td><td>剩余空间低于此值（默认 200）<strong>拒绝开始</strong>录音；<code>0</code> 关闭。只拒绝、从不删除已有录音</td></tr>
 <tr><td><code>MRRC_ATR1000_HOST</code> / <code>MRRC_ATR1000_PORT</code></td><td>ATR-1000 天调的地址（§15）</td></tr>
 <tr><td><code>MRRC_SESSION_METRICS_INTERVAL_S</code></td><td>会话遥测上报间隔（默认 300 秒，<code>0</code>=关）</td></tr>
+<tr><td><code>MRRC_P2P</code></td><td>P2P 直连 agent 开关（默认 on；<code>0</code> 关闭，账户页/<code>/api/p2p</code> 回到中转）</td></tr>
+<tr><td><code>MRRC_P2P_STATIC_IPV4</code></td><td>路由器手动端口转发时上报的 <code>ipv4_static</code> 公网 IPv4（无 UPnP 时用）</td></tr>
+<tr><td><code>MRRC_SDR</code> / <code>MRRC_SDR_PASSWORD</code></td><td><code>/sdr</code> 独立 SDR 接收机开关 / 口令（空 = 关闭）</td></tr>
+<tr><td><code>MRRC_NANO</code> / <code>MRRC_NANO_PORT</code></td><td><code>/Nano</code> NanoVNA 天线诊断台开关 / 串口（默认自动发现）</td></tr>
+<tr><td><code>MRRC_LOCAL_SPEAKER_DEVICE</code></td><td>可选：本机 ALSA/蓝牙 A2DP 扬声器（默认关闭）</td></tr>
 </tbody></table></div>
 <p><strong>常用场景：</strong></p>
 <pre><code class="lang-bash"># 给朋友开一个"只能听"的入口
@@ -496,6 +501,19 @@ systemctl restart mrrc-modern      # 判定：journalctl -u mrrc-modern | grep -
 <p>之后用 <code>https://&lt;呼号&gt;.mrrc.vlsc.net/</code> 访问（例：<code>https://bg1sb.mrrc.vlsc.net/</code>）。</p>
 <figure style="margin: 2rem 0"><a href="../images/W103D/web/w103d-hub.jpg" target="_blank" rel="noopener"><img src="../images/W103D/web/w103d-hub.jpg" alt="公网入口：手机上用呼号域名打开" loading="lazy" style="max-width: 100%; max-height: 70vh; width: auto; height: auto; display: block; margin: 0 auto; border: 1px solid var(--border, #2a2a2a); border-radius: 12px"></a><figcaption style="text-align: center; color: var(--text-muted, #888); font-size: 0.82rem; margin-top: 0.65rem">公网入口：手机上用呼号域名打开</figcaption></figure>
 <p><strong>两条 PTT 防线互相独立，都要在</strong>：防线①＝会话活性闸门（公网必经），防线②＝时长上限（<code>MRRC_PTT_MAX_TX_SECONDS</code>）。 公网路径下 NAT 掉表、换 Wi-Fi、静默丢包都不会产生"断线"，只有这两条能兜住。</p>
+<h3 id="14-1-p2p-直连-1-29-31-起">14.1 P2P 直连（1.29.31 起）</h3>
+<p>Cloud Hub 入口走「浏览器 → Hub → frpc 隧道 → 盒子」；<strong>P2P 直连</strong>给实时通道加了一条不经过隧道的路：</p>
+<p>（镜像默认 <code>MRRC_WEB_HOST=::</code> 双栈），或你手动端口转发后用 <code>MRRC_P2P_STATIC_IPV4</code> 报上的 <code>ipv4_static</code>。CGNAT/私网地址会被 Hub 拒绝。</p>
+<p><code>&lt;呼号&gt;.mrrc.vlsc.net</code> 与 <code>&lt;呼号&gt;-p2p.mrrc.vlsc.net</code>；私钥只在盒子，证书装好后自动重新登记并重启。</p>
+<p>通过后写 <code>&lt;呼号&gt;-p2p.mrrc.vlsc.net</code> 的 A/AAAA 记录（TTL 600）。</p>
+<p>60 s 冷却；令牌走 <code>Sec-WebSocket-Protocol: mrrc-token.&lt;token&gt;</code>，不进 URL）； Android 手机版/车机版与 iOS 客户端同样先探直连 baseUrl，再切通道，失败回落入口。</p>
+<ol>
+<li>盒子每 30 s 上报候选：路由器 UPnP 开出的 <code>ipv4_upnp</code>、网卡上的公网 <code>ipv6</code></li>
+<li>盒子向 Hub 申请每实例 Let's Encrypt 证书：SAN 同时覆盖</li>
+<li>Hub 对候选 IP:port 做真 TLS（按直连名验证书）并读 <code>/api/health</code>（200/401 都算活着），</li>
+<li>登录后的网页读 <code>GET /api/p2p</code>，5 路 WebSocket 先连直连地址（3 s 超时/失败立即回落原入口，</li>
+</ol>
+<p><strong>不成立也不影响中转</strong>：旧客户端、老盒子、没有 UPnP/公网 IPv6/端口转发的网络仍走 Hub 入口。 盒子侧 <code>MRRC_P2P=0</code> 可关；Hub 侧 <code>--p2p off</code> 会清理所有 <code>*-p2p</code> DNS 记录。直连端口就是盒子的 <code>8888</code>，同样要求登录与令牌。Hub 对探测/上报有 300 s 宽限，盒子 1.29.33 热修在 <code>/p2p/report</code> 单次超时时保留上次已验证的直连 URL；链路丢包仍会导致偶发超时，客户端会自动回落中转。</p>
 <h2 id="15-天调-atr-1000-可选">15. 天调 ATR-1000（可选）</h2>
 <p>盒子支持 ATR-1000 自动天调。配好地址就能用：</p>
 <pre><code class="lang-bash">cat &gt;&gt; /opt/mrrc_modern/env/mrrc.env &lt;&lt;'EOF'
@@ -508,7 +526,8 @@ systemctl restart mrrc-modern</code></pre>
 <p><strong>日志：</strong></p>
 <pre><code class="lang-bash">journalctl -u mrrc-modern -n 100 --no-pager     # 服务日志
 tail -f /opt/mrrc_modern/logs/server-stdout.log # 服务 stdout</code></pre>
-<p><strong>升级：</strong></p>
+<p><strong>页面升级（推荐）：</strong> <code>https://&lt;盒子IP&gt;:8888/settings</code> → <strong>软件更新</strong>（1.28.2 起；镜像 1.29.31 已带）： 检查、下载、校验、备份、覆盖、重启；发射中拒绝升级，配置/录音/记忆频道不动，新版本 90 秒内不应答 自动回滚。当前盒子线是 <strong>1.29.33 · FP118</strong>（2026-12-22 热修，requires 1.29.31）。</p>
+<p><strong>命令行升级：</strong></p>
 <pre><code class="lang-bash">MRRC_UPDATE_SRC=&lt;git url 或本地目录&gt; mrrc-update</code></pre>
 <p>只做四件事：拉代码 → 装依赖 → 盖版本号（<code>version.txt</code>/<code>VERSION</code>）→ 重启。<strong>配置不会被碰。没有自动回滚</strong>——升级前先备份（下面）。</p>
 <blockquote><p><strong>热升级只换代码，不装 systemd 单元。</strong> 服务层（<code>mrrc-service-layer.sh</code>）里的单元和 系统集成只有镜像构建时装：<code>mrrc-box-helper</code>（设置页的 Wi-Fi/系统面板）、<code>mrrc-localctl</code> （蓝牙遥控器）、<code>mrrc-cpufreq</code>（锁频）、<code>mrrc-logrotate.timer</code>（日志轮转）。升级前就 没有它们的盒子，升级后仍然没有 —— 表现是 <code>/api/box/status</code> 报 <code>helper_available: false</code>、 设置页那几个按钮是灰的。要补就按 <code>packaging/common/mrrc-service-layer.sh</code> 里的单元原文 手装一次（并把 <code>RuntimeDirectory=mrrc</code> 加进 <code>mrrc-modern.service</code>，否则 <code>/run/mrrc</code> 建不出来）， 然后 <code>daemon-reload</code> + <code>enable --now</code>。</p></blockquote>
@@ -573,16 +592,16 @@ bash /tmp/verify.sh         # §12 那份</code></pre>
 <tr><td>网页只转圈</td><td>换 <code>https://</code>（不是 http）</td><td>端口 8888 + 自签证书警告要放行</td></tr>
 <tr><td>手机按 PTT 没反应</td><td>地址栏是不是 <code>https://</code></td><td>HTTP 下浏览器不给麦克风权限</td></tr>
 <tr><td>没有网口地址</td><td><code>nmcli device status</code></td><td>换网线/换口；路由器 DHCP</td></tr>
-<tr><td><strong>扫描列表是空的 / 页面列不出 Wi-Fi</strong></td><td>`dmesg \</td><td>grep -c "mailbox write"`</td><td>计数 &gt; 0 = 无线芯片已楔死（多半是连过 5 GHz）→ 重启盒子</td></tr>
+<tr><td><strong>扫描列表是空的 / 页面列不出 Wi-Fi</strong></td><td><code>dmesg | grep -c "mailbox write"</code></td><td>计数 &gt; 0 = 无线芯片已楔死（多半是连过 5 GHz）→ 重启盒子</td></tr>
 <tr><td><strong>Wi-Fi 连上去了但没网</strong></td><td><code>ip route</code> 看默认路由走哪个口；<code>ping &lt;网关&gt;</code></td><td><strong>别用 5 GHz</strong>：能关联、能拿地址，但数据面不通（§20.5）；只连 2.4 GHz</td></tr>
-<tr><td><strong>IPv6 直连打不开网页</strong></td><td>`ss -ltn \</td><td>grep 8888`</td><td>盒子线的网页只绑 <code>0.0.0.0</code>（IPv4）；想听 IPv6 就把 <code>MRRC_WEB_HOST</code> 改成 <code>::</code>（§9.8）</td></tr>
+<tr><td><strong>IPv6 直连打不开网页</strong></td><td><code>ss -ltn</code>（看 8888 端口）</td><td>1.29.31 起镜像默认绑 <code>::</code>（<code>[::]:8888</code>）；旧镜像或手工改过 <code>MRRC_WEB_HOST</code> 的，按 §9.8 改回 <code>::</code></td></tr>
 <tr><td><strong>公网 <code>w103d.vlsc.net</code> 指向的地址不对</strong></td><td><code>dig +short AAAA w103d.vlsc.net @223.5.5.5</code> 与盒子实际 IPv6 对比</td><td>镜像里<strong>没有</strong> DDNS 组件（<code>/opt/w103d-ddns</code>）；重刷后 machine-id 变 → IID 变，记录就陈旧了</td></tr>
-<tr><td>没有串口</td><td><code>ls /dev/ttyUSB<em> /dev/ttyACM</em></code></td><td>USB 线；<strong>FT-710 要插上方 Enhanced 口</strong>；电台菜单 <code>MOD SOURCE = USB</code></td></tr>
+<tr><td>没有串口</td><td><code>ls /dev/ttyUSB* /dev/ttyACM*</code></td><td>USB 线；<strong>FT-710 要插上方 Enhanced 口</strong>；电台菜单 <code>MOD SOURCE = USB</code></td></tr>
 <tr><td>有串口但连不上</td><td><code>mrrc-radio show</code> 的串口对不对</td><td><code>mrrc-radio use &lt;model&gt; --port /dev/ttyXXX</code></td></tr>
 <tr><td>没声音</td><td><code>arecord -l</code> 有没有电台声卡</td><td>换线/换口；服务日志里的 PyAudio 设备列表</td></tr>
-<tr><td><strong>声音卡顿/断续、听一会儿就没了</strong></td><td><code>cat /proc/asound/card1/stream0</code>（看 Capture 是不是 <code>Status: Stop</code>）；`journalctl -u mrrc-modern \</td><td>grep -i "capture stalled"`</td><td>采集缓冲溢出后<strong>静默停摆</strong>（本机 ALSA 只给 1–2 个 20 ms 周期）。服务会自己重开并把原因写进日志；若反复出现，把 <code>MRRC_RX_BUFFER_MS</code> 调大（§13）</td></tr>
-<tr><td>瀑布图是合成谱（S 表）</td><td><code>ls -l /opt/mrrc_modern/vendor/ftdi/</code>；<code>ls -l /etc/udev/rules.d/99-mrrc-ftdi.rules</code></td><td>缺 FTDI 库，或没插 Enhanced 口（`cat /sys/bus/usb/devices/*/idProduct \</td><td>grep 601c<code>）；<strong>或 udev 规则缺失</strong> —— 真 FFT 要服务用户 </code>mrrc<code> 能写那个 USB 节点，判定：</code>sudo -u mrrc test -w /dev/bus/usb/001/00N &amp;&amp; echo ok`</td></tr>
-<tr><td><strong>能上网却解析不了域名</strong>（<code>ping IP</code> 通、<code>ping 域名</code> 卡 5 秒后失败；软件更新与公网入口一起坏）</td><td><code>ls -l /etc/resolv.conf</code> 应是 <code>-&gt; ../run/systemd/resolve/stub-resolv.conf</code>；`resolvectl status \</td><td>head -3<code> 不应出现 </code>resolv.conf mode: foreign`</td><td><strong>构建期把构建机的 <code>/etc/resolv.conf</code> 烤进了镜像</strong>（2026-10-25 MRRC-BG1SB：Docker Desktop 的 <code>192.168.65.7</code>）。2026-10-25 之后的镜像已修，升级也会自动修（<code>linux/fix_resolv_conf.sh</code> + <code>mrrc-update</code>）。<strong>手工三行</strong>（root）：<code>cp -a /etc/resolv.conf /etc/resolv.conf.mrrc-bak</code> → <code>ln -sfn ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf</code> → <code>systemctl try-restart systemd-resolved</code>；然后 `resolvectl status \</td><td>head -3<code> 应为 </code>mode: stub`</td></tr>
+<tr><td><strong>声音卡顿/断续、听一会儿就没了</strong></td><td><code>cat /proc/asound/card1/stream0</code>（看 Capture 是不是 <code>Status: Stop</code>）；<code>journalctl -u mrrc-modern | grep -i "capture stalled"</code></td><td>采集缓冲溢出后<strong>静默停摆</strong>（本机 ALSA 只给 1–2 个 20 ms 周期）。服务会自己重开并把原因写进日志；若反复出现，把 <code>MRRC_RX_BUFFER_MS</code> 调大（§13）</td></tr>
+<tr><td>瀑布图是合成谱（S 表）</td><td><code>ls -l /opt/mrrc_modern/vendor/ftdi/</code>；<code>ls -l /etc/udev/rules.d/99-mrrc-ftdi.rules</code></td><td>缺 FTDI 库，或没插 Enhanced 口（<code>cat /sys/bus/usb/devices/*/idProduct | grep 601c</code>）；<strong>或 udev 规则缺失</strong> —— 真 FFT 要服务用户 <code>mrrc</code> 能写那个 USB 节点，判定：<code>sudo -u mrrc test -w /dev/bus/usb/001/00N &amp;&amp; echo ok</code></td></tr>
+<tr><td><strong>能上网却解析不了域名</strong>（<code>ping IP</code> 通、<code>ping 域名</code> 卡 5 秒后失败；软件更新与公网入口一起坏）</td><td><code>ls -l /etc/resolv.conf</code> 应是 <code>-&gt; ../run/systemd/resolve/stub-resolv.conf</code>；<code>resolvectl status | head -3</code> 不应出现 <code>resolv.conf mode: foreign</code></td><td><strong>构建期把构建机的 <code>/etc/resolv.conf</code> 烤进了镜像</strong>（2026-10-25 MRRC-BG1SB：Docker Desktop 的 <code>192.168.65.7</code>）。2026-10-25 之后的镜像已修，升级也会自动修（<code>linux/fix_resolv_conf.sh</code> + <code>mrrc-update</code>）。<strong>手工三行</strong>（root）：<code>cp -a /etc/resolv.conf /etc/resolv.conf.mrrc-bak</code> → <code>ln -sfn ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf</code> → <code>systemctl try-restart systemd-resolved</code>；然后 <code>resolvectl status | head -3</code> 应为 <code>mode: stub</code></td></tr>
 <tr><td><strong>Cloud Hub 显示"已连接"但公网 502</strong></td><td><code>verify.sh</code> 第 8、9 项</td><td>多半 <code>fleet/frpc</code> 缺失（<code>connect()</code> 会返回 <code>tunnel_started:false</code>）</td></tr>
 <tr><td>公网证书报错</td><td><code>verify.sh</code> 第 7 项</td><td><code>EnvironmentFile</code> 与 <code>MRRC_CONFIG_FILE</code> 必须指向<strong>同一个文件</strong>（设计 D-11）</td></tr>
 <tr><td>服务反复重启</td><td><code>journalctl -u mrrc-modern -n 100</code></td><td>Python traceback；核对机型与串口</td></tr>
@@ -625,14 +644,14 @@ systemctl reboot</code></pre>
 <p>那一晚在一台刚刷好的 1.26.0 盒子上把无线这条路从头走到尾，结论如下 （<strong>局域网配网页的扫→选→连全链路真机跑通</strong>，每条都有可复现的命令）：</p>
 <div class="table-scroll"><table>
 <thead><tr><th>事实</th><th>证据</th></tr></thead><tbody>
-<tr><td><strong>钉版固件确实装上了</strong></td><td><code>dmesg</code> 打 <code>N9 Firmware Version: 7663mp1827, Build Time: 20210308205639</code>；`dpkg-divert --list \</td><td>grep mt7663<code> 有记录；</code>sha256sum<code> = </code>223f73f1…`</td></tr>
+<tr><td><strong>钉版固件确实装上了</strong></td><td><code>dmesg</code> 打 <code>N9 Firmware Version: 7663mp1827, Build Time: 20210308205639</code>；<code>dpkg-divert --list | grep mt7663</code> 有记录；<code>sha256sum</code> = <code>223f73f1…</code></td></tr>
 <tr><td><strong>2.4 GHz 全绿</strong>（<code>CMCC-cnham</code>，ch11）</td><td>关联 → DHCP <code>192.168.1.217</code> → 网关 <code>192.168.1.1</code> 通 → 外网通 → 拿到全局 IPv6 → <code>NTPSynchronized=yes</code>；全程 <code>mailbox 报错 0 / MCU 超时 0</code></td></tr>
 <tr><td><strong>5 GHz（ch149）会拖死芯片</strong></td><td>关联成功、DHCP 地址也拿到了，但<strong>网关不通</strong>（数据面死）；约 100 秒后 <code>Message 000500c0 (seq 7) timeout</code> 开始，接着 <code>W103D mailbox write … failed: -110</code> 连续出现 → 扫描从此返回空表</td></tr>
 <tr><td><strong>扫描本身没问题</strong></td><td>芯片健康时一次 <code>nmcli … wifi list --rescan yes</code> 列出 11 个网络，扫完再查 <code>mailbox 报错</code> 仍然是 <code>0</code></td></tr>
 <tr><td><strong><code>/settings</code> 扫→选→连全链路跑通</strong></td><td>服务端日志：<code>box: switching to WiFi 'CMCC-cnham'</code> + <code>POST /api/box/wifi 200</code> + 两次 <code>GET /api/box/wifi/status 200</code>；NM 落地 <code>CMCC-cnham.nmconnection</code>（<strong>0600</strong>、<code>autoconnect=yes</code>）</td></tr>
 <tr><td><strong>软重启能复位</strong>（修订老结论）</td><td>老结论“必须断电”来自 2020 版固件时代；钉版 2021 下 <code>systemctl reboot</code> 后 <strong>47 秒</strong>回来，固件重新加载、报错归零、扫描恢复</td></tr>
-<tr><td><strong>网页只听 IPv4</strong></td><td>`ss -ltn \</td><td>grep 8888<code> = </code>0.0.0.0:8888<code>（无 </code>[::]:8888<code>）；</code>nc -6 &lt;盒子IPv6&gt; 8888<code> = CLOSED，而 </code>[::]:22` 的 SSH 通</td></tr>
-<tr><td><strong>镜像里没有 DDNS 组件</strong></td><td><code>ls /opt/w103d-ddns</code> 不存在、`systemctl list-timers \</td><td>grep ddns<code> 为空 → </code>w103d.vlsc.net<code> 的 AAAA 不会跟着新 IPv6 走（老盘那份是手工装的，实现计划见 </code>docs/superpowers/plans/2026-10-11-w103d-ddns.md`）</td></tr>
+<tr><td><strong>网页只听 IPv4（历史旧镜像）</strong></td><td><code>ss -ltn</code> 看 8888 端口 = <code>0.0.0.0:8888</code>（无 <code>[::]:8888</code>）；<code>nc -6 &lt;盒子IPv6&gt; 8888</code> = CLOSED，而 <code>[::]:22</code> 的 SSH 通。<strong>1.29.31 起默认已是 <code>[::]:8888</code></strong></td></tr>
+<tr><td><strong>镜像里没有 DDNS 组件</strong></td><td><code>ls /opt/w103d-ddns</code> 不存在、<code>systemctl list-timers | grep ddns</code> 为空 → <code>w103d.vlsc.net</code> 的 AAAA 不会跟着新 IPv6 走（老盘那份是手工装的，实现计划见 <code>docs/superpowers/plans/2026-10-11-w103d-ddns.md</code>）</td></tr>
 <tr><td><strong>扫描空表时页面不给提示</strong></td><td><code>GET /api/box/wifi</code> 返回 200 + <code>{"networks":[]}</code>，页面渲染空白列表（无错误文案）——已知小缺陷</td></tr>
 </tbody></table></div>
 <p><strong>一句排障口诀</strong>：扫描空 → 先看 <code>dmesg | grep -c "mailbox write"</code>；<strong>&gt; 0 就重启</strong>（软重启即可）， 并回想刚才是哪条 SSID（连过 5 GHz 就是这个下场）；<strong>列表正常但一条不连</strong> → 看是不是真没信号。</p>

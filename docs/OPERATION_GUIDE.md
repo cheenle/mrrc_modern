@@ -1,6 +1,6 @@
 # MRRC Web 遥控 — 操作指南
 
-> 适用于当前 MRRC Modern 界面（**基线 v1.28.x**；**权威版本号是安装目录里的 `version.txt`** —— 菜单底部那个 `v1.0` 是前端资源串，见 §0.10）。支持 Yaesu FT-710、Icom IC-7300 / IC-7300MK2（另含 IC-705 / IC-7610 / IC-7760 预览配置）与 Yaesu SDR 机型族 FTDX10 / FTDX101D / FTDX101MP / FTX-1F / FT-891（实验性、默认只收不发，`MRRC_ALLOW_UNVERIFIED_TX=1` 解锁；这些机型无真机频谱源，界面用 S 表合成频谱。**FT-891 另有两个例外**：USB 口只做 CAT、不带 USB 声卡，音频须外接接口到 DATA/ACC 口并在设置里显式选设备；无内置天调，界面不显示 ATU 键，TUNE 发载波供外接天调调谐）。本文档逐项说明界面上每一个按钮、滑杆、下拉框的功能与用法，编号与文末插图（图 1 主界面、图 2 菜单）中的琥珀色序号一一对应。云端接入见 §0.9，版本与更新见 §0.10。
+> 适用于当前 MRRC Modern 界面（**基线 v1.29.x**；**权威版本号是安装目录里的 `version.txt`** —— 菜单底部那个 `v1.0` 是前端资源串，见 §0.10）。支持 Yaesu FT-710、Icom IC-7300 / IC-7300MK2 / IC-705 / IC-7610 / IC-7760、Yaesu ASCII-CAT 族 FTDX10 / FTDX101D / FTDX101MP / FTX-1F / FT-891 / FT-991A、Xiegu G7250 / G90、Kenwood TS-590S / TS-450SAT、Expert Electronics SunSDR2 DX 与 FlexRadio SmartSDR / SCU-LAN10（除 FT-710 / IC-7300 / IC-7300MK2 / FT-991A 外，其余机型为实验性，默认只收不发，可用 `MRRC_ALLOW_UNVERIFIED_TX=1` 或盒子设置页「实验机型的发射」解锁；无真机频谱源的机型界面用 S 表合成频谱）。本文档逐项说明界面上每一个按钮、滑杆、下拉框的功能与用法，编号与文末插图（图 1 主界面、图 2 菜单）中的琥珀色序号一一对应。云端接入与 P2P 直连见 §0.9，版本与更新见 §0.10。
 
 ---
 
@@ -8,8 +8,8 @@
 
 | 步骤 | 说明 |
 | ------ | ------ |
-| 1. 启动服务 | 在电台电脑上运行 `python server.py`（或 Windows 安装版/桌面启动器），服务默认监听 `0.0.0.0:8888`，HTTPS 优先（首次运行自动生成自签名证书）。 |
-| 2. 打开页面 | 手机/电脑浏览器访问 `https://<服务器IP>:8888`。**两处都写 `https://`** —— 服务只为 TLS 监听，同一端口的明文 HTTP 不应答（v1.24.5 的"装完黑屏"正是这么来的：启动器把人送到 `https://`，而服务器退回了 `http://`）。自签名证书首次会警告一次，点「继续」即可。默认监听所有接口（`MRRC_WEB_HOST=0.0.0.0`），所以局域网内直接用 IP 就能打开；只想本机可达就把它改回 `127.0.0.1`。iPhone 上建议用 Safari 并「添加到主屏幕」以获得 PWA 全屏体验。 |
+| 1. 启动服务 | 在电台电脑上运行 `python server.py`（或 Windows 安装版/桌面启动器），服务默认监听 `::`（双栈，8888 端口），HTTPS 优先（首次运行自动生成自签名证书）。 |
+| 2. 打开页面 | 手机/电脑浏览器访问 `https://<服务器IP>:8888`。**两处都写 `https://`** —— 服务只为 TLS 监听，同一端口的明文 HTTP 不应答（v1.24.5 的"装完黑屏"正是这么来的：启动器把人送到 `https://`，而服务器退回了 `http://`）。自签名证书首次会警告一次，点「继续」即可。默认监听所有接口（`MRRC_WEB_HOST=::`，IPv4/IPv6 双栈），所以局域网内直接用 IP 就能打开；只想本机可达就把它改回 `127.0.0.1`。iPhone 上建议用 Safari 并「添加到主屏幕」以获得 PWA 全屏体验。 |
 | 3. 登录 | 输入共享密码（服务启动时由 `MRRC_WEB_PASSWORD` 或安装向导设置），点 **Login**。成功后在 `mrrc_auth` Cookie（30 天有效）；密码错误返回 401，5 分钟内连续 5 次失败会触发 429 限流，需等待后再试。 |
 | 4. 建立连接 | 手机端：点顶栏 **⏻** 开始连接（见控件 5）；桌面端打开页面后自动连接。状态栏 ●Serial 变绿表示与电台的 CAT 串口已连通。 |
 
@@ -24,10 +24,11 @@
 服务器通过 `MRRC_RADIO_MODEL` 选择后端，前端会根据后端上报的 `capabilities` 自动调整可用控件。
 已注册的型号键（连接设置对话框的下拉列表与之一致）：
 
-- **完全支持**：`ft710`（Yaesu FT-710）、`ic7300`（Icom IC-7300）、`ic7300mk2`（IC-7300MK2）
-- **实验性（默认只收不发；盒子设置页「实验机型的发射」可现场开启、立即生效，命令行等价物是 `MRRC_ALLOW_UNVERIFIED_TX=1` + 重启）**：Icom CI-V 族 `ic705` / `ic7610` / `ic7760`；
-  Yaesu ASCII-CAT 族 `ftdx10` / `ftdx101d` / `ftdx101mp` / `ftx1`（FTX-1F）/ `ft891`（FT-891）；
-  **FlexRadio 族 `flex`**（FLEX-6300/6400/6500/6600/6700 与现行 8400/8600，一个键覆盖全族）
+- **硬件验收（4 个）**：`ft710`（Yaesu FT-710）、`ic7300`（Icom IC-7300）、`ic7300mk2`（IC-7300MK2）、`ft991a`（Yaesu FT-991A）
+- **实验性（14 个，默认只收不发；盒子设置页「实验机型的发射」可现场开启、立即生效，命令行等价物是 `MRRC_ALLOW_UNVERIFIED_TX=1` + 重启）**：
+  Icom CI-V 族 `ic705` / `ic7610` / `ic7760`；Yaesu ASCII-CAT 族 `ftdx10` / `ftdx101d` / `ftdx101mp` / `ftx1`（FTX-1F）/ `ft891`（FT-891）；
+  Xiegu `g7250` / `g90`；Kenwood `ts590` / `ts450`；`sunsdr2dx`（Expert Electronics SunSDR2 DX）；**FlexRadio 族 `flex`**
+  （FLEX-6300/6400/6500/6600/6700 与现行 8400/8600，一个键覆盖全族）
 
 **选型只有一条硬规矩（v1.28.6 起）**：连接设置里选中的机型会被**保留**，启动器的串口探测只填空、
 不会覆盖它 —— 在此之前任何不在旧白名单里的机型（FT-891 / FTX-1 / FTDX10 / IC-705 / 7610 / 7760）
@@ -358,16 +359,32 @@ MRRC_FTDI_LIB_DIR=vendor\ftdi\windows\bin\x64
 **出问题**：抽屉菜单 → **🐞 遇到问题** → 生成并上传诊断包（§6），答复发布在
 `https://www.vlsc.net/mrrc_modern/answers/`。
 
+### 0.9.1 P2P 直连（可选，2026-12 起）
+
+Cloud Hub 入口走「浏览器 → Hub → frpc 隧道 → 盒子」；**P2P 直连**让登录后的实时通道优先走盒子自己的公网入口
+（`https://<呼号>-p2p.mrrc.vlsc.net:8888`），失败立即回落 Cloud Hub 中转（3 s 超时 + 60 s 冷却；Android 手机/车机与 iOS 同样先探活再切 baseUrl）：
+
+1. 盒子每 30 s 上报候选：路由器 UPnP 开出的 `ipv4_upnp`、网卡上的公网 `ipv6`（镜像默认 `::` 双栈），
+   或手动端口转发后的 `MRRC_P2P_STATIC_IPV4`（`ipv4_static`）；CGNAT/私网会被 Hub 拒绝。
+2. Hub 给每实例签发 Let's Encrypt 证书（SAN 同时含入口名与 `<呼号>-p2p.mrrc.vlsc.net`；私钥只在盒子），
+   对候选 IP:port 做真 TLS（按直连名校验）+ `/api/health` 探测（200/401 均算活着），通过后写 `*-p2p` 的 A/AAAA（TTL 600）。
+3. 客户端读 `GET /api/p2p` 拿到已验证 URL；浏览器 WS 用 `Sec-WebSocket-Protocol: mrrc-token.<token>`（令牌不进 URL）。
+4. 旧客户端/老盒子/无 UPnP·公网 IPv6·端口转发的网络全部继续中转；盒子 `MRRC_P2P=0` 或 Hub `--p2p off` 可整体关闭并清 DNS。
+5. Hub 对探测/上报保留 300 s 宽限；盒子 1.29.33 热修在 `/p2p/report` 超时时保留上次已验证 URL。物理链路丢包仍可能造成偶发超时，客户端自动回落。
+
 ## 0.10 版本与更新
 
 - **真实版本号**：安装目录里的 `version.txt`（Windows 默认 `C:\Program Files\MRRC Modern\`，
   macOS 在 `MRRC Modern.app/Contents/Resources/`）；诊断包里也带一份。
   **抽屉菜单底部那行**（形如 `FT-710 v1.0`）里的 `v1.0` 是**前端资源串**，既不是发布版本也不是电台固件版本 ——
   报版本时别拿它当依据。
-- **应用能查新版，但还不能自己装**：服务端有只读的 `GET /api/update/check`，拿运行版本与站点上的
-  `latest.json` 比对，只回答「有没有更新」，**不下载、不写任何文件**；**界面上目前没有升级按钮** ——
-  升级器会改动它运行的机器，所以要么完整要么不做，不做半成品。
-- **升级怎么做**：到 <https://www.vlsc.net/mrrc_modern/> 下载对应平台的安装包**覆盖安装**一次即可。
+- **桌面应用能查新版**：服务端有只读的 `GET /api/update/check`，拿运行版本与站点上的
+  `latest.json` 比对，只回答「有没有更新」，**不下载、不写任何文件**；桌面界面目前没有升级按钮 ——
+  升级器会改动它运行的机器，所以要么完整要么不做，不做半成品。（当前桌面版 v1.29.32，Android 手机版/车机版 v1.1.47。）
+- **盒子（W103D / 树莓派）可以在页面里升级**：1.28.2 起 `设置 → 软件更新` 会检查、下载、校验、备份、覆盖、重启；
+  发射中拒绝升级，配置/录音/记忆频道不动，新版本 90 秒内不应答自动回滚。当前盒子对外镜像 **1.29.31**，
+  盒子线最新 **1.29.33 · FP118**（2026-12-22 热修）。
+- **桌面升级怎么做**：到 <https://www.vlsc.net/mrrc_modern/> 下载对应平台的安装包**覆盖安装**一次即可。
   配置、证书、录音都在**用户数据目录**（Windows `%LOCALAPPDATA%\MRRC-Modern`，
   macOS `~/Library/Application Support/MRRC-Modern`），不在安装目录里，所以覆盖安装不会动它们。
   想彻底重来见 §6.2。
@@ -540,7 +557,7 @@ MRRC_FTDI_LIB_DIR=vendor\ftdi\windows\bin\x64
 | 60 | WF H 滑杆 | **瀑布图高度**（30–200 px，默认 45）：与 Spec H 一起决定频谱区在屏幕上占多少 | 同上（`wfHeight`） |
 | 61 | RF Gain 滑杆 | 电台射频增益（CAT `RG` 0–255 映射为 0–100%）：调低可防强信号过载削波 | 拖动实时显示，**松手生效**下发电台 |
 | 62 | Mic 滑杆 | 电台侧麦克风增益（CAT `MIC`/`MG`，0–100）：控制 TX 语音进入电台的输入电平 | 松手生效并写入 Cookie；每次重连后若与电台实际值不同会自动回推 |
-| 63 | 🎙 Vol 滑杆 | **浏览器端**麦克风软件增益（0–200 → 线性 0–2×，100 = 原声）：在采集后、编码前放大，与电台侧 Mic 相互独立 | 拖动实时生效（作用于麦克风 GainNode），值存 Cookie |
+| 63 | 🎙 Vol 滑杆 | **浏览器端**麦克风软件增益（−20…+25 dB，0 dB = 原声）：在采集后、编码前放大，与电台侧 Mic 相互独立 | 拖动实时生效（作用于麦克风 GainNode），值存 Cookie |
 
 **电台电源那两项**（v1.27.x 起）刻意分成两种意图，因为「开机」在 FT-710 上**不保证成功**：
 实测（2026-07-27/28）`PS1;` 唤醒在健康电台上也常常被忽略，而且 `PS0;` 若落在 `PS1;` 之后十几秒的启动窗口内
@@ -619,6 +636,32 @@ MRRC_FTDI_LIB_DIR=vendor\ftdi\windows\bin\x64
 
 设计与验收：`docs/superpowers/specs/2026-10-12-ft8-work-mode-design.md`、
 `docs/superpowers/specs/2026-10-13-ft8-fast-path-cascade-design.md`、`docs/ft8-m5-acceptance.md`。
+
+---
+
+## 5.6 盒子端扩展与多端入口
+
+以下功能随盒子镜像（W103D / 树莓派）或最新客户端提供，桌面版与浏览器主界面共用同一套权限：
+
+- **P2P 直连**：见 §0.9.1；网页 5 路 WS（radio / audio RX / audio TX / spectrum / ATR-1000）直连优先，
+  失败立即回落 Cloud Hub；Android 手机/车机 v1.1.47 与 iOS 源码同样支持。`GET /api/p2p` 需要登录，
+  不暴露令牌或私钥。
+- **独立 SDR 接收机 `/sdr`**：盒子上接 SDRplay RSP1 时启用；10 kHz–2 GHz、单窗口 2.4 MHz（可调 4.8 MHz），
+  AM/USB/LSB/CW/NFM/WFM，默认 50 位听众 / 8 路解调；自己的密码与页面（`MRRC_SDR_PASSWORD`），
+  不暴露电台频率、模式或 PTT；同一频点听众共享解调器，发射时也能继续工作。
+- **NanoVNA 天线诊断台 `/Nano`**：NanoVNA-H/H4 接盒子 USB；1–54 MHz 401 点约 1 秒，给出 SWR、阻抗、
+  谐振、Smith 圆与判定卡（免调 / 天调可修 / 勉强 / 不建议）+ 修剪建议；支持基准叠加、CSV / `s1p` 导出、
+  一键野外配置（写 SAVE 槽 4）。**发射中拒绝一切设备操作**；天线接 VNA 前先断开电台。
+- **远端 SWR SCAN 与 CW 解码**：SWR SCAN 仅 FT-710（101 点绕当前 VFO，5/10/20 W，TX1 短载波 + `RM6`，
+  30 秒上限，扫描后恢复模式/频率/功率/天调）；CW 解码在服务端处理 48 kHz RX 音频，5–60 WPM，CW-U/CW-L 自动跟随。
+- **音频电平与本地扬声器**：☰ →「音频电平」提供盒子级 TX mic（−20…+25 dB）与 RX（−20…+30 dB），
+  0 dB 时音频流逐字节不变；记录与 FT8 用未加 RX 增益的原始采集。可选 `MRRC_LOCAL_SPEAKER_DEVICE`
+  把 RX 音频送到盒子旁的 ALSA / 蓝牙 A2DP 扬声器（W103D 上 HFP/SCO 蓝牙耳机麦克风不可用）。
+- **蓝牙遥控器**：`/settings` 配对，多支可同时生效（中国移动语音遥控器、Chromecast with Google TV、
+  小米蓝牙遥控器 2）；可学习 PTT 按住/点击、记忆上下、步进、波段、模式；语音键经 ATVV 直接把遥控器
+  麦克风送入发射链路。详见 `docs/W103D_REMOTE_GUIDE.md`。
+- **Android / iOS 客户端**：Android 手机版与车机版（独立包名、大字仪表盘、自动登录重连）v1.1.47；
+  iOS 17+ SwiftUI 源码在仓库。只收听入口仍是 `/listen`（服务端限制发射与设备设置）。
 
 ---
 

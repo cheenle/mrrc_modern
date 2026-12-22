@@ -93,14 +93,20 @@
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.95rem">
 <i class="fas fa-box" style="color: var(--scope-primary)"></i>
-<strong>盒子线 1.29.31 · FP117</strong>：Windows / macOS 安装包现在带上了 v1.29.15 以来镜像线的全部更新 —— P2P 直连（UPnP IPv4 / 公网 IPv6 + 每实例证书 + 失败即时回落中转）、IC-7610 串口 DTR/RTS 释放、IC-705 NB/NR/AGC-T/FT8 现场修复、SunSDR2 DX 语音 TX 与 VHF/FM 扩展、Kenwood TS-590S/TS-450SAT、G90、远端 SWR SCAN/CW 解码、ATR-1000 协议重做、以及音频设备丢失自愈。中兴 W103D 与树莓派镜像同步以 1.29.31 代码重切。
-<a href="../downloads/mrrc-modern-src-1.29.31.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">盒子源码包 →</a>
+<strong>盒子线 1.29.33 · FP118</strong>：当前 5 KB 热修（requires 1.29.31）在 `/p2p/report` 超时期间保留上次已验证的直连 URL，建立在 FP117 P2P 直连（UPnP IPv4 / 公网 IPv6 / 手动 IPv4、每实例证书、失败即时回落中转）之上。v1.29.32 桌面安装包与以 1.29.31 重切的中兴 W103D / 树莓派镜像带的是到 FP117 为止的盒子线代码。
+<a href="../downloads/mrrc-modern-src-1.29.33.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">盒子源码包 →</a>
+<a href="../downloads/mrrc-modern-patch-1.29.33.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">热修包 →</a>
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.98rem">
 <i class="fas fa-pen-nib" style="color: var(--scope-primary)"></i>
-<strong>博客新文</strong>：<a href="w103d-radio-box.html" style="color: var(--scope-primary)">125 元的盒子：把 FT-710 变成随时能用的远程电台</a>。一台远程电台服务端到底需要什么、与树莓派/小主机怎么比，以及真机拓出的六个坑。<a href="blog.html" style="font-size: 0.8rem; color: var(--scope-primary)">全部文章 →</a>
+<strong>博客新文</strong>：<a href="w103d-radio-box.html" style="color: var(--scope-primary)">125 元的盒子：把 FT-710 变成随时能用的远程电台</a>（2026-12-22 全面更新）。一台远程电台服务端到底需要什么、与树莓派/小主机怎么比、真机拓出的六个坑，以及 P2P 直连、1.29.31 镜像 / 1.29.33 热修、FT8、SDR、NanoVNA、蓝牙遥控器与 Android 手机/车机版。<a href="blog.html" style="font-size: 0.8rem; color: var(--scope-primary)">全部文章 →</a>
 </p>
 <ul style="margin: 0; padding-left: 1.2rem; color: var(--scope-text-muted); line-height: 1.75">
+            <li>
+              <strong>盒子线 1.29.33 · FP118 —— P2P 丢包容错热修（2026-12-22）</strong> ——
+              5 KB 小包针对 1.29.31：P2P 上报超时时保留上次已验证的直连 URL，与 Hub 侧 300 秒探测/上报宽限配套；
+              源码包同步刷新到 1.29.33，清单见 <code>latest.json</code>。
+            </li>
             <li>
               <strong>v1.29.32 —— 桌面安装包与盒子镜像全面追平至 1.29.31 · FP117</strong> ——
               本版收进 P2P 直连（盒子发布 Hub 已验证的 UPnP IPv4 / 公网 IPv6 端点 + 每实例证书，网页实时通道直连优先、失败即时回落中转）、
@@ -445,10 +451,10 @@
 <h3>多层 PTT 安全</h3>
 <p>
               按住发射、松手即停。Fire-and-forget TX0 + 500ms 发射状态轮询 +
-              浏览器看门狗。最后一个客户端（或 TX 音频属主）断开时，服务端强制切回接收。七层里任何一层单独失效，都还有六层在收口。不靠单层兜底。
+              浏览器看门狗。最后一个客户端（或 TX 音频属主）断开时，服务端强制切回接收。八层里任何一层单独失效，都还有七层在收口。不靠单层兜底。
             </p>
 <ul>
-<li>7 层独立释放机制：无单点故障</li>
+<li>8 层独立释放机制：无单点故障</li>
 <li>TX 上行属主跟随实际按 PTT 的客户端</li>
 <li>断 RF 前优雅排空 TX 音频</li>
 </ul>
@@ -1063,9 +1069,9 @@
 </div>
 </div>
 <div class="perf-card">
-<div class="metric">2327</div>
+<div class="metric">4985</div>
 <div class="metric-label">
-              无硬件依赖测试<br/><small>v1.28.23 发布版：3089 项 / 153 个测试模块，不需要电台、串口或声卡</small>
+              无硬件依赖测试<br/><small>4985 项 / 226 个测试模块，不需要电台、串口或声卡</small>
 </div>
 </div>
 </div>
@@ -1111,7 +1117,7 @@
             </p>
 <ul>
 <li>4 路加密 WebSocket 通道（wss）</li>
-<li>令牌认证，密码存钥匙串</li>
+<li>令牌认证，密码存钥匙串；登录后同样发现 P2P 直连，失败回落入口</li>
 </ul>
 </div>
 <div class="feature-card animate">
@@ -1148,8 +1154,8 @@
               Opus 收发、记忆频道与 DataStore 设置。
             </p>
 <ul>
-<li>PTT 状态机从第一版就是一等公民</li>
-<li>纯逻辑（协议 / PTT / 频谱）已过 JVM 测试，真机射频验收待完成</li>
+<li>v1.1.47：登录后读 <code>/api/p2p</code>，优先直连盒子（Bearer 头），失败 4 秒内回落入口并冷却</li>
+<li>PTT 状态机从第一版就是一等公民；JVM 单测覆盖协议 / PTT / 频谱 / P2P 选择</li>
 </ul>
 <!-- android-download:start -->
 <p><a class="btn btn-primary btn-large" href="../downloads/MRRC-Modern-Android.apk">下载 APK v1.1.47（Android 8.0+）</a></p>
@@ -1164,7 +1170,7 @@
             </p>
 <ul>
 <li>独立包名 <code>com.hamradio.ft710android.car</code>（与手机版共存）—— MRRC 车机版</li>
-<li>自动登录/重连；6 个记忆大格；物理按键映射</li>
+<li>大字号驾驶仪表盘：自动登录/重连；6 个记忆大格；方向盘/面板按键映射；同样接入 P2P 直连与回落</li>
 </ul>
 <!-- android-car-download:start -->
 <p><a class="btn btn-primary btn-large" href="../downloads/MRRC-Car-Android.apk">下载车机版 APK v1.1.47（Android 8.0+）</a></p>
@@ -1208,7 +1214,7 @@
 <div class="scope-card" style="display:inline-block;padding:1.25rem;max-width:280px;">
 <img alt="MRRC-HAM 微信群二维码" src="../images/qr-wechat-group.jpg" style="border-radius:var(--scope-radius);"/>
 </div>
-<p style="color:var(--scope-text-muted);font-size:0.85rem;margin-top:1rem;">二维码有效期至 2026 年 10 月 8 日，刷新后将会更新。</p>
+<p style="color:var(--scope-text-muted);font-size:0.85rem;margin-top:1rem;">如二维码已过期，请通过支持页联系我们获取新的群码。</p>
 </div>
 </section><section class="scope-section" id="sdd" style="background: var(--scope-surface)">
 <div class="container" style="text-align: center">
@@ -1236,13 +1242,12 @@
 </div>
 <div class="tech-stack" style="margin-top: 1.5rem">
 <span class="tech-tag"><i class="fas fa-check-circle" style="color: var(--scope-primary)"></i>
-            AD-001–016</span>
-<span class="tech-tag"><i class="fas fa-check-circle" style="color: var(--scope-primary)"></i> 65
-            项 NFR</span>
-<span class="tech-tag"><i class="fas fa-check-circle" style="color: var(--scope-primary)"></i> 8
+            AD-001–046</span>
+<span class="tech-tag"><i class="fas fa-check-circle" style="color: var(--scope-primary)"></i> NFR-001–069</span>
+<span class="tech-tag"><i class="fas fa-check-circle" style="color: var(--scope-primary)"></i> 15
             个用例</span>
 <span class="tech-tag"><i class="fas fa-check-circle" style="color: var(--scope-primary)"></i>
-            7 层 PTT 安全</span>
+            8 层 PTT 安全</span>
 <span class="tech-tag"><i class="fas fa-check-circle" style="color: var(--scope-primary)"></i>可行性评估</span>
 </div>
 </div>
@@ -1256,7 +1261,7 @@
 <div class="footer-grid">
 <div class="footer-section">
 <h4>MRRC Modern</h4>
-<p>多机型远程控制<br/>一根 USB 线，任意设备操控<br/>v1.25.1 稳定版 · GPLv3 许可证</p>
+<p>多机型远程控制<br/>一根 USB 线，任意设备操控<br/>v1.29.32 稳定版 · GPLv3 许可证</p>
 </div>
 <div class="footer-section">
 <h4>导航</h4>

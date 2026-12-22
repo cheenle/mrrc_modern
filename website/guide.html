@@ -294,6 +294,7 @@
 <li><a href="#安全须知请先阅读" id="toc-安全须知请先阅读">4. 安全须知（请先阅读）</a></li>
 <li><a href="#常见问题faq-2" id="toc-常见问题faq-2">5. 常见问题（FAQ）</a></li>
 <li><a href="#ft8-工作模式" id="toc-ft8-工作模式">5.5 FT8 工作模式</a></li>
+<li><a href="#盒子端扩展与多端入口" id="toc-盒子端扩展与多端入口">5.6 盒子端扩展与多端入口</a></li>
 <li><a href="#遇到问题怎么报诊断包" id="toc-遇到问题怎么报诊断包">6. 遇到问题怎么报（诊断包）</a></li>
 <li><a href="#附界面元素与后台命令对照供高级用户排障" id="toc-附界面元素与后台命令对照供高级用户排障">附：界面元素与后台命令对照（供高级用户/排障）</a></li>
 <li><a href="#一键-cq-呼叫服务端v1.17-起" id="toc-一键-cq-呼叫服务端v1.17-起">一键 CQ 呼叫（服务端，v1.17 起）</a></li>
@@ -305,7 +306,7 @@
     </aside>
     <main class="guide-content">
 <blockquote class="callout-info">
-<p>适用于当前 MRRC Modern 界面（<strong>基线 v1.28.x</strong>；<strong>权威版本号是安装目录里的 <code>version.txt</code></strong> —— 菜单底部那个 <code>v1.0</code> 是前端资源串，见 §0.10）。支持 Yaesu FT-710、Icom IC-7300 / IC-7300MK2（另含 IC-705 / IC-7610 / IC-7760 预览配置）与 Yaesu SDR 机型族 FTDX10 / FTDX101D / FTDX101MP / FTX-1F / FT-891（实验性、默认只收不发，<code>MRRC_ALLOW_UNVERIFIED_TX=1</code> 解锁；这些机型无真机频谱源，界面用 S 表合成频谱。<strong>FT-891 另有两个例外</strong>：USB 口只做 CAT、不带 USB 声卡，音频须外接接口到 DATA/ACC 口并在设置里显式选设备；无内置天调，界面不显示 ATU 键，TUNE 发载波供外接天调调谐）。本文档逐项说明界面上每一个按钮、滑杆、下拉框的功能与用法，编号与文末插图（图 1 主界面、图 2 菜单）中的琥珀色序号一一对应。云端接入见 §0.9，版本与更新见 §0.10。</p>
+<p>适用于当前 MRRC Modern 界面（<strong>基线 v1.29.x</strong>；<strong>权威版本号是安装目录里的 <code>version.txt</code></strong> —— 菜单底部那个 <code>v1.0</code> 是前端资源串，见 §0.10）。支持 Yaesu FT-710、Icom IC-7300 / IC-7300MK2 / IC-705 / IC-7610 / IC-7760、Yaesu ASCII-CAT 族 FTDX10 / FTDX101D / FTDX101MP / FTX-1F / FT-891 / FT-991A、Xiegu G7250 / G90、Kenwood TS-590S / TS-450SAT、Expert Electronics SunSDR2 DX 与 FlexRadio SmartSDR / SCU-LAN10（除 FT-710 / IC-7300 / IC-7300MK2 / FT-991A 外，其余机型为实验性，默认只收不发，可用 <code>MRRC_ALLOW_UNVERIFIED_TX=1</code> 或盒子设置页「实验机型的发射」解锁；无真机频谱源的机型界面用 S 表合成频谱）。本文档逐项说明界面上每一个按钮、滑杆、下拉框的功能与用法，编号与文末插图（图 1 主界面、图 2 菜单）中的琥珀色序号一一对应。云端接入与 P2P 直连见 §0.9，版本与更新见 §0.10。</p>
 </blockquote>
 <hr />
 <h2 id="开始之前连接与登录">0. 开始之前：连接与登录</h2>
@@ -323,11 +324,11 @@
 <tbody>
 <tr>
 <td>1. 启动服务</td>
-<td>在电台电脑上运行 <code>python server.py</code>（或 Windows 安装版/桌面启动器），服务默认监听 <code>0.0.0.0:8888</code>，HTTPS 优先（首次运行自动生成自签名证书）。</td>
+<td>在电台电脑上运行 <code>python server.py</code>（或 Windows 安装版/桌面启动器），服务默认监听 <code>::</code>（双栈，8888 端口），HTTPS 优先（首次运行自动生成自签名证书）。</td>
 </tr>
 <tr>
 <td>2. 打开页面</td>
-<td>手机/电脑浏览器访问 <code>https://&lt;服务器IP&gt;:8888</code>。<strong>两处都写 <code>https://</code></strong> —— 服务只为 TLS 监听，同一端口的明文 HTTP 不应答（v1.24.5 的”装完黑屏”正是这么来的：启动器把人送到 <code>https://</code>，而服务器退回了 <code>http://</code>）。自签名证书首次会警告一次，点「继续」即可。默认监听所有接口（<code>MRRC_WEB_HOST=0.0.0.0</code>），所以局域网内直接用 IP 就能打开；只想本机可达就把它改回 <code>127.0.0.1</code>。iPhone 上建议用 Safari 并「添加到主屏幕」以获得 PWA 全屏体验。</td>
+<td>手机/电脑浏览器访问 <code>https://&lt;服务器IP&gt;:8888</code>。<strong>两处都写 <code>https://</code></strong> —— 服务只为 TLS 监听，同一端口的明文 HTTP 不应答（v1.24.5 的”装完黑屏”正是这么来的：启动器把人送到 <code>https://</code>，而服务器退回了 <code>http://</code>）。自签名证书首次会警告一次，点「继续」即可。默认监听所有接口（<code>MRRC_WEB_HOST=::</code>，IPv4/IPv6 双栈），所以局域网内直接用 IP 就能打开；只想本机可达就把它改回 <code>127.0.0.1</code>。iPhone 上建议用 Safari 并「添加到主屏幕」以获得 PWA 全屏体验。</td>
 </tr>
 <tr>
 <td>3. 登录</td>
@@ -346,8 +347,8 @@
 <h2 id="电台型号差异">0.5 电台型号差异</h2>
 <p>服务器通过 <code>MRRC_RADIO_MODEL</code> 选择后端，前端会根据后端上报的 <code>capabilities</code> 自动调整可用控件。 已注册的型号键（连接设置对话框的下拉列表与之一致）：</p>
 <ul>
-<li><strong>完全支持</strong>：<code>ft710</code>（Yaesu FT-710）、<code>ic7300</code>（Icom IC-7300）、<code>ic7300mk2</code>（IC-7300MK2）</li>
-<li><strong>实验性（默认只收不发；盒子设置页「实验机型的发射」可现场开启、立即生效，命令行等价物是 <code>MRRC_ALLOW_UNVERIFIED_TX=1</code> + 重启）</strong>：Icom CI-V 族 <code>ic705</code> / <code>ic7610</code> / <code>ic7760</code>； Yaesu ASCII-CAT 族 <code>ftdx10</code> / <code>ftdx101d</code> / <code>ftdx101mp</code> / <code>ftx1</code>（FTX-1F）/ <code>ft891</code>（FT-891）； <strong>FlexRadio 族 <code>flex</code></strong>（FLEX-6300/6400/6500/6600/6700 与现行 8400/8600，一个键覆盖全族）</li>
+<li><strong>硬件验收（4 个）</strong>：<code>ft710</code>（Yaesu FT-710）、<code>ic7300</code>（Icom IC-7300）、<code>ic7300mk2</code>（IC-7300MK2）、<code>ft991a</code>（Yaesu FT-991A）</li>
+<li><strong>实验性（14 个，默认只收不发；盒子设置页「实验机型的发射」可现场开启、立即生效，命令行等价物是 <code>MRRC_ALLOW_UNVERIFIED_TX=1</code> + 重启）</strong>： Icom CI-V 族 <code>ic705</code> / <code>ic7610</code> / <code>ic7760</code>；Yaesu ASCII-CAT 族 <code>ftdx10</code> / <code>ftdx101d</code> / <code>ftdx101mp</code> / <code>ftx1</code>（FTX-1F）/ <code>ft891</code>（FT-891）； Xiegu <code>g7250</code> / <code>g90</code>；Kenwood <code>ts590</code> / <code>ts450</code>；<code>sunsdr2dx</code>（Expert Electronics SunSDR2 DX）；<strong>FlexRadio 族 <code>flex</code></strong> （FLEX-6300/6400/6500/6600/6700 与现行 8400/8600，一个键覆盖全族）</li>
 </ul>
 <p><strong>选型只有一条硬规矩（v1.28.6 起）</strong>：连接设置里选中的机型会被<strong>保留</strong>，启动器的串口探测只填空、 不会覆盖它 —— 在此之前任何不在旧白名单里的机型（FT-891 / FTX-1 / FTDX10 / IC-705 / 7610 / 7760） 每次启动都会被改回 <code>ft710</code>，然后用 FT-710 的后端去驱动它（现场症状正是”选了 FT-891 但什么都对不上”）。</p>
 <p><strong>Yaesu 族的串口速率</strong>：FT-710/FTDX/FTX-1 出厂 38400；<strong>FT-891 的菜单 05-06 <code>CAT RATE</code> 出厂是 4800</strong> （Yaesu 手册；常见改法是 38400）。配置的速率下电台一个字节都不回时，控制器会自己按 4800 → 9600 → 19200 → 38400 试一遍，命中后<strong>本次会话</strong>就用它并在日志里留一条告警 —— 它不会改你的配置文件；要让下次启动也用对，把电台菜单和连接设置改成一致即可。</p>
@@ -800,11 +801,21 @@ MRRC_FTDI_LIB_DIR=vendor\ftdi\windows\bin\x64
 <p><strong>入口地址的规则</strong>：就是呼号本身，<strong>没有端口、没有路径、没有产品后缀</strong>（早期的 <code>:9988</code> 与 <code>/mrrc_modern/&lt;呼号&gt;/</code> 写法都已取消）。同一个呼号再次申请会<strong>复用原来的标签与端口</strong>，不会越排越多。</p>
 <p><strong>别把入口名当安全边界</strong>：呼号是公开标识、入口可枚举，所以防线在「核验通过才给访问」， 而不在「别人猜不到」；入口后面仍是本机的登录口令（§0 第 3 步）。</p>
 <p><strong>出问题</strong>：抽屉菜单 → <strong>🐞 遇到问题</strong> → 生成并上传诊断包（§6），答复发布在 <code>https://www.vlsc.net/mrrc_modern/answers/</code>。</p>
+<h3 id="p2p-直连可选2026-12-起">0.9.1 P2P 直连（可选，2026-12 起）</h3>
+<p>Cloud Hub 入口走「浏览器 → Hub → frpc 隧道 → 盒子」；<strong>P2P 直连</strong>让登录后的实时通道优先走盒子自己的公网入口 （<code>https://&lt;呼号&gt;-p2p.mrrc.vlsc.net:8888</code>），失败立即回落 Cloud Hub 中转（3 s 超时 + 60 s 冷却；Android 手机/车机与 iOS 同样先探活再切 baseUrl）：</p>
+<ol type="1">
+<li>盒子每 30 s 上报候选：路由器 UPnP 开出的 <code>ipv4_upnp</code>、网卡上的公网 <code>ipv6</code>（镜像默认 <code>::</code> 双栈）， 或手动端口转发后的 <code>MRRC_P2P_STATIC_IPV4</code>（<code>ipv4_static</code>）；CGNAT/私网会被 Hub 拒绝。</li>
+<li>Hub 给每实例签发 Let’s Encrypt 证书（SAN 同时含入口名与 <code>&lt;呼号&gt;-p2p.mrrc.vlsc.net</code>；私钥只在盒子）， 对候选 IP:port 做真 TLS（按直连名校验）+ <code>/api/health</code> 探测（200/401 均算活着），通过后写 <code>*-p2p</code> 的 A/AAAA（TTL 600）。</li>
+<li>客户端读 <code>GET /api/p2p</code> 拿到已验证 URL；浏览器 WS 用 <code>Sec-WebSocket-Protocol: mrrc-token.&lt;token&gt;</code>（令牌不进 URL）。</li>
+<li>旧客户端/老盒子/无 UPnP·公网 IPv6·端口转发的网络全部继续中转；盒子 <code>MRRC_P2P=0</code> 或 Hub <code>--p2p off</code> 可整体关闭并清 DNS。</li>
+<li>Hub 对探测/上报保留 300 s 宽限；盒子 1.29.33 热修在 <code>/p2p/report</code> 超时时保留上次已验证 URL。物理链路丢包仍可能造成偶发超时，客户端自动回落。</li>
+</ol>
 <h2 id="版本与更新">0.10 版本与更新</h2>
 <ul>
 <li><strong>真实版本号</strong>：安装目录里的 <code>version.txt</code>（Windows 默认 <code>C:\Program Files\MRRC Modern\</code>， macOS 在 <code>MRRC Modern.app/Contents/Resources/</code>）；诊断包里也带一份。 <strong>抽屉菜单底部那行</strong>（形如 <code>FT-710 v1.0</code>）里的 <code>v1.0</code> 是<strong>前端资源串</strong>，既不是发布版本也不是电台固件版本 —— 报版本时别拿它当依据。</li>
-<li><strong>应用能查新版，但还不能自己装</strong>：服务端有只读的 <code>GET /api/update/check</code>，拿运行版本与站点上的 <code>latest.json</code> 比对，只回答「有没有更新」，<strong>不下载、不写任何文件</strong>；<strong>界面上目前没有升级按钮</strong> —— 升级器会改动它运行的机器，所以要么完整要么不做，不做半成品。</li>
-<li><strong>升级怎么做</strong>：到 <a href="https://www.vlsc.net/mrrc_modern/" class="uri">https://www.vlsc.net/mrrc_modern/</a> 下载对应平台的安装包<strong>覆盖安装</strong>一次即可。 配置、证书、录音都在<strong>用户数据目录</strong>（Windows <code>%LOCALAPPDATA%\MRRC-Modern</code>， macOS <code>~/Library/Application Support/MRRC-Modern</code>），不在安装目录里，所以覆盖安装不会动它们。 想彻底重来见 §6.2。</li>
+<li><strong>桌面应用能查新版</strong>：服务端有只读的 <code>GET /api/update/check</code>，拿运行版本与站点上的 <code>latest.json</code> 比对，只回答「有没有更新」，<strong>不下载、不写任何文件</strong>；桌面界面目前没有升级按钮 —— 升级器会改动它运行的机器，所以要么完整要么不做，不做半成品。（当前桌面版 v1.29.32，Android 手机版/车机版 v1.1.47。）</li>
+<li><strong>盒子（W103D / 树莓派）可以在页面里升级</strong>：1.28.2 起 <code>设置 → 软件更新</code> 会检查、下载、校验、备份、覆盖、重启； 发射中拒绝升级，配置/录音/记忆频道不动，新版本 90 秒内不应答自动回滚。当前盒子对外镜像 <strong>1.29.31</strong>， 盒子线最新 <strong>1.29.33 · FP118</strong>（2026-12-22 热修）。</li>
+<li><strong>桌面升级怎么做</strong>：到 <a href="https://www.vlsc.net/mrrc_modern/" class="uri">https://www.vlsc.net/mrrc_modern/</a> 下载对应平台的安装包<strong>覆盖安装</strong>一次即可。 配置、证书、录音都在<strong>用户数据目录</strong>（Windows <code>%LOCALAPPDATA%\MRRC-Modern</code>， macOS <code>~/Library/Application Support/MRRC-Modern</code>），不在安装目录里，所以覆盖安装不会动它们。 想彻底重来见 §6.2。</li>
 <li><strong>换电脑</strong>：不要重配。用下载页的 <code>MRRC-Modern-Backup.cmd</code> 把用户数据目录（配置 + 证书 + 记忆频道 + 天调学习值 + 云隧道配置）打成一个包，在新机器上装好应用后一次恢复。<strong>证书不能重签</strong> （云入口钉的是它），详见网站指南 §6.5。</li>
 </ul>
 <h2 id="分享一个只收听入口">0.11 分享一个「只收听」入口</h2>
@@ -1432,7 +1443,7 @@ MRRC_FTDI_LIB_DIR=vendor\ftdi\windows\bin\x64
 <tr>
 <td>63</td>
 <td>🎙 Vol 滑杆</td>
-<td><strong>浏览器端</strong>麦克风软件增益（0–200 → 线性 0–2×，100 = 原声）：在采集后、编码前放大，与电台侧 Mic 相互独立</td>
+<td><strong>浏览器端</strong>麦克风软件增益（−20…+25 dB，0 dB = 原声）：在采集后、编码前放大，与电台侧 Mic 相互独立</td>
 <td>拖动实时生效（作用于麦克风 GainNode），值存 Cookie</td>
 </tr>
 </tbody>
@@ -1552,6 +1563,18 @@ MRRC_FTDI_LIB_DIR=vendor\ftdi\windows\bin\x64
 <li><strong>只读角色</strong>：<code>listen</code> 角色可以看解码与瀑布，不能切模式、不能发射。</li>
 </ul>
 <p>设计与验收：<code>docs/superpowers/specs/2026-10-12-ft8-work-mode-design.md</code>、 <code>docs/superpowers/specs/2026-10-13-ft8-fast-path-cascade-design.md</code>、<code>docs/ft8-m5-acceptance.md</code>。</p>
+<hr />
+<h2 id="盒子端扩展与多端入口">5.6 盒子端扩展与多端入口</h2>
+<p>以下功能随盒子镜像（W103D / 树莓派）或最新客户端提供，桌面版与浏览器主界面共用同一套权限：</p>
+<ul>
+<li><strong>P2P 直连</strong>：见 §0.9.1；网页 5 路 WS（radio / audio RX / audio TX / spectrum / ATR-1000）直连优先， 失败立即回落 Cloud Hub；Android 手机/车机 v1.1.47 与 iOS 源码同样支持。<code>GET /api/p2p</code> 需要登录， 不暴露令牌或私钥。</li>
+<li><strong>独立 SDR 接收机 <code>/sdr</code></strong>：盒子上接 SDRplay RSP1 时启用；10 kHz–2 GHz、单窗口 2.4 MHz（可调 4.8 MHz）， AM/USB/LSB/CW/NFM/WFM，默认 50 位听众 / 8 路解调；自己的密码与页面（<code>MRRC_SDR_PASSWORD</code>）， 不暴露电台频率、模式或 PTT；同一频点听众共享解调器，发射时也能继续工作。</li>
+<li><strong>NanoVNA 天线诊断台 <code>/Nano</code></strong>：NanoVNA-H/H4 接盒子 USB；1–54 MHz 401 点约 1 秒，给出 SWR、阻抗、 谐振、Smith 圆与判定卡（免调 / 天调可修 / 勉强 / 不建议）+ 修剪建议；支持基准叠加、CSV / <code>s1p</code> 导出、 一键野外配置（写 SAVE 槽 4）。<strong>发射中拒绝一切设备操作</strong>；天线接 VNA 前先断开电台。</li>
+<li><strong>远端 SWR SCAN 与 CW 解码</strong>：SWR SCAN 仅 FT-710（101 点绕当前 VFO，5/10/20 W，TX1 短载波 + <code>RM6</code>， 30 秒上限，扫描后恢复模式/频率/功率/天调）；CW 解码在服务端处理 48 kHz RX 音频，5–60 WPM，CW-U/CW-L 自动跟随。</li>
+<li><strong>音频电平与本地扬声器</strong>：☰ →「音频电平」提供盒子级 TX mic（−20…+25 dB）与 RX（−20…+30 dB）， 0 dB 时音频流逐字节不变；记录与 FT8 用未加 RX 增益的原始采集。可选 <code>MRRC_LOCAL_SPEAKER_DEVICE</code> 把 RX 音频送到盒子旁的 ALSA / 蓝牙 A2DP 扬声器（W103D 上 HFP/SCO 蓝牙耳机麦克风不可用）。</li>
+<li><strong>蓝牙遥控器</strong>：<code>/settings</code> 配对，多支可同时生效（中国移动语音遥控器、Chromecast with Google TV、 小米蓝牙遥控器 2）；可学习 PTT 按住/点击、记忆上下、步进、波段、模式；语音键经 ATVV 直接把遥控器 麦克风送入发射链路。详见 <code>docs/W103D_REMOTE_GUIDE.md</code>。</li>
+<li><strong>Android / iOS 客户端</strong>：Android 手机版与车机版（独立包名、大字仪表盘、自动登录重连）v1.1.47； iOS 17+ SwiftUI 源码在仓库。只收听入口仍是 <code>/listen</code>（服务端限制发射与设备设置）。</li>
+</ul>
 <hr />
 <h2 id="遇到问题怎么报诊断包">6. 遇到问题怎么报（诊断包）</h2>
 <p>菜单（图 2）→ <strong>🐞 遇到问题</strong>，会新开一个标签页（不打断当前的电台连接）：</p>

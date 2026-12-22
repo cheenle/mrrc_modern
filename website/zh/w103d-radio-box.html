@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="125 元的二手云电脑盒子，怎么变成 FT-710 的远程服务端：选型调研、与树莓派/小主机的对比、真机踩坑（六个缺陷与一场音频排查）、以及它值在哪里。"
+      content="125 元的二手云电脑盒子，怎么变成 FT-710 的远程服务端：选型调研、与树莓派/小主机的对比、真机踩坑、P2P 直连、FT8/SDR/NanoVNA/蓝牙遥控与 2026-12-22 最新镜像及盒子线状态。"
     />
     <meta name="author" content="BG1SB" />
     <meta name="theme-color" content="#0a0a0a" />
@@ -161,14 +161,20 @@
     <main class="essay">
       <p>
         <span class="tag">实操</span><span class="tag">W103D</span
-        ><span class="tag">FT-710</span><span class="tag">2026-10-11</span>
+        ><span class="tag">FT-710</span><span class="tag">初稿 2026-10-11</span
+        ><span class="tag">更新 2026-12-22</span>
       </p>
       <h1>125 元的盒子<br />——把 FT-710 变成随时能用的远程电台</h1>
       <p class="sub">
         电台被绑在书桌上，是因为它的「面板」是一台电脑。这篇文章记录一条完整的路：想要什么
         → 一台远程电台服务端到底需要什么 → 与树莓派/小主机逐项对比 →
         为什么是一台二手云电脑盒子 → 真机上把六个缺陷一个个摁掉（含一场从 4%
-        音频 覆盖率挖到根因的排查）→ 以及这 125 元最后买到了什么。
+        音频覆盖率挖到根因的排查）→ 这 125 元最后买到了什么。
+        <br /><br />
+        <strong>2026-12-22 全面更新：</strong>盒子线已到 1.29.33 · FP118，对外镜像为
+        1.29.31；新增 P2P 直连、FT8、SDR、NanoVNA 天线台、SWR SCAN / CW 解码、
+        蓝牙遥控器与语音麦克风、Android 手机版与车机版，以及一整套盒内升级与远程协助。
+        第 9–11 节是这次补上的现状。
       </p>
 
       <h2>1. 想法：电台不该被绑在书桌上</h2>
@@ -449,6 +455,16 @@
         Armbian（ophub 的 <code>s905l3a-w103d</code>变体，内核
         6.18）。换句话说：<strong>省下的钱，是用「自己动手」换的</strong>。愿意动手，这就是全场最便宜的方案。
       </div>
+      <p>
+        时间走到 2026-12-22，这台盒子的对外镜像已是
+        <strong>MRRC-Modern-1.29.31-w103d.img.gz</strong>（1,303,903,859 字节，SHA-256
+        <code>e2bd24b9…</code>），盒子线又通过热修包升到
+        <strong>1.29.33 · FP118</strong>。镜像预置了公开口令（Web 与系统用户为
+        <code>abcd!1234</code>，root 为 <code>abcd1234</code>），<strong>上电第一件事是改掉</strong>；
+        之后的更新都在 <code>/settings</code> 的「软件更新」里完成，不用再刷镜像。硬件没变：
+        S905L3A、2 GB 内存、32 GB eMMC、100M 网口、<strong>只用 2.4 GHz</strong> 的
+        MT7663S（2021 版 N9 固件已钉死在镜像里，5 GHz 关联得上但数据面不通）；有线仍是正道。
+      </p>
 
       <h2>5. 动手：从开箱到手机上的瀑布图</h2>
       <p>整条路五步，全部只用一根网线、一个 U 盘、一台能 SSH 的电脑：</p>
@@ -503,7 +519,8 @@
         FT-710 用<strong>上方那个 Enhanced 口</strong
         >接盒子，一根线一次给出三样东西： CAT
         串口（<code>/dev/ttyUSB0</code>）、USB 声卡、以及真频谱用的 FT4222
-        接口。用自带的命令切换机型：
+        接口。镜像内置 <strong>18 份电台画像</strong>，浏览器里的「连接设置」选机型即可；
+        习惯命令行的也可以：
       </p>
       <pre><code>ssh root@&lt;盒子IP&gt;
 mrrc-radio use ft710        # 自动探测串口 → 写配置 → 重启服务</code></pre>
@@ -516,6 +533,8 @@ mrrc-radio use ft710        # 自动探测串口 → 写配置 → 重启服务<
         />
         <figcaption>
           浏览器里的连接设置页：机型、串口、接收/发射音频设备都在这里，改完即生效。
+          除了 FT-710，也认 IC-7300 / IC-7300MK2 等；实验机型默认只收不发，需在设置里显式打开
+          「实验机型的发射」并自担风险。
         </figcaption>
       </figure>
       <h3>④ 手机上就是一台电台</h3>
@@ -531,6 +550,8 @@ mrrc-radio use ft710        # 自动探测串口 → 写配置 → 重启服务<
           瀑布（不是合成的 S 表回退）、功率/驻波表、模式与滤波、以及那颗红色的
           PTT。手机上要能发射必须走
           HTTPS（浏览器只在安全上下文里给麦克风权限），所以镜像首启就签好了自签证书。
+          现在还可以把它「添加到主屏幕」当 PWA 用，或者装 Android 手机版 / 车机版
+          （v1.1.47，支持 P2P 直连与自动回落）。
         </figcaption>
       </figure>
 
@@ -562,8 +583,8 @@ poweroff                # 拔掉 U 盘、重新上电：从此从 eMMC 启动</c
           alt="装完之后的样子：电源插上、电台的 USB 线插在口上，没有 U 盘"
         />
         <figcaption>
-          最终形态：电源插上、电台的线插在 USB 口，网络走
-          Wi-Fi——系统直接跑在机身 eMMC 上。
+          最终形态：电源插上、电台的线插在 USB 口，网络走网线（或 2.4 GHz Wi-Fi）——
+          系统直接跑在机身 eMMC 上。
         </figcaption>
       </figure>
 
@@ -675,9 +696,9 @@ poweroff                # 拔掉 U 盘、重新上电：从此从 eMMC 启动</c
         <tr>
           <td><strong>任何设备都是电台面板</strong></td>
           <td>
-            手机、平板、笔记本（连同型号的 Android
-            客户端）打开一个网址就能听、看真频谱、按
-            PTT；服务端守在电台旁边，不占书桌
+            手机、平板、笔记本的浏览器，或 Android 手机版 / 车机版客户端（v1.1.47；
+            iOS 17+ 源码也在仓库）打开一个网址或 App 就能听、看真频谱、按 PTT；
+            服务端守在电台旁边，不占书桌
           </td>
         </tr>
         <tr>
@@ -695,20 +716,26 @@ poweroff                # 拔掉 U 盘、重新上电：从此从 eMMC 启动</c
         <tr>
           <td><strong>还能顺手干别的</strong></td>
           <td>
-            同一台上还跑着通联录音（<strong>已实测</strong>，见第 8 节）；接了
-            ATR-1000 天调就能联动（本机未接）；还能给朋友开一个<strong
-              >只听口令</strong
-            >
+            同一台上还跑着通联录音（<strong>已实测</strong>，见第 8 节）、FT8 解码、
+            <code>/sdr</code> 公共 SDR 接收机、<code>/Nano</code> NanoVNA 天线诊断台、
+            远端 SWR SCAN / CW 解码；接了 ATR-1000 天调也能联动；还能给朋友开一个
+            <strong>只听口令</strong>
           </td>
         </tr>
         <tr>
           <td><strong>往外走一步</strong></td>
           <td>
-            接上 Cloud Hub（出站隧道 +
-            每实例证书）之后，它就从「局域网里的电台」变成<strong>公网可达</strong>的电台：<a
-              href="cloud-first-mile.html"
-              >详见云端的第一公里</a
-            >
+            接上 Cloud Hub（出站隧道 + 每实例证书）之后，它就从「局域网里的电台」变成
+            <strong>公网可达</strong>的电台；2026-12 起还能走 <strong>P2P 直连</strong>：
+            浏览器与 Android 客户端登录后优先连盒子自己的公网地址，失败自动回落到 Hub 中转
+            （第 10 节）：<a href="cloud-first-mile.html">详见云端的第一公里</a>
+          </td>
+        </tr>
+        <tr>
+          <td><strong>盒子自己会升级</strong></td>
+          <td>
+            <code>/settings</code> 里检查更新、下载校验、备份覆盖、重启，90 秒内不应答自动回滚；
+            当前对外镜像 1.29.31，盒子线已热修到 1.29.33 · FP118（第 9 节）
           </td>
         </tr>
       </table>
@@ -728,9 +755,10 @@ poweroff                # 拔掉 U 盘、重新上电：从此从 eMMC 启动</c
         </figcaption>
       </figure>
 
-      <h2>8. 实测清单：它现在能做到什么</h2>
+      <h2>8. 上线当天的实测清单（2026-10-11）</h2>
       <p>
-        上线当天把每一项都真做了一遍。下面不是「应该可以」，是日志里的数字：
+        先保住这份原始记录：上线当天把每一项都真做了一遍，下面不是「应该可以」，是那一天的
+        日志数字。后来新增的能力统一放在第 9–11 节。
       </p>
       <table>
         <tr>
@@ -817,77 +845,303 @@ poweroff                # 拔掉 U 盘、重新上电：从此从 eMMC 启动</c
           alt="用手机通过 Cloud Hub 入口打开 MRRC"
         />
         <figcaption>
-          公网入口，手机上打开：界面和瀑布图与局域网里一模一样。
+          公网入口，手机上打开：界面和瀑布图与局域网里一模一样。2026-12 之后，
+          浏览器与 Android 客户端还会优先尝试 P2P 直连，这条入口作为兜底保留。
         </figcaption>
       </figure>
+      <p>
+        上线时只有 Cloud Hub 这一条公网路；到 2026-12-22，它旁边多了一条 P2P 直连（第 10 节），
+        而下面三条限制没有变：
+      </p>
       <ul>
         <li>
-          <strong>依赖专属内核</strong>：这台盒子的 WiFi 依赖 Amlogic
-          的专属内核与固件，<em
-            >升级内核请走 <code>armbian-update</code>并保持 w103d 变体</em
-          >；换通用内核 = 静默丢 WiFi。
+          <strong>依赖专属内核与固件</strong>：这台盒子的 WiFi 依赖 Amlogic
+          的专属内核与固定的 2021 版 N9 固件，<em
+            >不要自己换通用内核，也不要用别的 linux-firmware 覆盖它</em
+          >；内核/固件更新走镜像与发行版通道，盒子软件升级走 <code>mrrc-update</code> 或
+          <code>/settings</code>。5 GHz 仍不可用。
         </li>
         <li>
           <strong>100M 网口</strong>：一路客户端（真频谱约 150 kbps + Opus
-          音频）绰绰有余；但要同时跑多路监听 + 录音，就要算一算。
+          音频）绰绰有余；但要同时跑多路监听 + 录音 + <code>/sdr</code>，就要算一算。
         </li>
         <li>
           <strong>它不是一个零售产品</strong
-          >：这是我们自己在用的一台盒子，现在也刷好递给几个朋友。镜像、构建脚本、这套排查记录都在仓库里，谁愿意动手都可以复刻；不愿意动手的话，第二、三节里的
-          N100 或树莓派才是你的选项。
+          >：这是我们自己在用、也给朋友刷的盒子。镜像、构建脚本、这套排查记录都在仓库里，
+          谁愿意动手都可以复刻；不愿意动手的话，第二、三节里的 N100 或树莓派才是你的选项。
         </li>
       </ul>
 
-      <h2>9. 十天之后：同一台盒子又长出了什么</h2>
+      <h2>9. 两个月之后：一台盒子，长成了一整套东西</h2>
       <p>
-        这篇记录写在 2026-10-11。之后变的不是盒子——125
-        元那台还是那台——而是它周围的软件。其中五件事，对读了这篇、想弄一台的人直接相关。
+        这篇记录写在 2026-10-11。两个多月过去，125 元那台盒子本身没变——S905L3A、2 GB 内存、
+        32 GB eMMC、100M 网口——变的是它背后的软件。现在对外镜像已经走到
+        <strong>1.29.31</strong>（2026-12-22），盒子线又热修到
+        <strong>1.29.33 · FP118</strong>。对读了这篇、想弄一台的人，下面几件事比硬件参数更要紧。
       </p>
+      <h3>盒子自己：设置页、升级和远程协助</h3>
       <ul>
         <li>
-          <strong>对外下载的镜像，已经是刷好就能用的发货版。</strong>
-          <code>MRRC-Modern-w103d.img.gz</code
-          >里口令、时区、区域都预置好了，上电就能登录。第一件事是把那三个口令改掉——拿到同一份镜像的人都知道它们。
+          <strong>对外镜像已经是发货版。</strong>
+          <code>MRRC-Modern-w103d.img.gz</code>（1.30 GB）里口令、时区、区域都预置好了，
+          开箱连网即可用；它带的 1.29.31 已经包含 P2P 直连、双栈监听（<code>::</code>）
+          和第 10、11 节里的那些工具。三条预置口令是公开知识（Web 与系统用户是
+          <code>abcd!1234</code>，root 是 <code>abcd1234</code>），<strong
+            >第一件事是把它们改掉</strong
+          >。
         </li>
         <li>
-          <strong>盒子有了自己的设置页。</strong>
-          <code>/settings</code>管 Wi-Fi（扫描，或手输
-          SSID）、有线口、主机名、网络体检、系统账号口令，以及公网入口的申请——最后这件事以前埋在电台界面的三层菜单下面。
+          <strong>盒子能自己升级，不用重刷。</strong>
+          <code>/settings</code> 里的「软件更新」会检查、下载、校验、备份、覆盖并重启；
+          发射中拒绝升级，配置、录音与记忆频道不动，新版本 90 秒内不应答会自动回滚。
+          镜像停在 1.29.31 不要紧——盒子线已经通过热修包走到
+          <strong>1.29.33 · FP118</strong>（2026-12-22 的 P2P 丢包容错，只改
+          <code>p2p_agent.py</code>）。
         </li>
+        <li>
+          <strong>设置页把日常运维收在一处。</strong>
+          <code>/settings</code> 管 Wi-Fi（2.4 GHz，可预存当前不在范围内的网络）、
+          有线 DHCP/静态地址、主机名、网络体检与 DNS 修复、登录/系统账号口令、收发音频电平、
+          蓝牙遥控器配对、软件更新；☰ 里的<strong>「🐞 遇到问题」</strong> 生成脱敏诊断包，
+          下面的<strong>远程协助</strong>卡片还能开一个你自己能关的限时维护窗口——
+          临时口令只在浏览器窗口与那次会话里，Hub 看不见。
+        </li>
+      </ul>
+      <h3>遥控器、手机和车机</h3>
+      <ul>
         <li>
           <strong>蓝牙遥控器直接驱动电台。</strong>在
-          <code>/settings</code>里配对，然后调频率、换模式、调 AF 增益、按 PTT
-          都可以在沙发上完成。按键表和「配上了却像死了一样」那个坑，在
-          <a href="w103d-remote.html">遥控器指南</a>里。
+          <code>/settings</code> 里配对后，调频率、换模式、调 AF、上一/下一记忆、步进、
+          波段循环、按 PTT 都能在沙发上完成；<strong
+            >多支遥控器可以同时配对、同时生效</strong
+          >（中国移动语音遥控器、Chromecast with Google TV 遥控器、小米蓝牙遥控器 2
+          都实测过），每支有自己的一张按键表，PTT 按引用计数共享。小米/谷歌遥控器的语音键
+          还能把遥控器麦克风的声音送到盒子发射链路（ATVV → 16 kHz ADPCM → 48 kHz PCM）。
+          配对、换键和「配上了却没反应」的排查在
+          <a href="w103d-remote.html">遥控器指南</a>。
         </li>
         <li>
-          <strong>服务端又多接了几份活。</strong> FT8
-          工作模式（解码跑在盒子上，一槽一槽来，约占盒子 CPU
-          的两成）、<code>/sdr</code>页面用 SDRplay
-          听同一根天线，还有——只在仓库里、还没进这份镜像——<code>/Nano</code>的
-          NanoVNA-H 天线诊断台。它们不在第 8 节那张表里，操作手册里都有。
+          <strong>手机上不再只有一个浏览器。</strong>
+          浏览器能「添加到主屏幕」当 PWA，用起来和 App 差不多；Android 有独立客户端
+          <strong>v1.1.47</strong>（手机版 <code>com.hamradio.ft710android</code>，
+          以及独立共存、为大屏车机做的<strong>车机版</strong>
+          <code>com.hamradio.ft710android.car</code>：超大频率、大 S 表、6 个记忆格、
+          频谱和大 PTT，上车自动登录并重连，方向盘/面板按键可现场学习；两版都接入了
+          P2P 直连与失败回落）。iOS 17+ 的 SwiftUI 客户端在仓库里，需要自己用 Xcode 构建，
+          用的还是同一套协议与权限。安装包与 SHA-256 在
+          <a href="../index.html#download">下载页</a>。
+        </li>
+      </ul>
+      <h3>它不只控制电台：更多工具</h3>
+      <ul>
+        <li>
+          <strong>FT8 工作模式。</strong> 解码跑在盒子上，一槽一槽来，15 秒一个时隙；
+          发射与解码共用同一套 PTT 安全链（持键会话、活性闸门、释放重试）。
+          占用不高，但首次用之前先确认机器时钟已经同步，长时间自动呼叫记得设好电台 TOT。
         </li>
         <li>
-          <strong>盒子能自己升级。</strong>
-          <code>/settings</code
-          >里一张卡片：检查、下载、校验、备份、覆盖、重启，新版本 90
-          秒内不应答就自己回滚。它是在这份镜像构建之后合进来的，所以随下一份镜像；机制本身已经在仓库里。
+          <strong><code>/sdr</code>：一台独立的公共 SDR 接收机。</strong>
+          接 SDRplay RSP1 时，10 kHz–2 GHz、单窗口 2.4 MHz（可调 4.8 MHz），
+          AM/USB/LSB/CW/NFM/WFM，自己的密码与页面，和电台控制互不干扰；同一频点的听众共享
+          解调器，默认 50 位听众 / 8 路解调。它不暴露电台频率、模式或 PTT，适合给朋友听，
+          你发射时它也照常运行。
+        </li>
+        <li>
+          <strong><code>/Nano</code>：NanoVNA-H/H4 天线诊断台。</strong>
+          这个之前「只在仓库里」的东西现在已经进了镜像：1–54 MHz 401 点约 1 秒扫完，
+          给出驻波、阻抗与谐振点、Smith 圆，判定卡直接给「免调 / 天调可修 / 勉强 / 不建议」
+          和「每 10 米剪多少厘米」的修剪建议；能存基准叠加对比、导出 CSV 和 Touchstone
+          <code>s1p</code>；一键「野外配置」会把 NanoVNA 自己的屏幕设成 S11 驻波曲线并存进
+          SAVE 槽 4。发射中拒绝一切设备操作；天线接 VNA 前记得断开电台——几十瓦进 CH0
+          会烧前端。
+        </li>
+        <li>
+          <strong>SWR SCAN 与 CW 解码。</strong> 远端 SWR SCAN（仅 FT-710）绕当前 VFO 扫
+          101 点、5/10/20 W 三档功率、每点用 TX1 短载波 +
+          <code>RM6</code> 读驻波、30 秒上限，扫完把模式、频率、功率与天调状态原样恢复；
+          CW 解码在服务端把 48 kHz RX 音频搬到基带，5–60 WPM、CW-U/CW-L 自动跟随，
+          文字节流推给页面。
+        </li>
+        <li>
+          <strong>ATR-1000 天调与盒子音频。</strong>
+          ATR-1000 的线缆协议按厂商帧重新做对（METER 功率是 <code>u16/10</code>、
+          RELAY 偏移修正、回包长度白名单、PING 保活、调谐会话、频率拖尾防抖、高驻波自动调谐
+          与学习门）；☰ 里的「音频电平」给盒子级 RX/TX dB（0 dB 时逐字节保持原流），
+          录音、FT8、本地扬声器各走各的 PCM tap；设备掉线后空设备表不再打崩进程，
+          设备回来会自己恢复。
         </li>
       </ul>
       <p>
-        第 7
-        节的结论没变：赢的是电台回到了它该在的地方，书桌上不再需要一台电脑。变的是人要动的手更少了——卖家可以直接递一台刷好的盒子，用户在浏览器里配好，或者根本不用配。
+        第 7 节的结论没变：赢的是电台回到了它该在的地方，书桌上不再需要一台电脑。
+        变的是人要动的手更少了，而它顺手能干的活更多了。
+      </p>
+
+      <h2>10. P2P 直连：中转做兜底，直连做快路径</h2>
+      <p>
+        上面看到的 Cloud Hub 入口，走的是「浏览器 → Hub → frpc 隧道 → 盒子」；盒子不需要
+        公网 IP，外网也能连，代价是所有流量都绕一趟 Hub。2026 年 12 月的
+        <strong>P2P 直连</strong>（AD-046）给这条链路补了另一条路：登录仍然走入口，页面和
+        HTTP API 也仍然走入口；只有实时 WebSocket 会先试盒子自己的公网地址，通了就走直连，
+        不通立即回落中转。
+      </p>
+      <h3>它是怎么工作的</h3>
+      <ol>
+        <li>
+          <strong>找到自己的公网入口。</strong> 盒子每 30 秒向 Hub 上报候选：路由器 UPnP
+          开出来的 <code>ipv4_upnp</code>、网卡上的公网 <code>ipv6</code>（镜像默认绑
+          <code>::</code> 双栈），或者你在路由器上手动做了端口转发时用
+          <code>MRRC_P2P_STATIC_IPV4</code> 报上的 <code>ipv4_static</code>。CGNAT/私网地址
+          会被直接拒绝——它不是公网入口。
+        </li>
+        <li>
+          <strong>向 Hub 要一张写着直连名的证书。</strong> 盒子自己生成 ECDSA P-256 私钥与
+          CSR，走 Hub 的 <code>/p2p/cert</code> 排队；Hub 的 root worker 用 DNS-01 签发一张
+          Let's Encrypt 证书，SAN 同时覆盖入口名
+          <code>&lt;呼号&gt;.mrrc.vlsc.net</code> 与直连名
+          <code>&lt;呼号&gt;-p2p.mrrc.vlsc.net</code>。私钥只留在盒子，Hub 只拿到 CSR；
+          证书安装后盒子按现有路径重新登记并重启，所以中转和直连用的是同一张证书。
+        </li>
+        <li>
+          <strong>Hub 验证并发布 DNS。</strong> Hub 对候选 IP:port 做真 TLS 握手（按直连名校验
+          证书）并读一次 <code>/api/health</code>（200 或 401 都算活着，身份由证书保证）；
+          通过后在阿里云 DNS 写 <code>&lt;呼号&gt;-p2p.mrrc.vlsc.net</code> 的 A/AAAA 记录
+          （TTL 600），盒子下一次上报就会拿到 <code>https://…:8888</code> 的直连 URL。
+        </li>
+        <li>
+          <strong>客户端先直连，失败就回落。</strong> 浏览器登录后读
+          <code>GET /api/p2p</code>，5 路 WebSocket（radio / audio RX / audio TX / spectrum /
+          ATR-1000）经 <code>p2p_transport.js</code> 先连直连地址：3 秒超时或连接失败就立刻
+          用原入口重连，之后冷却 60 秒再试；直连 WS 的令牌走
+          <code>Sec-WebSocket-Protocol: mrrc-token.&lt;token&gt;</code> 子协议，不进 URL。
+          Android 手机版与车机版、iOS 客户端则是在登录后发现直连 baseUrl，探活通过后把全部
+          通道切过去，连不上就回落入口并冷却。
+        </li>
+      </ol>
+      <div class="note">
+        <strong>不是「非直连不可」。</strong> 旧客户端、老盒子、没开 P2P 的实例，或者路由器
+        不让 8888 入站的网络，全部照旧走 Hub 中转，行为零变化；盒子侧
+        <code>MRRC_P2P=0</code>、Hub 侧 <code>--p2p off</code> 都能一键关掉并清理 DNS 记录。
+        直连端口就是盒子的 Web 端口 8888，同样要求登录与令牌；开放它换来的只是少绕一趟
+        Hub，不是换一套权限。
+      </div>
+      <h3>真机上的样子</h3>
+      <p>
+        2026-12-22 的实测里，一台有公网 IPv6 的 W103D 用 <code>ipv6</code> 候选通过验证，
+        浏览器 5 路 WebSocket 实测直连盒子 <code>:8888</code>；另一台没有公网 IPv6 的盒子
+        用路由器端口转发 + <code>MRRC_P2P_STATIC_IPV4</code> 报
+        <code>ipv4_static</code>，也通过了 Hub 的 TLS 探测（直连名解析到它的公网 IPv4）。
+      </p>
+      <p>
+        链路质量会把「能直连」变成「有时直连」。现场遇到的一台盒子，Hub 到它的路径有
+        50–70% 丢包，直连探测一会儿成功一会儿 4 秒超时，旧策略「连续 2 次失败就删 DNS 记录」
+        让 <code>&lt;呼号&gt;-p2p.mrrc.vlsc.net</code> 的 A 记录一天里被删了又加几十次。
+        现在 Hub 侧给了 300 秒的探测/上报宽限，盒子侧 1.29.33 热修也保证
+        <code>/p2p/report</code> 单次超时不再把上一次已验证的直连 URL 清空；客户端直连真失败
+        仍然立即回落中转。<em>丢包是路的问题，代码不假装能把它变没</em>——但至少不会因为
+        一次探测超时就让所有人都退回中转。
+      </p>
+
+      <h2>11. 现在能做什么，哪些还不能</h2>
+      <p>把 2026-12-22 的能力压缩成一张表（历史实测见第 8 节）：</p>
+      <table>
+        <tr>
+          <th>能力</th>
+          <th>到 2026-12-22 的状态</th>
+        </tr>
+        <tr>
+          <td><strong>电台控制与真频谱</strong></td>
+          <td>
+            FT-710、IC-7300、IC-7300MK2、FT-991A 硬件验收；镜像内置 18 份画像，
+            其余实验机型默认只收不发，必须在设置页显式打开「实验机型的发射」并自担风险；
+            SunSDR2 DX、FlexRadio、SCU-LAN10 等网络机型按各自条件接入。FT-710 的真频谱走
+            FT4222，850 点实谱。
+          </td>
+        </tr>
+        <tr>
+          <td><strong>音频</strong></td>
+          <td>
+            浏览器 Opus 64 kbps / 可协商 16 kHz PCM16；收发 20 ms 帧、50 帧/秒；
+            盒子级 RX/TX dB（☰「音频电平」）；音频设备掉线自愈；录音存 16 kHz mono MP3。
+            蓝牙 A2DP 本地扬声器可放 RX（需配置 <code>MRRC_LOCAL_SPEAKER_DEVICE</code>）；
+            W103D 的蓝牙 HFP/SCO 语音通路没焊，蓝牙耳机麦克风不能用——本地发射源用
+            USB 麦克风或小米/谷歌遥控器的 ATVV 语音。
+          </td>
+        </tr>
+        <tr>
+          <td><strong>网页与客户端</strong></td>
+          <td>
+            HTTPS（首启自签证书）；<code>/listen</code> 只听口令（服务端拦截发射与设置）；
+            PWA 可添加到主屏；Android 手机版与车机版 v1.1.47；iOS 17+ 源码在仓库；
+            Cloud Hub 入口 + P2P 直连；远程协助窗口与脱敏诊断包。
+          </td>
+        </tr>
+        <tr>
+          <td><strong>附件与工具</strong></td>
+          <td>
+            FT8 工作模式、<code>/sdr</code>（SDRplay RSP1）、<code>/Nano</code>
+            （NanoVNA-H/H4）、SWR SCAN（仅 FT-710）、CW 解码（CW-U/L，5–60 WPM）、
+            ATR-1000 天调协议、通联录音、<code>/Perf</code> 性能页。
+          </td>
+        </tr>
+        <tr>
+          <td><strong>升级与恢复</strong></td>
+          <td>
+            对外镜像 1.29.31（1.30 GB，SHA-256 <code>e2bd24b9…</code>）；盒子线
+            1.29.33 · FP118；<code>/settings</code> 软件更新校验 + 90 秒无应答自动回滚；
+            <code>armbian-ddbr</code> 原厂 eMMC 备份；预置救急 Wi-Fi
+            <code>rescue</code>。
+          </td>
+        </tr>
+      </table>
+      <p><strong>仍然要说清楚的四条限制：</strong></p>
+      <ul>
+        <li>
+          <strong>只认这台盒子（和它的同族）。</strong> ZTE W103D（Amlogic S905L3A）有专门的
+          DTS、MT7663S 驱动与 N9 固件；国科 GK6323、RK3566 等外观相近的盒子不适用。
+          Wi-Fi 只用 2.4 GHz，5 GHz 能关联但数据面不通还会拖死芯片；实时音频优先走 100M 有线。
+        </li>
+        <li>
+          <strong>不要自己换内核。</strong> W103D 的板级补丁与 2021 版 N9 固件绑在 ophub 的
+          6.18 系列内核上，换通用内核或让 linux-firmware 覆盖固件 = 静默丢 Wi-Fi；
+          内核与固件更新走镜像/发行版通道，盒子软件升级走 <code>mrrc-update</code> 或
+          <code>/settings</code>。
+        </li>
+        <li>
+          <strong>P2P 不是任何网络都成立。</strong>
+          需要路由器支持 UPnP、运营商给到公网 IPv6，或你手动做公网 IPv4 端口转发；
+          CGNAT 后面没有这些条件时自动回落到 Hub 中转。直连端口 8888 会暴露在公网，
+          请使用强登录口令并留意登录限流。
+        </li>
+        <li>
+          <strong>它不是一个零售产品。</strong>
+          这是我们自己用、也给朋友刷的盒子；镜像、构建脚本、排查记录都在仓库里，
+          理解风险、愿意动手的人可以复刻。不愿意动手的话，第 2、3 节里的 N100 小主机或
+          树莓派仍是更省心的选择。
+        </li>
+      </ul>
+      <p>
+        文档与入口：<a href="../index.html#download">下载页</a>（镜像、Android 手机版/车机版
+        APK）、<a href="w103d.html">W103D 完整指南</a>（从零刷机）、
+        <a href="w103d-user.html">用户指南</a>（拿到刷好的盒子）、
+        <a href="w103d-remote.html">遥控器指南</a>、
+        <a href="w103d-faq.html">常见问题</a>、
+        <a href="update.html">远程升级指南</a>、
+        <a href="cloud-first-mile.html">云端的第一公里</a>。
+        源码、构建脚本和全部排查记录在
+        <a href="https://github.com/cheenle/mrrc_modern" rel="noopener" target="_blank"
+          >GitHub</a
+        >。
       </p>
 
       <p class="foot">
-        写于
-        2026-10-11，就是这台盒子上线的那天；同一天里把接收、发射、频谱、录音、手机控制
-        逐项实测通过（第 8
-        节附的就是那一天的日志数字）。文中的数据全部来自当天的日志、提交与产物校验，包括那六个缺陷各自的判定命令。<em
-          >2026-10-12
-          更新：补上第五步（装进盒子自己的存储）与公网接入。2026-10-18
-          更新：对外下载的镜像换成预置好的发货版（1.28.1），第 9
-          节记了这十天里盒子上新长出来的东西。</em
+        写于 2026-10-11，就是这台盒子上线的那天；同一天里把接收、发射、频谱、录音、手机控制
+        逐项实测通过（第 8 节附的就是那一天的日志数字）。文中的数据全部来自当时的日志、
+        提交与产物校验，包括那六个缺陷各自的判定命令。<em
+          >2026-10-12 更新：补上第五步（装进盒子自己的存储）与公网接入。2026-10-18
+          更新：对外下载的镜像换成预置好的发货版（1.28.1），第 9 节记下了这十天里盒子上
+          新长出来的东西。2026-12-22 全面更新：镜像 1.29.31 · FP117（P2P 直连、FT8、SDR、
+          NanoVNA、SWR SCAN/CW、ATR-1000 重做、音频设备自愈），盒子线热修 1.29.33 · FP118；
+          补上 P2P、Android 手机/车机版、蓝牙多遥控器与当前限制。</em
         >镜像从
         <a href="../index.html#download">下载页</a
         >取（<code>MRRC-Modern-w103d.img.gz</code>），逐步刷机见

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="A ¥125 second-hand cloud terminal became the FT-710's remote server: how the host was chosen, how it compares with a Raspberry Pi or a mini PC, the six defects the first real box exposed, and what the money actually bought."
+      content="A ¥125 second-hand cloud terminal became the FT-710's remote server: host selection, comparison with a Raspberry Pi or mini PC, the six defects the first real box exposed, P2P direct links, FT8/SDR/NanoVNA/Bluetooth remotes, and the 2026-12-22 image and box-line status."
     />
     <meta name="author" content="BG1SB" />
     <meta name="theme-color" content="#0a0a0a" />
@@ -161,7 +161,8 @@
     <main class="essay">
       <p>
         <span class="tag">Hands-on</span><span class="tag">W103D</span
-        ><span class="tag">FT-710</span><span class="tag">2026-10-11</span>
+        ><span class="tag">FT-710</span><span class="tag">First published 2026-10-11</span
+        ><span class="tag">Updated 2026-12-22</span>
       </p>
       <h1>A ¥125 Box<br />as My FT-710's Remote Server</h1>
       <p class="sub">
@@ -170,6 +171,12 @@
         really needs, how it compares with a Raspberry Pi or a mini PC, why a
         second-hand carrier cloud terminal won, the six defects the first real
         box exposed, and what the ¥125 bought.
+        <br /><br />
+        <strong>Updated 2026-12-22:</strong> the box line is now 1.29.33 · FP118
+        and the downloadable image is 1.29.31. P2P direct links, FT8, the SDR
+        page, the NanoVNA antenna bench, SWR SCAN / CW decoding, Bluetooth
+        remotes with voice, Android phone and car clients, in-box updates and
+        remote help are all covered in sections 9–11.
       </p>
 
       <h2>1. The idea: a radio should not be tied to the desk</h2>
@@ -501,6 +508,20 @@
         you are willing to spend that time, this is the cheapest option on the
         table.
       </div>
+      <p>
+        By 2026-12-22 the public image is
+        <strong>MRRC-Modern-1.29.31-w103d.img.gz</strong> (1,303,903,859 bytes,
+        SHA-256 <code>e2bd24b9…</code>), and the box line has already moved to
+        <strong>1.29.33 · FP118</strong> through a tiny hotfix. The image ships
+        with public default passwords (Web and the <code>mrrc</code> account use
+        <code>abcd!1234</code>, root uses <code>abcd1234</code>) — <strong>change
+        all three first</strong>. From then on, updates happen in
+        <code>/settings</code> → Software update; no re-flashing needed. The
+        hardware is unchanged: S905L3A, 2 GB RAM, 32 GB eMMC (some units ship
+        8 GB), a 100 Mb NIC, and a <strong>2.4 GHz only</strong> MT7663S with the
+        pinned 2021 N9 firmware (5 GHz associates but carries no data). Wired is
+        still the right answer for live audio.
+      </p>
 
       <h2>5. Hands-on: from unboxing to a waterfall on the phone</h2>
       <p>
@@ -566,8 +587,9 @@
         The FT-710 plugs into the box through its
         <strong>upper "Enhanced" port</strong>; one cable delivers three things
         at once: the CAT serial port (<code>/dev/ttyUSB0</code>), the USB sound
-        card, and the FT4222 interface used for the real spectrum. Switch models
-        with the bundled command:
+        card, and the FT4222 interface used for the real spectrum. The image
+        ships with <strong>18 radio profiles</strong>; pick the model in the
+        browser's Connection settings, or use the bundled command:
       </p>
       <pre><code>ssh root@&lt;box-ip&gt;
 mrrc-radio use ft710        # probes the serial port → writes config → restarts</code></pre>
@@ -580,7 +602,9 @@ mrrc-radio use ft710        # probes the serial port → writes config → resta
         />
         <figcaption>
           The connection page in the browser: model, serial port, RX/TX audio
-          devices — changes take effect immediately.
+          devices — changes take effect immediately. Besides the FT-710 it knows
+          the IC-7300 / IC-7300MK2 and other profiles; experimental models are
+          receive-only until you explicitly allow transmit in settings.
         </figcaption>
       </figure>
       <h3>④ A radio on the phone</h3>
@@ -597,7 +621,9 @@ mrrc-radio use ft710        # probes the serial port → writes config → resta
           and filter controls, and that red PTT — in a phone browser.
           Transmitting from a phone requires HTTPS (browsers only grant
           microphone access in a secure context), so the image signs a
-          self-signed certificate on first boot.
+          self-signed certificate on first boot. It can also be added to the
+          home screen as a PWA, or you can install the Android phone / car
+          clients (v1.1.47, with P2P direct and automatic fallback).
         </figcaption>
       </figure>
 
@@ -633,9 +659,9 @@ poweroff                # unplug the stick, power on: it boots from eMMC from no
           alt="The finished W103D: power in, the radio's USB lead in, no stick"
         />
         <figcaption>
-          The final form: power in, the radio's lead in the USB port, the
-          network arriving over Wi-Fi — and the system booting from the box's
-          own eMMC.
+          The final form: power in, the radio's lead in the USB port, wired (or
+          2.4 GHz Wi-Fi) network — and the system booting from the box's own
+          eMMC.
         </figcaption>
       </figure>
 
@@ -773,9 +799,10 @@ poweroff                # unplug the stick, power on: it boots from eMMC from no
         <tr>
           <td><strong>Every device is a front panel</strong></td>
           <td>
-            Phone, tablet, laptop (and the native Android client) open a URL and
-            can listen, watch a real waterfall and press PTT; the server sits by
-            the radio instead of on the desk
+            Phone, tablet and laptop browsers, or the Android phone / car
+            clients (v1.1.47; iOS 17+ source is in the repository) open a URL
+            or an app and can listen, watch a real waterfall and press PTT; the
+            server sits by the radio instead of on the desk
           </td>
         </tr>
         <tr>
@@ -795,18 +822,32 @@ poweroff                # unplug the stick, power on: it boots from eMMC from no
         <tr>
           <td><strong>It does other things too</strong></td>
           <td>
-            The same box records QSOs (<strong>verified</strong> — section 8)
-            and drives an ATR-1000 tuner if one is connected (none here); it can
-            also hand a friend a <strong>listen-only password</strong>
+            The same box records QSOs (<strong>verified</strong> — section 8),
+            decodes FT8, serves the public <code>/sdr</code> receiver, runs the
+            <code>/Nano</code> NanoVNA antenna bench, and offers remote SWR
+            SCAN / CW decoding; it drives an ATR-1000 tuner if one is
+            connected, and can hand a friend a
+            <strong>listen-only password</strong>
           </td>
         </tr>
         <tr>
           <td><strong>One step further out</strong></td>
           <td>
             Add Cloud Hub (outbound tunnel + per-instance certificates) and it
-            stops being "a radio on the LAN" and becomes
-            <strong>reachable from the internet</strong>: see
+            becomes <strong>reachable from the internet</strong>; since December
+            2026 browsers and Android clients also try a
+            <strong>P2P direct link</strong> to the box first and fall back to
+            the Hub relay (section 10): see
             <a href="cloud-first-mile.html">The Cloud's First Mile</a>
+          </td>
+        </tr>
+        <tr>
+          <td><strong>The box updates itself</strong></td>
+          <td>
+            <code>/settings</code> checks, verifies, backs up and applies
+            updates, rolling back automatically if the new build does not answer
+            within 90 seconds. Current image 1.29.31; box line already at
+            1.29.33 · FP118 (section 9)
           </td>
         </tr>
       </table>
@@ -835,10 +876,11 @@ poweroff                # unplug the stick, power on: it boots from eMMC from no
         </figcaption>
       </figure>
 
-      <h2>8. The verified list: what it does now</h2>
+      <h2>8. The verified list: launch day (2026-10-11)</h2>
       <p>
-        Everything below was actually done on the day it went live. This is not
-        "it should work"; these are the numbers from the logs:
+        This preserves the original record: everything below was actually done
+        on the day the box went live. These are the numbers from that day's
+        logs; capabilities added since are in sections 9–11.
       </p>
       <table>
         <tr>
@@ -936,84 +978,360 @@ poweroff                # unplug the stick, power on: it boots from eMMC from no
         />
         <figcaption>
           The public entry, opened on a phone: the same UI and the same
-          waterfall as on the LAN.
+          waterfall as on the LAN. Since December 2026 browsers and Android
+          clients try a P2P direct link first and keep this entry as the
+          fallback.
         </figcaption>
       </figure>
+      <p>
+        Back on launch day there was only the Cloud Hub route; by 2026-12-22 a
+        P2P direct path sits beside it (section 10), while these three limits
+        remain:
+      </p>
       <ul>
         <li>
-          <strong>It depends on a vendor kernel</strong>: the box's Wi-Fi needs
-          Amlogic's patched kernel and firmware.
-          <em
-            >Upgrade kernels only via <code>armbian-update</code>, keeping the
-            w103d variant</em
-          >
-          — a generic kernel silently loses Wi-Fi.
+          <strong>It depends on a vendor kernel and pinned firmware</strong>:
+          the W103D Wi-Fi needs Amlogic's patched kernel and the pinned 2021 N9
+          firmware. <em>Do not swap in a generic kernel or overwrite the
+          firmware from linux-firmware</em>; kernel/firmware updates go through
+          images and the distro channel, while box software updates go through
+          <code>mrrc-update</code> or <code>/settings</code>. 5 GHz is still
+          unusable.
         </li>
         <li>
           <strong>The 100 Mb NIC</strong>: one client (a real spectrum at
-          roughly 150 kbps plus Opus audio) is easy. Several listeners plus
-          recording at once is where you start counting.
+          roughly 150 kbps plus Opus audio) is easy. Several listeners, recording
+          and <code>/sdr</code> at once is where you start counting.
         </li>
         <li>
           <strong>It is not a mass-market product</strong>: it is one box we run
-          ourselves, now shipped pre-flashed to a handful of people. The image,
-          the build scripts and this whole diagnostic record are in the
+          ourselves, now also shipped pre-flashed to a handful of people. The
+          image, the build scripts and this whole diagnostic record are in the
           repository, so anyone willing to spend an evening can reproduce it. If
           you would rather not, the N100 or the Raspberry Pi from sections 2 and
           3 is your answer.
         </li>
       </ul>
 
-      <h2>9. Ten days later: what the same box grew into</h2>
+      <h2>9. Two months later: one box grew into a whole stack</h2>
       <p>
-        This article was written on 2026-10-11. What changed since is not the
-        box — the ¥125 box is the same box — but the software around it. Five of
-        those changes matter to anyone who reads this and wants one:
+        This article was written on 2026-10-11. Two months on the ¥125 box is
+        still the same box — S905L3A, 2 GB RAM, 32 GB eMMC, 100 Mb NIC — but the
+        software around it has grown a lot. The public image is now
+        <strong>1.29.31</strong> (2026-12-22) and the box line has a hotfix at
+        <strong>1.29.33 · FP118</strong>. For anyone who read this and wants
+        one, these are the changes that matter.
       </p>
+      <h3>The box itself: settings, updates and remote help</h3>
       <ul>
         <li>
-          <strong>The downloadable image is now the ship-ready one.</strong>
-          <code>MRRC-Modern-w103d.img.gz</code> comes pre-configured: the three
-          passwords are fixed, timezone and locale are set, so the box is usable
-          the moment it boots. Change those passwords first — they are public
-          knowledge for everyone who has the same image.
+          <strong>The public image is ship-ready.</strong>
+          <code>MRRC-Modern-w103d.img.gz</code> (1.30 GB) comes with passwords,
+          timezone and locale preset, so it works as soon as it has a network;
+          1.29.31 already includes P2P, dual-stack listening (<code>::</code>)
+          and the tools in sections 10–11. The three preset passwords are public
+          knowledge (Web and the system user use <code>abcd!1234</code>, root
+          uses <code>abcd1234</code>) — <strong>change them first</strong>.
         </li>
         <li>
-          <strong>The box has its own settings page.</strong>
-          <code>/settings</code> covers Wi-Fi (scan, or type the SSID by hand),
-          the wired port, the hostname, a network check-up, the system account
-          passwords, and the Cloud Hub entry request — that last one used to be
-          buried three dialogs deep in the radio UI.
+          <strong>The box updates itself.</strong> The Software update card in
+          <code>/settings</code> checks, downloads, verifies, backs up, applies
+          and restarts; it refuses while transmitting, leaves config, recordings
+          and memory channels alone, and rolls back by itself if the new build
+          does not answer within 90 seconds. Staying on the 1.29.31 image is
+          fine: the box line already reaches
+          <strong>1.29.33 · FP118</strong> through a small hotfix (the
+          2026-12-22 P2P packet-loss tolerance, changing only
+          <code>p2p_agent.py</code>).
         </li>
         <li>
-          <strong>A Bluetooth remote drives the radio directly.</strong> Pair it
-          in <code>/settings</code>, then tune, change mode, set AF gain and key
-          PTT from the sofa. The key map and the one trap that makes a paired
-          remote look dead are in the
+          <strong>The settings page gathers daily operations in one place.</strong>
+          <code>/settings</code> manages Wi-Fi (2.4 GHz; networks can be saved
+          while out of range, and a <code>rescue</code> SSID is preset), wired
+          DHCP/static addressing, hostname, network check-up and DNS repair,
+          login/system passwords, RX/TX audio levels, Bluetooth remote pairing
+          and software updates. The 🐞 support page in ☰ builds a redacted
+          diagnostic bundle; the Remote help card below it can open a time-boxed
+          maintenance window that you can close yourself — the temporary
+          credentials live only in that browser window and session, and the Hub
+          never sees them.
+        </li>
+      </ul>
+      <h3>Remotes, phones and car head units</h3>
+      <ul>
+        <li>
+          <strong>Bluetooth remotes drive the radio.</strong> Once paired in
+          <code>/settings</code> they tune, change mode, set AF, step
+          memory/step/band, and key PTT from the sofa.
+          <strong>Several remotes can be paired and active at once</strong>
+          (the China Mobile voice remote, the Chromecast with Google TV remote
+          and the Xiaomi Bluetooth Remote 2 have all been tested), each with its
+          own key map and a shared PTT reference count. The Xiaomi/Google voice
+          key can also send the remote's microphone into the box TX chain (ATVV
+          → 16 kHz ADPCM → 48 kHz PCM). Pairing, key mapping and the
+          "paired-but-dead" cure are in the
           <a href="w103d-remote.html">remote guide</a>.
         </li>
         <li>
-          <strong>The server took on more radio work.</strong> FT8 as a work
-          mode (decoding on the box, one slot at a time, about a fifth of the
-          box's CPU), the <code>/sdr</code> page listening to the same antenna
-          through an SDRplay, and — in the repository, not yet in this image — a
-          NanoVNA-H antenna bench at <code>/Nano</code>. None of them are in the
-          section 8 table; all of them are in the operation guide.
+          <strong>There is more than a browser on the phone.</strong> The web UI
+          can be added to the home screen as a PWA; Android has a native client
+          at <strong>v1.1.47</strong> (phone package
+          <code>com.hamradio.ft710android</code>, plus a separate co-installable
+          <strong>car edition</strong> <code>com.hamradio.ft710android.car</code>
+          with an oversized driver dashboard: large frequency, S-meter, six
+          memory cells, spectrum and PTT, automatic login/reconnect and
+          learnable steering-wheel/panel keys; both include P2P direct with
+          fallback). The iOS 17+ SwiftUI client is in the repository and builds
+          with Xcode; it speaks the same protocol and permissions. APKs and
+          SHA-256 values are on the
+          <a href="index.html#download">download page</a>.
+        </li>
+      </ul>
+      <h3>More than radio control</h3>
+      <ul>
+        <li>
+          <strong>FT8 work mode.</strong> Decoding runs on the box, one 15-second
+          slot at a time, and TX shares the same PTT safety chain as everything
+          else. Make sure the box clock is synchronised before the first session
+          and set the radio's TOT sensibly for long calling.
         </li>
         <li>
-          <strong>The box can update itself.</strong> One card in
-          <code>/settings</code> checks, downloads, verifies, backs up, applies
-          and restarts — and rolls back by itself if the new version does not
-          answer within 90 seconds. It merged after this image was built, so the
-          next image carries it; the mechanism is already in the repository.
+          <strong><code>/sdr</code>: an independent public SDR receiver.</strong>
+          With an SDRplay RSP1 attached: 10 kHz–2 GHz, one 2.4 MHz window
+          (tunable to 4.8 MHz), AM/USB/LSB/CW/NFM/WFM, its own password and
+          page, separate from radio control; listeners on the same frequency
+          share one demodulator, with a default of 50 listeners / 8 channels.
+          It exposes no radio frequency, mode or PTT and keeps running while
+          you transmit.
+        </li>
+        <li>
+          <strong><code>/Nano</code>: a NanoVNA-H/H4 antenna bench.</strong> What
+          used to be "in the repository only" is now in the image: 1–54 MHz,
+          401 points in about a second; SWR, impedance, resonance, Smith chart;
+          a verdict card (usable / ATU can fix / marginal / not advised) plus a
+          trim hint ("cut X cm per 10 m"); baseline overlays, CSV and
+          Touchstone <code>s1p</code> export; one-click field preset writes the
+          S11 SWR trace to the NanoVNA's own SAVE slot 4. It refuses every
+          device operation while the radio is transmitting, and you must
+          disconnect the radio from the antenna before scanning — watts into
+          CH0 burn the front end.
+        </li>
+        <li>
+          <strong>SWR SCAN and CW decoding.</strong> Remote SWR SCAN (FT-710
+          only) sweeps 101 points around the active VFO at 5/10/20 W, uses a
+          short TX1 carrier and <code>RM6</code> per point, caps the scan at 30
+          seconds and restores mode, frequency, power and tuner state; the
+          server-side CW decoder moves 48 kHz RX audio to baseband and decodes
+          5–60 WPM in CW-U/CW-L, streaming text to the page.
+        </li>
+        <li>
+          <strong>ATR-1000 tuner and box audio.</strong> The ATR-1000 wire
+          protocol was rebuilt from the vendor frames (METER power is
+          <code>u16/10</code>, RELAY offsets fixed, reply-length whitelist, PING
+          keepalive, tuning session, frequency debounce, high-SWR auto tune and
+          a learn gate). Two box-level dB sliders (☰ → Audio levels) set RX/TX
+          gain while 0 dB keeps the stream byte-for-byte unchanged; recording,
+          FT8 and an optional local speaker each tap their own PCM; a vanished
+          audio device no longer crashes the process and recovery is automatic.
         </li>
       </ul>
       <p>
-        The conclusion of section 7 has not changed: the win is that the radio
-        is back where it belongs and the desk no longer needs a computer. What
-        changed is how little the person in front of it has to do — the seller
-        can hand over a flashed box, and the operator configures it from a
-        browser, or not at all.
+        The conclusion of section 7 is unchanged: the win is that the radio is
+        back where it belongs and the desk no longer needs a computer. What
+        changed is how little the person has to do — and how many other jobs
+        the box can take on.
+      </p>
+
+      <h2>10. P2P direct: the relay is the fallback, not the only road</h2>
+      <p>
+        The Cloud Hub entry above goes "browser → Hub → frpc tunnel → box": the
+        box needs no public IP and works anywhere, at the cost of routing every
+        byte through the Hub. December 2026's <strong>P2P direct link</strong>
+        (AD-046) adds a second road: login, pages and HTTP APIs still go through
+        the entry; only the live WebSockets first try the box's own public
+        address and fall back to the relay immediately if that fails.
+      </p>
+      <h3>How it works</h3>
+      <ol>
+        <li>
+          <strong>Find a public entry point.</strong> Every 30 seconds the box
+          reports candidates to the Hub: <code>ipv4_upnp</code> opened by the
+          router's UPnP IGD, a global <code>ipv6</code> address (the image now
+          binds <code>::</code> dual-stack), or <code>ipv4_static</code> reported
+          through <code>MRRC_P2P_STATIC_IPV4</code> when you forwarded a port by
+          hand. CGNAT and private addresses are rejected — they are not public
+          entry points.
+        </li>
+        <li>
+          <strong>Ask the Hub for a certificate that carries the direct
+          name.</strong> The box generates an ECDSA P-256 key and CSR and queues
+          it at the Hub's <code>/p2p/cert</code>; the Hub's root worker issues a
+          Let's Encrypt certificate via DNS-01 with SANs for both
+          <code>&lt;callsign&gt;.mrrc.vlsc.net</code> and
+          <code>&lt;callsign&gt;-p2p.mrrc.vlsc.net</code>. The private key never
+          leaves the box; the certificate is installed, re-enrolled and the
+          service restarted, so the relay and the direct link use the same
+          certificate.
+        </li>
+        <li>
+          <strong>The Hub verifies and publishes DNS.</strong> It performs a
+          real TLS handshake to each candidate IP:port (validating the direct
+          hostname) and reads <code>/api/health</code> (200 or 401 both prove
+          the app answers; identity comes from the certificate). On success it
+          writes the A/AAAA record for
+          <code>&lt;callsign&gt;-p2p.mrrc.vlsc.net</code> (TTL 600), and the
+          next report receives the <code>https://…:8888</code> URL.
+        </li>
+        <li>
+          <strong>Clients try direct first, then fall back.</strong> A browser
+          reads <code>GET /api/p2p</code> after login and routes its five
+          WebSockets (radio / audio RX / audio TX / spectrum / ATR-1000) through
+          <code>p2p_transport.js</code>: direct first, a 3-second timeout or
+          connection failure reconnects through the original entry immediately,
+          then cools down for 60 seconds; the token travels in the
+          <code>Sec-WebSocket-Protocol: mrrc-token.&lt;token&gt;</code>
+          subprotocol, not in the URL. Android phone/car and iOS clients also
+          discover the direct base URL after login, probe it, switch all
+          channels over when it passes, and fall back with a cooldown if not.
+        </li>
+      </ol>
+      <div class="note">
+        <strong>It is not direct-or-nothing.</strong> Old clients, old boxes,
+        instances without P2P, or networks that do not allow inbound 8888 keep
+        using the Hub relay exactly as before. The box can disable P2P with
+        <code>MRRC_P2P=0</code>; the Hub with <code>--p2p off</code> (which also
+        removes the DNS records). The direct port is the box's own web port
+        8888 and demands the same login and token; exposing it only saves a trip
+        through the Hub, it does not change permissions.
+      </div>
+      <h3>On the real boxes</h3>
+      <p>
+        In the 2026-12-22 verification, one W103D with a public IPv6 passed with
+        an <code>ipv6</code> candidate and its browser opened all five
+        WebSockets directly to the box on <code>:8888</code>; another box without
+        IPv6 used router port forwarding plus
+        <code>MRRC_P2P_STATIC_IPV4</code> to report
+        <code>ipv4_static</code>, which also passed the Hub's TLS probe.
+      </p>
+      <p>
+        Link quality can turn "works direct" into "works direct sometimes". One
+        box in the field had 50–70% packet loss between it and the Hub: probes
+        alternated between success and a 4-second timeout, and the old "drop
+        after two consecutive failures" rule removed and re-added its
+        <code>&lt;callsign&gt;-p2p.mrrc.vlsc.net</code> A record dozens of times
+        a day. The Hub now keeps a 300-second grace for probes and reports, and
+        the box's 1.29.33 hotfix keeps the last verified direct URL across a
+        timed-out <code>/p2p/report</code>; clients still fall back to the relay
+        immediately when direct really fails. <em>Packet loss is a road problem;
+        the code does not pretend to make it disappear</em> — but one probe
+        timeout no longer sends everyone back to the relay.
+      </p>
+
+      <h2>11. What it can do now, and what it still cannot</h2>
+      <p>A compressed status table as of 2026-12-22 (launch-day evidence is in section 8):</p>
+      <table>
+        <tr>
+          <th>Area</th>
+          <th>Status on 2026-12-22</th>
+        </tr>
+        <tr>
+          <td><strong>Radio control and real spectrum</strong></td>
+          <td>
+            Hardware-verified: FT-710, IC-7300, IC-7300MK2, FT-991A. The image
+            ships 18 profiles; other experimental models are receive-only until
+            transmit is explicitly enabled in settings, with warnings. Network
+            profiles such as SunSDR2 DX, FlexRadio and SCU-LAN10 are available
+            subject to their own hardware/network requirements. The FT-710 gets
+            real 850-point spectrum through FT4222.
+          </td>
+        </tr>
+        <tr>
+          <td><strong>Audio</strong></td>
+          <td>
+            Opus 64 kbps in the browser / negotiable 16 kHz PCM16; 20 ms frames
+            at 50 frames/s; box-level RX/TX dB sliders; audio device loss
+            self-heals; QSO recordings in 16 kHz mono MP3. An optional local A2DP
+            speaker can play RX (<code>MRRC_LOCAL_SPEAKER_DEVICE</code>); the
+            W103D's Bluetooth HFP/SCO voice path is not wired, so a Bluetooth
+            headset microphone is not usable — local TX uses a USB microphone or
+            a Xiaomi/Google remote's ATVV voice.
+          </td>
+        </tr>
+        <tr>
+          <td><strong>Web and native clients</strong></td>
+          <td>
+            HTTPS with a first-boot self-signed certificate; listen-only
+            password at <code>/listen</code> (server-side enforcement of no TX
+            or device changes); PWA install; Android phone and car v1.1.47; iOS
+            17+ source in the repository; Cloud Hub entry + P2P direct links;
+            remote help window and redacted diagnostic bundles.
+          </td>
+        </tr>
+        <tr>
+          <td><strong>Tools and accessories</strong></td>
+          <td>
+            FT8 work mode, <code>/sdr</code> (SDRplay RSP1),
+            <code>/Nano</code> (NanoVNA-H/H4), SWR SCAN (FT-710 only), CW
+            decoding (CW-U/L, 5–60 WPM), ATR-1000 tuner protocol, QSO recording
+            and the <code>/Perf</code> performance page.
+          </td>
+        </tr>
+        <tr>
+          <td><strong>Updates and recovery</strong></td>
+          <td>
+            Public image 1.29.31 (1.30 GB, SHA-256
+            <code>e2bd24b9…</code>); box line 1.29.33 · FP118; verified updates
+            in <code>/settings</code> with 90-second automatic rollback; the
+            <code>armbian-ddbr</code> factory eMMC backup; preset
+            <code>rescue</code> Wi-Fi.
+          </td>
+        </tr>
+      </table>
+      <p><strong>Four limits still worth stating:</strong></p>
+      <ul>
+        <li>
+          <strong>It only knows this box (and its siblings).</strong> ZTE W103D
+          (Amlogic S905L3A) needs the specific DTS, MT7663S driver and N9
+          firmware; look-alike boxes with GK6323 or RK3566 do not apply. Wi-Fi
+          is 2.4 GHz only; 5 GHz associates but carries no data and eventually
+          wedges the chip. Live audio should use the 100 Mb wired port.
+        </li>
+        <li>
+          <strong>Do not replace the kernel yourself.</strong> The W103D board
+          patches and the 2021 N9 firmware live on ophub's 6.18 series; a
+          generic kernel or a linux-firmware overwrite silently loses Wi-Fi.
+          Kernel/firmware updates belong to images and the distro channel; box
+          software updates go through <code>mrrc-update</code> or
+          <code>/settings</code>.
+        </li>
+        <li>
+          <strong>P2P cannot work on every network.</strong> It needs router
+          UPnP, a public IPv6 prefix from the ISP, or manual public IPv4 port
+          forwarding; behind CGNAT it falls back to the Hub relay. Direct port
+          8888 is exposed to the internet, so use a strong login password and
+          keep the login rate limit in mind.
+        </li>
+        <li>
+          <strong>It is not a retail product.</strong> This is a box we use and
+          flash for friends; the image, build scripts and troubleshooting record
+          are in the repository for anyone willing to reproduce it and accept
+          the risks. If you would rather not, the N100 mini PC or Raspberry Pi
+          from sections 2–3 remains the easier choice.
+        </li>
+      </ul>
+      <p>
+        Docs and entry points:
+        <a href="index.html#download">download page</a> (image, Android phone/car
+        APKs), <a href="w103d.html">W103D full guide</a> (flash from scratch),
+        <a href="w103d-user.html">user guide</a> (pre-flashed box),
+        <a href="w103d-remote.html">remote guide</a>,
+        <a href="w103d-faq.html">FAQ</a>,
+        <a href="update.html">remote update guide</a>,
+        <a href="cloud-first-mile.html">The Cloud's First Mile</a>. Source,
+        build scripts and the full diagnostic record are on
+        <a href="https://github.com/cheenle/mrrc_modern" rel="noopener" target="_blank"
+          >GitHub</a
+        >.
       </p>
 
       <p class="foot">
@@ -1025,8 +1343,11 @@ poweroff                # unplug the stick, power on: it boots from eMMC from no
         <em
           >Updated 2026-10-12: step ⑤ (install onto the box itself) and public
           access were added the next day. Updated 2026-10-18: the downloadable
-          image is now the pre-configured ship-ready build (1.28.1), and section
-          9 lists what the box grew into since.</em
+          image became the pre-configured ship-ready build (1.28.1), and section
+          9 recorded what the box grew into. Updated 2026-12-22: image 1.29.31 ·
+          FP117 (P2P direct, FT8, SDR, NanoVNA, SWR SCAN/CW, ATR-1000 rework,
+          audio device recovery) and box hotfix 1.29.33 · FP118; added P2P,
+          Android phone/car clients, multi-remote support and current limits.</em
         >
         The image is on the
         <a href="index.html#download">download page</a>

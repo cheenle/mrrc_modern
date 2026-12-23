@@ -2906,6 +2906,8 @@ async def _broadcast_swr_scan() -> None:
     payload = json.dumps({"type": "swrScan", "swrScan": _swr_scan.snapshot()})
     dead = set()
     for ws in list(ctrl_clients):
+        if ws in _terminal_ws:
+            continue                      # browser-only panel; keep ESP32 frames small
         try:
             await ws.send_text(payload)
         except Exception:
@@ -3074,6 +3076,8 @@ async def _broadcast_cw_decode() -> None:
     payload = json.dumps({"type": "cwDecode", "cwDecode": _cw_state.snapshot()})
     dead = set()
     for ws in list(ctrl_clients):
+        if ws in _terminal_ws:
+            continue                      # browser-only panel; keep ESP32 frames small
         try:
             await ws.send_text(payload)
         except Exception:
@@ -7343,6 +7347,24 @@ def _full_state_message(data: dict, channels: list) -> dict:
     }
 
 
+#: ESP32 terminal firmware keeps its TLS receive record and WebSocket frame
+#: reassembly buffer at 6144 bytes (Passport: CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=6144,
+#: mrrc_net.c WS_FRAME_MAX=6144; Watch uses the same 6144; Touch/Handheld 4096-8192).
+#: The browser fullState grew past that when the 101-point swrScan snapshot joined it
+#: on 2026-12-14 (~10.6 KB measured on MRRC-BG1SB). mbedTLS then rejects the first
+#: record with -0x7100, the WebSocket dies right after the caps handshake, and the
+#: firmware reconnects every ~1.5 s (2026-12-24 field: "AI Passport 一直重连").
+#: /WSterminal clients only parse `data`, `modes` and `memChannels` — send them this
+#: compact snapshot instead of the browser document (the fullState stays on /WSradio).
+def _terminal_full_state_message(data: dict, channels: list) -> dict:
+    return {
+        "type": "fullState",
+        "data": data,
+        "modes": backend.ui_modes if backend else UI_MODES,
+        "memChannels": channels,
+    }
+
+
 @app.websocket("/WSradio")
 async def ws_radio(ws: WebSocket):
     """Main control WebSocket.  Handles all real-time radio state and commands."""
@@ -8212,7 +8234,7 @@ async def ws_terminal(ws: WebSocket):
             logger.debug("Client-count push on connect failed: %s", e)
 
         await ws.send_text(json.dumps(
-            _full_state_message(radio.to_dict(), _load_mem_channels())))
+            _terminal_full_state_message(radio.to_dict(), _load_mem_channels())))
         while True:
             msg = await ws.receive()
             if msg.get("type") == "websocket.disconnect":

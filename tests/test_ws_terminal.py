@@ -296,6 +296,54 @@ class TerminalConnectTests(_TerminalTestBase):
                                 "terminal": True, "token": "op-token"})
         self.assertIn("fullState", _sent_types(ws))
 
+    async def test_full_state_is_compact_for_esp32_tls_buffer(self):
+        """2026-12-24: 10.6 KB browser fullState overflows the terminal's 6144 B
+        mbedTLS record buffer (Passport) -> -0x7100 + reconnect every 1.5 s.
+        Even when the browser message is huge, /WSterminal must send the lean one."""
+        server._full_state_message = lambda d, c: {
+            "type": "fullState", "data": d, "swrScan": {"points": [1] * 2000},
+            "capabilities": {"x": "y" * 3000}, "filterTables": {"v": [1] * 500},
+        }
+        ws = _fake_ws(token="op-token")
+        await self.run_terminal(ws)
+        fs = [json.loads(t) for t in ws.texts if '"fullState"' in t]
+        self.assertEqual(len(fs), 1)
+        self.assertIn("data", fs[0])
+        self.assertIn("modes", fs[0])
+        self.assertIn("memChannels", fs[0])
+        for heavy in ("swrScan", "capabilities", "filterTables", "audioLevels"):
+            self.assertNotIn(heavy, fs[0])
+        raw = next(t for t in ws.texts if '"fullState"' in t)
+        self.assertLess(len(raw.encode("utf-8")), 6144,
+                        "must fit the ESP32 terminal's 6144-byte TLS receive record")
+
+    async def test_browser_only_broadcasts_skip_terminal_sockets(self):
+        class _Sink:
+            def __init__(self):
+                self.sent = []
+
+            async def send_text(self, text):
+                self.sent.append(text)
+
+        browser, terminal = _Sink(), _Sink()
+        server.ctrl_clients.clear()
+        server.ctrl_clients.update({browser, terminal})
+        server._terminal_ws.clear()
+        server._terminal_ws.add(terminal)
+
+        class _Scan:
+            def snapshot(self):
+                return {"status": "done", "points": [{"freq": 1, "swr": 1.0}]}
+
+        old = server._swr_scan
+        server._swr_scan = _Scan()
+        try:
+            await server._broadcast_swr_scan()
+        finally:
+            server._swr_scan = old
+        self.assertEqual(len(browser.sent), 1)
+        self.assertEqual(terminal.sent, [])
+
     async def test_text_frames_go_through_the_wsradio_protocol(self):
         ws = _fake_ws(token="op-token", incoming=[
             {"type": "websocket.receive", "text": '{"type":"ping"}'},

@@ -1,3 +1,20 @@
+## [镜像线 v1.29.34 · FP119] — 2026-12-24 — /WSterminal 精简 fullState：修 ESP32 终端（AI Passport）反复重连
+
+- **现场（MRRC-BG1SB / w103d.vlsc.net，AI Passport）**：终端每约 1.5 s 建连 → 发
+  `spectrumCaps high` / `audioCaps pcm16` → 10–50 ms 后断开，循环数小时；每约 13 s 重新登录
+  （固件 `net_task` 的 `no control link` 分支）。设备本身正常，不是 Wi-Fi 或账号问题。
+- **根因**：Passport/Watch 的 `CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN` 与固件 `WS_FRAME_MAX` 都是
+  **6144 B**（按 fullState 约 5.6 KB 设定）。2026-12-14 SWR SCAN 把 101 点 `swrScan` 快照
+  （约 4.8 KB）并入浏览器 fullState 后，整份 fullState 涨到 **10.6 KB**。首条 TLS 记录超过
+  6144 B，mbedTLS 返回 `-0x7100`、WebSocket 随即断开并重连（与设计文档 §9.3① 同一故障形状）。
+- **修复**：`/WSterminal` 改发精简 fullState（只含 `data` / `modes` / `memChannels`，实测约
+  1.9 KB）；`/WSradio` 浏览器的完整 fullState 不变；浏览器专用的 `swrScan` / `cwDecode` 广播
+  跳过终端 socket。已同步打到现场 `w103d.vlsc.net` 进程。
+- **测试**：`tests/test_ws_terminal.py` 新增「精简 fullState < 6144 B」「浏览器面板广播跳过终端」
+  回归；`test_ws_terminal` / `test_swr_scan_server` / `test_server_ws_protocol` 共 237 项通过；
+  套件 4985→4987 项（模块数 226 不变）。
+- **交付**：热修包 1.29.34（requires 1.29.31，仅 `server.py`）与整包；桌面线 1.29.32 不受影响。
+
 ## [镜像线 v1.29.33 · FP118] — 2026-12-22 — P2P 上报超时保留上次直连 URL（丢包容错）
 
 - **背景（bg2hco 现场）**：Hub↔盒子路径实测 50–70% 丢包，`/p2p/report` 单次 25 s 超时会失败；

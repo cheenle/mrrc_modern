@@ -17,20 +17,20 @@
     "size": 105382383
   },
   "boxLine": {
-    "version": "1.29.33",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.33.tar.gz",
-    "sha256": "035952b4b66697b457f6887d4abc122826784d2995d44c855b3d9e06ed6ac861",
-    "size": 8896685,
-    "fixpack": "FP118",
-    "notes": "P2P 上报超时保留上次直连 URL（丢包容错）：Hub↔盒子链路丢包时不再清空 /api/p2p 快照；配合 Hub V0.48 的探测/上报 300 s 宽限。",
+    "version": "1.29.34",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.34.tar.gz",
+    "sha256": "8aa7aff44b03425dd320de73636b8a72328b47599844f89fc5f45c8596cb3a97",
+    "size": 8897198,
+    "fixpack": "FP119",
+    "notes": "/WSterminal 改发精简 fullState（约 1.9 KB）：修复 ESP32 终端（AI Passport）因 10.6 KB fullState 超过 6144 B mbedTLS 记录上限而每 1.5 s 反复重连。",
     "patch": {
-      "version": "1.29.33",
-      "fixpack": "FP118",
-      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.33.tar.gz",
-      "sha256": "fd930ae589ba4384b3d0e629952f114061b7ec22162357cf5ea0ff90545b5651",
-      "size": 5105,
+      "version": "1.29.34",
+      "fixpack": "FP119",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.34.tar.gz",
+      "sha256": "ce5e6a85fceb7ceca2184202c56abb36f77eefc4923c365438e87eb138864380",
+      "size": 176054,
       "requires": "1.29.31",
-      "notes": "只在 1.29.31 上用这个 ~5 KB 小包：p2p_agent.py（上报失败保留上次已验证直连 URL）。其他版本走整包。"
+      "notes": "只在 1.29.31 及以上的 1.29.x 上用这个 ~172 KB 小包：server.py（/WSterminal 精简 fullState）。其他版本走整包。"
     }
   }
 }

@@ -9604,14 +9604,9 @@ async def api_watch_flash(request: Request):
     port = str(body.get("port") or "")
     version = str(body.get("version") or "")
     values = {key: str(body.get(key) or "") for key in watch_flash.STRING_KEYS}
-    try:
-        # 页面不发 srv_pass / tls_cert，而 NVS 里两项都必需。证书取本机正在用的那一张：
-        # 盒子自己知道该钉哪张，页面无从得知（2026-12-03：不补 tls_cert 时网页刷机永远 400）。
-        values = watch_flash.fill_server_defaults(
-            values, cert_path=SSL_CERTFILE, web_password=WEB_PASSWORD or "")
-    except OSError as exc:
-        return JSONResponse(
-            {"ok": False, "reason": f"读不到本机证书 {SSL_CERTFILE}: {exc}"}, status_code=500)
+    # 页面不发 srv_pass：服务端补盒子当前网页口令。Watch 1.0.0 的 NVS 里没有
+    # tls_cert（固件已移除该键，不再钉证书），所以这里不再读取本机 fullchain。
+    values = watch_flash.fill_server_defaults(values, web_password=WEB_PASSWORD or "")
     try:
         values["port"] = int(body.get("srv_port") or WEB_PORT)
         values["mic_gain"] = int(body.get("mic_gain_db") or 18)

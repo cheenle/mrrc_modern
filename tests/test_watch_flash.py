@@ -14,7 +14,7 @@ import make_watch_firmware as make_watch  # noqa: E402
 CERT = "-----BEGIN CERTIFICATE-----\nabc123\n-----END CERTIFICATE-----\n"
 VALUES = {
     "ssid": "home", "pass": "wifi-secret", "host": "192.168.1.217",
-    "srv_pass": "server-secret", "tls_cert": CERT, "port": 8888,
+    "srv_pass": "server-secret", "port": 8888,
     "mic_gain": 18, "volume": 60, "backlight": 80,
 }
 
@@ -25,9 +25,12 @@ class WatchNvsTests(unittest.TestCase):
         self.assertEqual(len(image), wf.NVS_SIZE)
         self.assertEqual(shared.parse_nvs_image(image), {wf.NAMESPACE: VALUES})
 
-    def test_certificate_must_be_pem(self):
+    def test_tls_cert_is_not_an_nvs_key(self):
+        """Watch 1.0.0 dropped tls_cert; a 6207 B fullchain must not block a flash."""
+        self.assertNotIn("tls_cert", wf.STRING_KEYS)
+        self.assertNotIn("tls_cert", shared.parse_nvs_image(wf.build_nvs_image(VALUES))[wf.NAMESPACE])
         with self.assertRaises(shared.NvsError):
-            wf.build_nvs_image({**VALUES, "tls_cert": "not a certificate"})
+            wf.build_nvs_image({**VALUES, "tls_cert": CERT})
 
     def test_device_values_are_range_checked(self):
         for key, value in (("mic_gain", 17), ("volume", 101), ("backlight", 0), ("port", 0)):
@@ -90,34 +93,37 @@ if __name__ == "__main__":
 
 
 class ServerDefaultsTests(unittest.TestCase):
-    """页面不发的两项必须由服务端补上（2026-12-03：补不上时网页刷机永远 400）。"""
+    """页面不发的服务器口令必须由服务端补上；证书不写进 Watch NVS。"""
 
-    def test_cert_and_password_are_filled_in(self):
+    def test_password_is_filled_in_and_no_certificate_is_stored(self):
         values = {k: "" for k in wf.STRING_KEYS}
         values.update({"ssid": "AP", "host": "box.example", "port": 8888,
                        "mic_gain": 18, "volume": 60, "backlight": 80})
-        out = wf.fill_server_defaults(values, cert_path="/tmp/whatever.pem",
-                                      web_password="web-secret",
-                                      reader=lambda path: CERT)
-        self.assertEqual(out["tls_cert"], CERT)
+        out = wf.fill_server_defaults(values, web_password="web-secret")
         self.assertEqual(out["srv_pass"], "web-secret")
+        self.assertNotIn("tls_cert", out)
         # 补完之后必须能真的生成镜像——这才是「网页点得动」的判据
         self.assertGreater(len(wf.build_nvs_image(out)), 0)
+        # 2026-12-24 BG2HCO: a 6208-byte fullchain used to fail with the old
+        # tls_cert key; the image never carries a certificate and still fits.
+        self.assertEqual(len(wf.build_nvs_image(out)), wf.NVS_SIZE)
+
+    def test_old_call_shape_with_cert_path_still_works(self):
+        values = {k: "" for k in wf.STRING_KEYS}
+        values.update({"ssid": "AP", "host": "box.example", "port": 8888,
+                       "mic_gain": 18, "volume": 60, "backlight": 80})
+
+        def boom(path):
+            raise OSError("must not read the certificate at all")
+
+        out = wf.fill_server_defaults(values, cert_path="/nope.pem",
+                                      web_password="web-secret", reader=boom)
+        self.assertEqual(out["srv_pass"], "web-secret")
+        self.assertNotIn("tls_cert", out)
+        self.assertEqual(len(wf.build_nvs_image(out)), wf.NVS_SIZE)
 
     def test_explicit_values_are_not_overwritten(self):
         values = {k: "x" for k in wf.STRING_KEYS}
-        out = wf.fill_server_defaults(values, cert_path="/tmp/whatever.pem",
-                                      web_password="web-secret",
-                                      reader=lambda path: "SHOULD-NOT-BE-READ")
-        self.assertEqual(out["tls_cert"], "x")
+        out = wf.fill_server_defaults(values, web_password="web-secret")
         self.assertEqual(out["srv_pass"], "x")
-
-    def test_unreadable_certificate_raises_oserror(self):
-        values = {k: "" for k in wf.STRING_KEYS}
-
-        def boom(path):
-            raise OSError("no such file")
-
-        with self.assertRaises(OSError):
-            wf.fill_server_defaults(values, cert_path="/nope.pem",
-                                    web_password="pw", reader=boom)
+        self.assertNotIn("tls_cert", out)

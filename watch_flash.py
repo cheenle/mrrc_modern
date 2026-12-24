@@ -1,14 +1,11 @@
 """MRRC Watch provisioning on top of the box's shared ESP flasher."""
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Callable, Optional
-
 import passport_flash as shared
 
 NAMESPACE = "mrrc"
 NVS_SIZE = 0x4000
-STRING_KEYS = ("ssid", "pass", "host", "srv_pass", "tls_cert")
+STRING_KEYS = ("ssid", "pass", "host", "srv_pass")
 INT_RANGES = {
     "port": (1, 65535),
     "mic_gain": (0, 36),
@@ -17,24 +14,23 @@ INT_RANGES = {
 }
 
 
-def fill_server_defaults(values: dict, *, cert_path: str, web_password: str,
-                         reader: Optional[Callable[[str], str]] = None) -> dict:
-    """补齐页面**不发**、但 NVS 里必需的两项。
+def fill_server_defaults(values: dict, *, web_password: str,
+                         cert_path: str = "", reader=None) -> dict:
+    """补齐页面**不发**、但 NVS 里必需的服务器口令。
 
-    ``static/watch.js`` 的 payload 只有 port/version/ssid/pass/host/srv_port/srv_pass 与
-    三个数字，**没有 tls_cert**；而 ``_validated()`` 要求它是 PEM。于是从网页点「开始刷写」
-    每一条都在 ``build_nvs_image()`` 里抛 NvsError，接口回 400——这个功能在网页上从来就
-    不可能成功（2026-12-03 在 1.29.13 现场日志里对上：成功的那一条是手搓请求带上了
-    tls_cert，页面点的全是 400）。
-
-    服务端补而不是改页面：盒子自己就知道该钉哪张证书（它正在用的那一张），页面无从得知。
+    Watch 1.0.0 removed the server-certificate NVS key (commit "net: no server
+    certificate in the configuration"; the firmware keeps TLS encrypted without
+    pinning and no longer reads ``tls_cert``).  watch_flash.py still carried the
+    old ``tls_cert`` string key, so a box whose fullchain had grown past NVS's
+    4000-byte string limit (BG2HCO's Let's Encrypt fullchain is 6207 B) failed
+    every Watch flash with ``NVS string value for 'tls_cert' is 6208 bytes``.
+    Only the web password is filled now.  ``cert_path`` / ``reader`` are kept
+    as ignored keyword arguments so an older server.py's call shape still works
+    when only this module is hot-patched onto a box.
     """
     out = dict(values)
     if not out.get("srv_pass"):
         out["srv_pass"] = str(web_password or "")
-    if not out.get("tls_cert"):
-        load = reader or (lambda path: Path(path).read_text(encoding="utf-8"))
-        out["tls_cert"] = load(cert_path)
     return out
 
 
@@ -54,10 +50,6 @@ def _validated(values: dict) -> dict:
         out[key] = values[key]
     if not values["ssid"] or not values["host"] or not values["srv_pass"]:
         raise shared.NvsError("SSID, server host and server password are required")
-    if ("-----BEGIN CERTIFICATE-----" not in values["tls_cert"] or
-            "-----END CERTIFICATE-----" not in values["tls_cert"]):
-        raise shared.NvsError("tls_cert must be a PEM certificate")
-
     for key, (low, high) in INT_RANGES.items():
         try:
             value = int(values[key])

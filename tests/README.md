@@ -1416,4 +1416,4 @@ PCM16 是按音频 socket 协商的边界档位（`0x02` = 16 kHz Int16 mono，6
 
 | 测试 | 覆盖 |
 | ------ | ------ |
-| `test_watch_flash.py` | 6 项：Watch `mrrc` NVS 的字符串/I32 往返与 0x4000 分区尺寸、PEM 证书校验、麦克风/音量/亮度/端口范围、Wi-Fi 与服务器口令双脱敏、S3/DOUT/16 MB 目录与 `nvsSize`、发布工具产出能被共享目录解析器接受。共享 `passport_flash` 的 30 项与发布工具 11 项同时回归，共 47 项。 |
+| `test_watch_flash.py` | 6 项：Watch `mrrc` NVS 的字符串/I32 往返与 0x4000 分区尺寸、不含 `tls_cert` 键（1.0.0 已移除，2026-12-24 BG2HCO 6207 B fullchain 回归）、麦克风/音量/亮度/端口范围、Wi-Fi 与服务器口令双脱敏、S3/DOUT/16 MB 目录与 `nvsSize`、发布工具产出能被共享目录解析器接受。共享 `passport_flash` 的 30 项与发布工具 11 项同时回归，共 47 项。 |

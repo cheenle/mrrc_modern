@@ -1,3 +1,21 @@
+## [镜像线 v1.29.35 · FP120] — 2026-12-24 — 刷 Watch：移除已废弃的 `tls_cert` NVS 键，修 6208 B fullchain 超 4000 B 上限
+
+- **现场（BG2HCO，2026-12-24）**：盒子网页刷 Watch 固件报
+  `没有开始: NVS string value for 'tls_cert' is 6208 bytes (limit 4000)`。
+- **根因**：Watch 1.0.0 固件早已移除服务器证书配置（`3c24b36 net: no server certificate in
+  the configuration`：设置页、NVS、配置结构与 Kconfig 都没有 `tls_cert`），但盒子侧
+  `watch_flash.py` 还把它当作必填 NVS 字符串并读取本机 fullchain。BG2HCO 使用每实例
+  Let's Encrypt fullchain（6207 B + NUL = 6208 B），超过 NVS 单字符串 4000 B 上限；旧的自签
+  证书太小所以从未暴露。
+- **修复**：`watch_flash.STRING_KEYS` 去掉 `tls_cert`；`fill_server_defaults()` 只补
+  `srv_pass`（`cert_path` / `reader` 作为被忽略的参数保留，兼容旧的 server.py 调用形状）；
+  `/api/watch/flash` 不再读本机证书。已直接热补丁并重启 BG2HCO 的 `watch_flash.py` 验证
+  NVS 镜像生成成功（16384 B，键无 `tls_cert`）。
+- **测试**：`tests/test_watch_flash.py` 新增「不含 tls_cert」「6207 B 证书不参与 NVS」
+  「旧调用形状仍可用」；`test_watch_flash` / `test_passport_flash` / `test_ws_terminal` 共
+  139 项通过；套件 4987→4988 项（226 模块不变）。
+- **交付**：热修包 1.29.35（requires 1.29.31，含 `watch_flash.py` / `server.py`）与整包。
+
 ## [镜像线 v1.29.34 · FP119] — 2026-12-24 — /WSterminal 精简 fullState：修 ESP32 终端（AI Passport）反复重连
 
 - **现场（MRRC-BG1SB / w103d.vlsc.net，AI Passport）**：终端每约 1.5 s 建连 → 发

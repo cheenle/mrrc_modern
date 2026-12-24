@@ -93,9 +93,9 @@
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.95rem">
 <i class="fas fa-box" style="color: var(--scope-primary)"></i>
-<strong>盒子线 1.29.34 · FP119</strong>：2026-12-24 热修让 `/WSterminal` 只发送约 1.9 KB 的精简 fullState，ESP32 终端（AI Passport）不再因 10.6 KB fullState 超过 6144 B mbedTLS 接收记录上限而每 1.5 s 反复重连（完整 fullState 仍留在 `/WSradio` 给浏览器）。上一版 1.29.33 · FP118 是 P2P 上报超时容错热修；v1.29.32 桌面安装包与 1.29.31 镜像带的是到 FP117 为止的盒子线代码。
-<a href="../downloads/mrrc-modern-src-1.29.34.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">盒子源码包 →</a>
-<a href="../downloads/mrrc-modern-patch-1.29.34.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">热修包 →</a>
+<strong>盒子线 1.29.35 · FP120</strong>：2026-12-24 刷 Watch 修复 —— 去掉已废弃的 <code>tls_cert</code> NVS 键（Watch 1.0.0 固件已移除该键；BG2HCO 的 6208 B fullchain 超过 NVS 4000 B 字符串上限导致网页刷写 400）。上一版 1.29.34 · FP119 让 `/WSterminal` 只发约 1.9 KB 精简 fullState（ESP32 终端 AI Passport 不再因 10.6 KB 超过 6144 B mbedTLS 记录上限而每 1.5 s 重连）；1.29.33 · FP118 是 P2P 上报超时容错热修。
+<a href="../downloads/mrrc-modern-src-1.29.35.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">盒子源码包 →</a>
+<a href="../downloads/mrrc-modern-patch-1.29.35.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">热修包 →</a>
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.98rem">
 <i class="fas fa-pen-nib" style="color: var(--scope-primary)"></i>

@@ -860,6 +860,7 @@ class SunSDR2DXBackend(RadioBackend):
             audio_rx_rate=AUDIO_RATE,
             audio_tx_rate=AUDIO_RATE,
             audio_name_hints=(),
+            power_max_w=100,
             has_atu=False,
             has_auto_notch=bool(self._engine.wdsp_available()),
             has_noise_reduction=bool(self._engine.wdsp_available()),

@@ -56,6 +56,7 @@ class KenwoodBackend(RadioBackend):
             audio_rx_rate=p.audio_rx_rate,
             audio_tx_rate=p.audio_tx_rate,
             audio_name_hints=p.audio_name_hints,
+            power_max_w=p.power_max_w,
             has_atu=p.has_atu,
             has_auto_notch=p.has_auto_notch,
             has_noise_reduction=p.has_noise_reduction,

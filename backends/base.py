@@ -75,6 +75,7 @@ class RadioCapabilities:
     audio_rx_rate: int                    # device sample rate, RX path
     audio_tx_rate: int                    # device sample rate, TX path
     audio_name_hints: tuple = ()          # substrings for USB audio auto-detect
+    power_max_w: int = 100                # rated max RF power (drives the S-meter PO scale)
     has_atu: bool = False                 # internal antenna tuner
     has_auto_notch: bool = False
     # Control availability is reported, never guessed by the UI.  Defaults

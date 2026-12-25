@@ -846,6 +846,7 @@ class FlexBackend(RadioBackend):
             audio_rx_rate=48000,
             audio_tx_rate=48000,
             audio_name_hints=(),
+            power_max_w=int(POWER_RATED_W),
             has_atu=bool(self.engine.has_atu),
             has_auto_notch=True,
             has_noise_reduction=True,

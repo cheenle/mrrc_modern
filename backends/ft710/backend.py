@@ -118,6 +118,7 @@ class FT710Backend(RadioBackend):
             audio_tx_rate=44100,
             audio_name_hints=("ft-710", "ft710", "yaesu",
                               "usb audio codec", "usb audio device"),
+            power_max_w=100,
             has_atu=True,
             has_auto_notch=True,
             has_vd_id_meters=True,

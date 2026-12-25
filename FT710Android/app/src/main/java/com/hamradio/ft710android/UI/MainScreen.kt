@@ -1425,7 +1425,13 @@ private fun SmeterArc(
             }
 
         val valueText =
-            if (activeIsPower) "SWR %.2f".format(Locale.US, swrRatio) else if (sUnit.isEmpty()) "S0" else sUnit
+            if (activeIsPower) {
+                "SWR %.2f".format(Locale.US, swrRatio)
+            } else if (sUnit.isEmpty()) {
+                "S0"
+            } else {
+                sUnit
+            }
         val subText = if (activeIsPower) "%.1f W".format(Locale.US, powerWatts) else "%.0f dB".format(Locale.US, levelDb)
         val valueStyle =
             remember(readFs) {
@@ -1470,6 +1476,7 @@ private fun SmeterArc(
             val rise = minOf(w * 0.07f, h * 0.10f, ((avail - sep) * 0.5f).coerceAtLeast(2f))
             val sBaseY = arcPeakY + rise
             val sCtrlY = 2f * arcPeakY - sBaseY
+
             fun pt(t: Float) = Offset(SMeter.arcX(t, w), SMeter.arcY(t, sBaseY, sCtrlY))
 
             val strokeW = (h * 0.032f).coerceIn(2.0f, 5.5f)

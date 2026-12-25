@@ -2,7 +2,7 @@
 
 App 版本独立于服务端版本；全功能需服务端 ≥ v1.22（txhb 闸门），更低版本自动降级。
 
-## [Unreleased]
+## [1.1.48] — 2026-12-25
 
 ### 🎛 Instrument Blue：S 表双刻度 + 频谱 panadapter（借鉴 710 Console）
 

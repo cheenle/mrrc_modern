@@ -1,3 +1,25 @@
+## [镜像线 v1.29.36 · FP121] — 2026-12-25 — Instrument Blue：Web 主控制页换肤 + 服务端下发 `power_max_w`（供 S 表 PO 刻度）
+
+- **改动**（借鉴 [710 Console](https://710console.co.uk/) 的仪表风格，不照搬资产/文案）：
+  - **Web 主控制页换肤**（`static/ft710.css` / `index.html` / `ft710_ui.js` / `manifest.json`）：
+    近黑底 `#030304`、冷蓝强调 `#3d8bff`、红 `#e8392e`、冷蓝读数 `#a6c8ff`，圆角收紧，
+    频率数字冷蓝 + 辉光，S 表 canvas 渐变改「S 区蓝 / +dB 区红」、FFT 迹线 `#6eaaff`；
+    只换颜色与字体栈（`'IBM Plex Mono'` 优先、不下载字体），DOM/结构与其它页面
+    （`listen`/`settings`/`sdr`/`ft8`）不变；缓存戳 `ft710.css?v=30`、`ft710_ui.js?v=61`、
+    `sw.js mrrc-v74`。
+  - **服务端能力 `power_max_w`**（`backends/base.py` 的 `RadioCapabilities` 新增字段，随
+    `to_dict()` 下发）：FT-710 100、IC-705 10、IC-7300/MK2/7610 100、IC-7760 200、FTDX101MP 200、
+    G90 20、G7250 100、Kenwood/Flex/SunSDR 100；纯增量字段，老客户端忽略、老服务端回退 100。
+    供 Android S 表下弧 PO 刻度按机型满度自适应。
+  - Android 端对应改动（S 表弧表双刻度 + 频谱 710 Console 式 panadapter）随 Android **v1.1.48**
+    发布，不在此热修包内。
+- **测试**：`tests/test_power_max_capability.py` 8 项 + 相关后端/Web 测试通过；套件 4995 项 / 227 模块；
+  Android 门槛 `./gradlew test assembleDebug lintDebug assembleCar` 全绿。设计
+  `docs/superpowers/specs/2026-12-25-instrument-blue-ui-design.md`。
+- **交付**：热修包 1.29.36（requires 1.29.31，含 `static/{ft710.css,ft710_ui.js,index.html,manifest.json,sw.js}`
+  与 `backends/{base,ft710/backend,ic7300/backend,yaesu/backend,kenwood/backend,flex/backend,sunsdr/backend}.py`）
+  与整包。
+
 ## [镜像线 v1.29.35 · FP120] — 2026-12-24 — 刷 Watch：移除已废弃的 `tls_cert` NVS 键，修 6208 B fullchain 超 4000 B 上限
 
 - **现场（BG2HCO，2026-12-24）**：盒子网页刷 Watch 固件报

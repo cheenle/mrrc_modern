@@ -17,20 +17,20 @@
     "size": 105382383
   },
   "boxLine": {
-    "version": "1.29.35",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.35.tar.gz",
-    "sha256": "612463c89a86f2e8d220e6145df10bf88c256263ffd835092cefa6826d1fe681",
-    "size": 8896776,
-    "fixpack": "FP120",
-    "notes": "刷 Watch：移除已废弃的 tls_cert NVS 键，修 BG2HCO 6208 B fullchain 超过 NVS 4000 B 字符串上限导致网页刷写 400；/WSterminal 精简 fullState（1.29.34）一并包含。",
+    "version": "1.29.36",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.36.tar.gz",
+    "sha256": "8730c75ba0af0084a9accf46e886f2c131159a2e0a04ae0349ceb4e8dc888b73",
+    "size": 8897045,
+    "fixpack": "FP121",
+    "notes": "Instrument Blue：Web 主控制页换肤（近黑底/冷蓝/红，结构不变）；服务端下发 power_max_w 供 Android S 表 PO 刻度按机型自适应。",
     "patch": {
-      "version": "1.29.35",
-      "fixpack": "FP120",
-      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.35.tar.gz",
-      "sha256": "cbacb07063a2db9b3b55d6de40e805072910dce58c86181663aa0cc94035263c",
-      "size": 177354,
+      "version": "1.29.36",
+      "fixpack": "FP121",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.36.tar.gz",
+      "sha256": "ec58b6f2ac7764a25bf950c30698db2c9a67bda4ce0f6889e774c15b740077e8",
+      "size": 98118,
       "requires": "1.29.31",
-      "notes": "只在 1.29.31 及以上的 1.29.x 上用这个 ~173 KB 小包：server.py（/WSterminal 精简 fullState）+ watch_flash.py（去掉 tls_cert）。其他版本走整包。"
+      "notes": "只在 1.29.31 及以上的 1.29.x 上用这个 ~96 KB 小包：static/{ft710.css,ft710_ui.js,index.html,manifest.json,sw.js}（Web Instrument Blue 皮肤）+ backends/{base,ft710/backend,ic7300/backend,yaesu/backend,kenwood/backend,flex/backend,sunsdr/backend}.py（power_max_w 能力）。其他版本走整包。"
     }
   }
 }

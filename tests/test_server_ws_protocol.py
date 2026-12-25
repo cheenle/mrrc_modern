@@ -352,14 +352,14 @@ class StateBroadcastLogicTests(unittest.TestCase):
 
     def test_static_assets_are_cache_busted_after_ui_changes(self):
         index_source = Path("static/index.html").read_text(encoding="utf-8")
-        self.assertIn('ft710.css?v=30', index_source)
+        self.assertIn('ft710.css?v=31', index_source)
         self.assertIn('ft710_main.js?v=49', index_source)
-        self.assertIn('ft710_ui.js?v=61', index_source)
+        self.assertIn('ft710_ui.js?v=62', index_source)
 
         sw_source = Path("static/sw.js").read_text(encoding="utf-8")
-        self.assertIn("const CACHE = 'mrrc-v74'", sw_source)
+        self.assertIn("const CACHE = 'mrrc-v75'", sw_source)
         self.assertIn("'/ft710_main.js?v=49'", sw_source)
-        self.assertIn("'/ft710_ui.js?v=61'", sw_source)
+        self.assertIn("'/ft710_ui.js?v=62'", sw_source)
 
 
 class FrontendNewModelContractTests(unittest.TestCase):
@@ -1848,9 +1848,9 @@ class RecordingsPanelContractTests(unittest.TestCase):
     #: Every asset the service worker precaches, pinned by **content**: a version
     #: is only a cache key if it changes when the file does.
     CACHED_ASSETS = {
-    "ft710.css": (30, "3fb5765167ae"),
+    "ft710.css": (31, "dbd3ad18ecc3"),
     "ft710_main.js": (49, "e71c74de4497"),
-    "ft710_ui.js": (61, "7ccc73818225"),
+    "ft710_ui.js": (62, "9803a6cdaa3b"),
     "modules/ptt_manager.js": (17, "b9724baf1479"),
     "modules/settings_manager.js": (16, "49b5ad76278f"),
     "modules/atr1000.js": (6, "ec26975ae8fb"),
@@ -1885,6 +1885,33 @@ class RecordingsPanelContractTests(unittest.TestCase):
                 f"{rel} changed — bump its ?v= in index.html AND sw.js, then update "
                 f"CACHED_ASSETS to (v+1, {actual!r})")
 
+
+
+class UiThemeSwitchTests(unittest.TestCase):
+    """The ☰ menu theme switch: Instrument Blue (default) vs legacy Amber.
+
+    CSS owns the tokens (:root / :root[data-theme="amber"]); the canvas
+    renderers mirror their few colours in UI_THEME_PALETTES so both stay
+    switchable at runtime without reloading the page.
+    """
+
+    def test_theme_selector_and_amber_override_exist(self):
+        html = Path("static/index.html").read_text(encoding="utf-8")
+        css = Path("static/ft710.css").read_text(encoding="utf-8")
+        js = Path("static/ft710_ui.js").read_text(encoding="utf-8")
+        self.assertIn('id="theme-select"', html)
+        self.assertIn('value="amber"', html)
+        self.assertIn('value="blue"', html)
+        self.assertIn(':root[data-theme="amber"]', css)
+        self.assertIn("function applyUiTheme(", js)
+        self.assertIn("UI_THEME_PALETTES", js)
+        self.assertIn("data-theme", js)
+
+    def test_amber_restores_the_legacy_accent(self):
+        css = Path("static/ft710.css").read_text(encoding="utf-8")
+        amber = css.split(':root[data-theme="amber"]', 1)[1]
+        self.assertIn("--accent: #f59e0b;", amber)
+        self.assertIn("--bg-primary: #1a1a1a;", amber)
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,6 +17,7 @@
     --accent-soft: #a6c8ff;
     --accent-dim: rgba(61, 139, 255, 0.14);
     --accent-glow: rgba(61, 139, 255, 0.38);
+    --on-accent: #ffffff;
     --danger: #e8392e;
     --danger-glow: rgba(232, 57, 46, 0.35);
     --success: #3fd07a;
@@ -27,6 +28,33 @@
     --radius-md: 6px;
     --radius-lg: 10px;
     --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', 'Menlo', 'Monaco', monospace;
+}
+
+/* ── Theme: Amber（旧版琥珀，☰ 菜单 Theme 切换；默认 Instrument Blue）──
+   <html data-theme="amber"> 时覆盖回 2026-10 之前的令牌；布局/结构不变。
+   JS 侧（canvas 颜色）由 ft710_ui.js 的 UI_THEME_PALETTES / THEME_JS 跟随。 */
+:root[data-theme="amber"] {
+    --bg-primary: #1a1a1a;
+    --bg-secondary: #242424;
+    --bg-tertiary: #2a2a2a;
+    --bg-card: #333333;
+    --text-primary: #eeeeee;
+    --text-secondary: #999999;
+    --text-muted: #666666;
+    --accent: #f59e0b;
+    --accent-hi: #fbbf24;
+    --accent-soft: #f59e0b;
+    --accent-dim: rgba(245, 158, 11, 0.2);
+    --accent-glow: rgba(245, 158, 11, 0.4);
+    --on-accent: #000000;
+    --danger: #ef4444;
+    --danger-glow: rgba(239, 68, 68, 0.4);
+    --success: #22c55e;
+    --border: #444444;
+    --border-strong: #555555;
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
 }
 
 /* ── Reset ─────────────────────────────────────────────────────── */

@@ -17,20 +17,20 @@
     "size": 105382383
   },
   "boxLine": {
-    "version": "1.29.36",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.36.tar.gz",
-    "sha256": "8730c75ba0af0084a9accf46e886f2c131159a2e0a04ae0349ceb4e8dc888b73",
-    "size": 8897045,
-    "fixpack": "FP121",
-    "notes": "Instrument Blue：Web 主控制页换肤（近黑底/冷蓝/红，结构不变）；服务端下发 power_max_w 供 Android S 表 PO 刻度按机型自适应。",
+    "version": "1.29.37",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.37.tar.gz",
+    "sha256": "a53240433496a07dfbac4f028408b73b53d1c60897527b9ccd113e44b5117eee",
+    "size": 8897843,
+    "fixpack": "FP122",
+    "notes": "主控制页 ☰ 菜单新增 Theme：Instrument Blue（默认）↔ Amber（旧版琥珀）；选择存 cookie、即时生效（CSS 令牌 + S 表/FFT 颜色）。",
     "patch": {
-      "version": "1.29.36",
-      "fixpack": "FP121",
-      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.36.tar.gz",
-      "sha256": "ec58b6f2ac7764a25bf950c30698db2c9a67bda4ce0f6889e774c15b740077e8",
-      "size": 98118,
-      "requires": "1.29.31",
-      "notes": "只在 1.29.31 及以上的 1.29.x 上用这个 ~96 KB 小包：static/{ft710.css,ft710_ui.js,index.html,manifest.json,sw.js}（Web Instrument Blue 皮肤）+ backends/{base,ft710/backend,ic7300/backend,yaesu/backend,kenwood/backend,flex/backend,sunsdr/backend}.py（power_max_w 能力）。其他版本走整包。"
+      "version": "1.29.37",
+      "fixpack": "FP122",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.37.tar.gz",
+      "sha256": "cf44f388bce37399a76ad5840b9c5b3264291861ea27d1c4255e85dee377f2f7",
+      "size": 52534,
+      "requires": "1.29.36",
+      "notes": "只在 1.29.36 及以上的 1.29.x 上用这个 ~52 KB 小包：static/{ft710.css,ft710_ui.js,index.html,sw.js}（☰ Theme 主题切换 Instrument Blue ↔ Amber）。更老版本走整包。"
     }
   }
 }

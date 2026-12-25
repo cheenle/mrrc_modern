@@ -1,3 +1,20 @@
+## [镜像线 v1.29.37 · FP122] — 2026-12-25 — 主控制页主题可切换：Instrument Blue ↔ Amber（旧版）
+
+- **改动**：Web 主控制页（`static/index.html` / `ft710.css` / `ft710_ui.js`）在 ☰ 菜单「Theme」里
+  新增主题选择：默认 **Instrument Blue**（1.29.36 的新皮肤）或 **Amber（旧）**（1.29.36 之前的
+  琥珀配色）。选择存 cookie（`ft710_uiTheme`），刷新后保持；切换即时生效、无需重载。
+  - CSS：`:root` 仍是 Instrument Blue；新增 `:root[data-theme="amber"]` 覆盖回旧琥珀令牌
+    （底色/强调/圆角），并加 `--on-accent`（蓝底白字 / 琥珀底黑字）。页面内联颜色全部改为
+    `var(--…)`，随主题切换。
+  - JS：`UI_THEME_PALETTES` 提供 S 表渐变（蓝/红双段 ↔ 旧绿黄橙红）与 FFT 迹线色
+    （`#6eaaff` ↔ `#06b6d4`）；其余 canvas / 列表颜色通过 `THEME_JS`（启动与切换时从
+    CSS 变量读取并缓存）跟随主题；`<meta name="theme-color">` 同步更新。
+  - 缓存戳：`ft710.css?v=31`、`ft710_ui.js?v=62`、`sw.js mrrc-v75`。
+- **测试**：`tests/test_server_ws_protocol.py::UiThemeSwitchTests`（2 项）钉住主题选择器、
+  amber 覆盖与 `applyUiTheme`；相关 6 个模块 379 项通过；套件 4997 项 / 227 模块。
+- **交付**：热修包 1.29.37（requires **1.29.36**，含 `static/{ft710.css,ft710_ui.js,index.html,sw.js}`）
+  与整包。
+
 ## [镜像线 v1.29.36 · FP121] — 2026-12-25 — Instrument Blue：Web 主控制页换肤 + 服务端下发 `power_max_w`（供 S 表 PO 刻度）
 
 - **改动**（借鉴 [710 Console](https://710console.co.uk/) 的仪表风格，不照搬资产/文案）：

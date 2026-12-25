@@ -188,7 +188,7 @@ class SourceGuardTests(unittest.TestCase):
         listen = Path("static/listen.html").read_text(encoding="utf-8")
         self.assertIn("ft710_main.js?v=49", index)
         self.assertIn("modules/atr1000.js?v=6", index)
-        self.assertIn("const CACHE = 'mrrc-v74'", sw)   # SW cache moves whenever an asset does
+        self.assertIn("const CACHE = 'mrrc-v75'", sw)   # SW cache moves whenever an asset does
         self.assertIn("'/ft710_main.js?v=49'", sw)
         self.assertIn("'/modules/atr1000.js?v=6'", sw)
         self.assertIn("listen.js?v=16", listen)

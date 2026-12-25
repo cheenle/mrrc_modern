@@ -81,7 +81,7 @@ function applyCapabilityBadges() {
         badge.id = 'ft710-exp-badge';
         badge.style.cssText =
             'margin-left:6px;padding:1px 6px;border-radius:8px;' +
-            'background:rgba(61,139,255,0.16);color:#a6c8ff;font-size:11px;vertical-align:middle;';
+            'background:var(--accent-dim);color:var(--accent-soft);font-size:11px;vertical-align:middle;';
         badge.textContent = '实验性';
         (document.getElementById('status-bar') || document.body).appendChild(badge);
     }
@@ -192,12 +192,10 @@ function renderSMeter() {
     // Map raw value to position
     const pos = (raw / 255) * w;
 
-    // Background gradient
+    // Background gradient (follows the UI theme: blue S region + red dB region, or legacy amber)
+    const pal = UI_THEME_PALETTES[uiTheme] || UI_THEME_PALETTES.blue;
     const bgGrad = ctx.createLinearGradient(0, 0, w, 0);
-    bgGrad.addColorStop(0, '#3d8bff');
-    bgGrad.addColorStop(0.5, '#6eaaff');
-    bgGrad.addColorStop(0.51, '#e8392e');
-    bgGrad.addColorStop(1, '#e8392e');
+    pal.smeterStops.forEach((stop) => bgGrad.addColorStop(stop[0], stop[1]));
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 2, pos, h - 4);
 
@@ -763,9 +761,10 @@ function renderFFTPlot(wf1) {
     }
 
     // Stroke with subtle glow
-    ctx.strokeStyle = '#6eaaff';
+    const fftPal = UI_THEME_PALETTES[uiTheme] || UI_THEME_PALETTES.blue;
+    ctx.strokeStyle = fftPal.fftTrace;
     ctx.lineWidth = 1.0;
-    ctx.shadowColor = 'rgba(61, 139, 255, 0.55)';
+    ctx.shadowColor = fftPal.fftGlow;
     ctx.shadowBlur = 2;
     ctx.stroke();
 
@@ -786,6 +785,46 @@ let scopeTheme = getStored('scopeTheme', 'jet');
 // re-sent on change (server-side gating, so no socket reopen is needed).
 let scopeProfile = getStored('scopeProfile', 'high');
 let fftSmooth = null;  // EMA-smoothed FFT buffer for slow decay
+
+// ── UI themes (☰ menu → Theme; default Instrument Blue, legacy Amber) ──
+// CSS tokens live in ft710.css (:root / :root[data-theme="amber"]); canvas
+// renderers cannot read CSS variables at 30 fps, so their few colours are
+// mirrored here (keep in sync with the CSS palette).
+const UI_THEME_PALETTES = {
+    blue: {
+        smeterStops: [[0, '#3d8bff'], [0.5, '#6eaaff'], [0.51, '#e8392e'], [1, '#e8392e']],
+        fftTrace: '#6eaaff',
+        fftGlow: 'rgba(61, 139, 255, 0.55)',
+    },
+    amber: {
+        smeterStops: [[0, '#22c55e'], [0.3, '#22c55e'], [0.5, '#eab308'], [0.7, '#f59e0b'], [1, '#ef4444']],
+        fftTrace: '#06b6d4',
+        fftGlow: 'rgba(6, 182, 212, 0.6)',
+    },
+};
+let uiTheme = getStored('uiTheme', 'blue');
+if (!UI_THEME_PALETTES[uiTheme]) uiTheme = 'blue';
+const THEME_JS = {};
+function readThemeColors() {
+    const cs = getComputedStyle(document.documentElement);
+    const r = (name, fallback) => (cs.getPropertyValue(name).trim() || fallback);
+    THEME_JS.danger = r('--danger', '#e8392e');
+    THEME_JS.success = r('--success', '#3fd07a');
+    THEME_JS.warning = r('--warning', '#eab308');
+    THEME_JS.accent = r('--accent', '#3d8bff');
+    THEME_JS.accentHi = r('--accent-hi', '#6eaaff');
+    THEME_JS.textSecondary = r('--text-secondary', '#9aa0aa');
+    THEME_JS.border = r('--border', '#1d2026');
+    THEME_JS.bgPrimary = r('--bg-primary', '#030304');
+}
+function applyUiTheme(theme) {
+    uiTheme = UI_THEME_PALETTES[theme] ? theme : 'blue';
+    document.documentElement.setAttribute('data-theme', uiTheme);
+    readThemeColors();
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', THEME_JS.bgPrimary || '#030304');
+}
+applyUiTheme(uiTheme);
 
 function getStored(key, fallback) {
     const v = FT710Settings.getCookie('ft710_' + key);
@@ -1120,7 +1159,7 @@ function renderFreqScale(canvasWidth, range) {
     scaleCanvas.width = canvasWidth;
     const ctx = scaleCanvas.getContext('2d');
     const w = scaleCanvas.width;
-    ctx.fillStyle = '#030304';
+    ctx.fillStyle = THEME_JS.bgPrimary || '#030304';
     ctx.fillRect(0, 0, w, 20);
 
     const spanHz = range.rightEdge - range.leftEdge;
@@ -1138,7 +1177,7 @@ function renderFreqScale(canvasWidth, range) {
         if (x < 0 || x > w) continue;
 
         // Tick line
-        ctx.strokeStyle = '#444';
+        ctx.strokeStyle = THEME_JS.border;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(Math.round(x) + 0.5, 0);
@@ -1146,7 +1185,7 @@ function renderFreqScale(canvasWidth, range) {
         ctx.stroke();
 
         // Label
-        ctx.fillStyle = '#999';
+        ctx.fillStyle = THEME_JS.textSecondary;
         ctx.textAlign = 'center';
         ctx.fillText(_formatFreqLabel(f, step), Math.round(x), 15);
     }
@@ -1156,7 +1195,7 @@ function renderFreqScale(canvasWidth, range) {
     if (vfoX >= 0 && vfoX <= w) {
         const vx = Math.round(vfoX);
         // Red marker triangle
-        ctx.fillStyle = '#e8392e';
+        ctx.fillStyle = THEME_JS.danger;
         ctx.beginPath();
         ctx.moveTo(vx, 0);
         ctx.lineTo(vx - 4, 6);
@@ -1164,7 +1203,7 @@ function renderFreqScale(canvasWidth, range) {
         ctx.closePath();
         ctx.fill();
         // Label above scale
-        ctx.fillStyle = '#e8392e';
+        ctx.fillStyle = THEME_JS.danger;
         ctx.font = 'bold 9px monospace';
         ctx.textAlign = 'center';
         ctx.fillText((vfoFreq / 1e6).toFixed(3), vx, 20);
@@ -1513,7 +1552,7 @@ function renderSwrScanGraph(s) {
         return padT + (1 - (v - 1) / (SWR_TOP - 1)) * plotH;
     };
     ctx.strokeStyle = 'rgba(148,163,184,0.18)';
-    ctx.fillStyle = '#9aa0aa';
+    ctx.fillStyle = THEME_JS.textSecondary;
     ctx.font = '10px monospace';
     [1, 1.5, 2, 3, 5].forEach((v) => {
         const y = yOf(v);
@@ -1532,7 +1571,7 @@ function renderSwrScanGraph(s) {
         if (p.swr == null) { prev = null; return; }
         const x = xOf(p.freq), y = yOf(Number(p.swr));
         if (prev) {
-            const color = p.swr > 3 ? '#e8392e' : (p.swr >= 2 ? '#eab308' : '#3fd07a');
+            const color = p.swr > 3 ? THEME_JS.danger : (p.swr >= 2 ? THEME_JS.warning : THEME_JS.success);
             ctx.strokeStyle = color;
             ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(x, y); ctx.stroke();
         }
@@ -1541,12 +1580,12 @@ function renderSwrScanGraph(s) {
     const freq = (radioState.active_vfo === 'B' ? radioState.vfo_b_freq : radioState.vfo_a_freq);
     if (freq >= lo && freq <= hi) {
         const cx = xOf(freq);
-        ctx.strokeStyle = '#6eaaff';
+        ctx.strokeStyle = THEME_JS.accentHi;
         ctx.setLineDash([3, 3]);
         ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, padT + plotH); ctx.stroke();
         ctx.setLineDash([]);
     }
-    ctx.fillStyle = '#9aa0aa';
+    ctx.fillStyle = THEME_JS.textSecondary;
     ctx.fillText(Math.round(lo / 1000) + ' kHz', padL, h - 4);
     const hiLabel = Math.round(hi / 1000) + ' kHz';
     ctx.fillText(hiLabel, w - padR - ctx.measureText(hiLabel).width, h - 4);
@@ -1900,6 +1939,16 @@ function wireDspBtn(id, field, cmd, onVal, offVal) {
         scopeTheme = this.value;
         setStored('scopeTheme', scopeTheme);
     });
+
+    // UI theme selector (Instrument Blue / legacy Amber)
+    const uiThemeSelect = document.getElementById('theme-select');
+    if (uiThemeSelect) {
+        uiThemeSelect.value = uiTheme;
+        uiThemeSelect.addEventListener('change', function() {
+            applyUiTheme(this.value);
+            setStored('uiTheme', uiTheme);
+        });
+    }
 
     // Spectrum bandwidth tier (SDD AD-025): shape x frame-rate divider, applied
     // server-side.  Full = 1701 B every frame (identical to what every client
@@ -2338,7 +2387,7 @@ function showRecordingsPanel() {
 
     const summary = document.createElement('div');
     summary.id = 'recordings-summary';
-    summary.style.cssText = 'font-size:12px;color:#9aa0aa;padding:0 4px 8px;';
+    summary.style.cssText = 'font-size:12px;color:var(--text-secondary);padding:0 4px 8px;';
     summary.textContent = '加载中…';
     content.appendChild(summary);
 
@@ -2386,7 +2435,7 @@ function refreshRecordingsPanel() {
             list.replaceChildren();
             if (!data.recordings.length) {
                 const empty = document.createElement('div');
-                empty.style.cssText = 'font-size:12px;color:#9aa0aa;padding:8px 4px;';
+                empty.style.cssText = 'font-size:12px;color:var(--text-secondary);padding:8px 4px;';
                 empty.textContent = '暂无录音';
                 list.appendChild(empty);
                 return;
@@ -2401,7 +2450,7 @@ function refreshRecordingsPanel() {
 function _recordingsRow(rec) {
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;align-items:center;' +
-        'justify-content:space-between;padding:8px;border-bottom:1px solid #444;';
+        'justify-content:space-between;padding:8px;border-bottom:1px solid var(--border);';
 
     const info = document.createElement('div');
     info.style.cssText = 'font-size:12px;line-height:1.5;flex:1 1 55%;';
@@ -2410,9 +2459,9 @@ function _recordingsRow(rec) {
     head.textContent = (khz > 0 ? khz + ' kHz' : '—') + ' · ' +
         String(rec.started_at || '').replace('T', ' ') +
         (rec.recording ? ' · 录制中' : '');
-    head.style.color = rec.recording ? '#e8392e' : '#6eaaff';
+    head.style.color = rec.recording ? 'var(--danger)' : 'var(--accent-hi)';
     const meta = document.createElement('div');
-    meta.style.color = '#9aa0aa';
+    meta.style.color = 'var(--text-secondary)';
     meta.textContent = _formatDuration(rec.duration) + ' · ' + _formatBytes(rec.bytes)
         + (Number(rec.dropped) > 0 ? ' · ⚠ 丢失 ' + rec.dropped + ' 块' : '');
     info.append(head, meta);
@@ -2421,7 +2470,7 @@ function _recordingsRow(rec) {
     actions.style.cssText = 'display:flex;gap:6px;align-items:center;';
     const play = document.createElement('button');
     play.textContent = '播放';
-    play.style.cssText = 'background:#3d8bff;color:#fff;border:none;border-radius:4px;padding:4px 8px;';
+    play.style.cssText = 'background:var(--accent);color:var(--on-accent);border:none;border-radius:4px;padding:4px 8px;';
     play.addEventListener('click', function() {
         if (_recordingsAudio) {
             _recordingsAudio.src = '/api/recordings/' + encodeURIComponent(rec.name);
@@ -2432,10 +2481,10 @@ function _recordingsRow(rec) {
     dl.textContent = '下载';
     dl.href = '/api/recordings/' + encodeURIComponent(rec.name);
     dl.setAttribute('download', rec.name);
-    dl.style.cssText = 'color:#3d8bff;font-size:12px;';
+    dl.style.cssText = 'color:var(--accent);font-size:12px;';
     const del = document.createElement('button');
     del.textContent = '删除';
-    del.style.cssText = 'background:#e8392e;color:#fff;border:none;border-radius:4px;padding:4px 8px;';
+    del.style.cssText = 'background:var(--danger);color:#fff;border:none;border-radius:4px;padding:4px 8px;';
     if (rec.recording) {
         del.disabled = true;
         del.style.opacity = '0.4';
@@ -2600,10 +2649,10 @@ function showMemoryManager() {
     for (let i = 0; i < 6; i++) {
         const ch = memChannels[i];
         const row = document.createElement('div');
-        row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:8px;border-bottom:1px solid #444;';
+        row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:8px;border-bottom:1px solid var(--border);';
         const id = document.createElement('span');
         id.style.fontWeight = '700';
-        id.style.color = '#6eaaff';
+        id.style.color = 'var(--accent-hi)';
         id.textContent = 'M' + (i + 1);
         const freq = document.createElement('span');
         freq.textContent = ch ? (ch.freq / 1e6).toFixed(3) + ' MHz' : 'Empty';
@@ -2614,7 +2663,7 @@ function showMemoryManager() {
         const clear = document.createElement('button');
         clear.dataset.clear = String(i);
         clear.textContent = 'Clear';
-        clear.style.cssText = 'background:#e8392e;color:#fff;border:none;border-radius:4px;padding:4px 8px;font-size:11px;';
+        clear.style.cssText = 'background:var(--danger);color:#fff;border:none;border-radius:4px;padding:4px 8px;font-size:11px;';
         row.append(id, freq, lbl, clear);
         content.appendChild(row);
     }
@@ -2662,7 +2711,7 @@ function buildSimpleAntennaSection(snap) {
         div.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:6px;';
         const name = document.createElement('span');
         name.textContent = label;
-        name.style.cssText = 'color:#9aa0aa;min-width:2.5em;';
+        name.style.cssText = 'color:var(--text-secondary);min-width:2.5em;';
         const sel = document.createElement('select');
         sel.className = 'scope-select';
         sel.style.cssText = 'font-size:12px;padding:2px 4px;';
@@ -2728,16 +2777,16 @@ function buildAntennaSection() {
 
     snap.pans.forEach((pan) => {
         const group = document.createElement('div');
-        group.style.cssText = 'border:1px solid #333;border-radius:6px;padding:6px 8px;margin-bottom:8px;';
+        group.style.cssText = 'border:1px solid var(--border);border-radius:6px;padding:6px 8px;margin-bottom:8px;';
 
         const row = document.createElement('div');
         row.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;';
         const title = document.createElement('span');
         title.textContent = 'Panadapter ' + pan.id + (pan.ours ? '（本机）' : '（其他客户端）');
-        title.style.cssText = pan.ours ? 'color:#eef0f3;' : 'color:#5f6570;';
+        title.style.cssText = pan.ours ? 'color:var(--text-primary);' : 'color:var(--text-muted);';
         const rxLabel = document.createElement('span');
         rxLabel.textContent = '接收';
-        rxLabel.style.cssText = 'color:#9aa0aa;';
+        rxLabel.style.cssText = 'color:var(--text-secondary);';
         row.append(title, rxLabel, makeSelect(
             rxOptions, pan.rxant, !pan.ours || !rxOptions.length,
             pan.ours
@@ -2753,18 +2802,18 @@ function buildAntennaSection() {
             const info = document.createElement('span');
             const mhz = sl.freq_hz ? (sl.freq_hz / 1e6).toFixed(3) : '—';
             info.textContent = 'slice ' + sl.index + ' · ' + mhz + ' MHz · ' + (sl.mode || '—');
-            info.style.cssText = sl.ours ? 'color:#eef0f3;' : 'color:#5f6570;';
+            info.style.cssText = sl.ours ? 'color:var(--text-primary);' : 'color:var(--text-muted);';
             const marks = [];
             if (sl.active) marks.push('在解调');
             if (sl.ours) marks.push('本机');
             const flags = document.createElement('span');
             flags.textContent = marks.join(' · ');
-            flags.style.cssText = 'color:#9aa0aa;';
+            flags.style.cssText = 'color:var(--text-secondary);';
             line.append(info, flags);
             if (txOptions.length) {
                 const txLabel = document.createElement('span');
                 txLabel.textContent = '发射';
-                txLabel.style.cssText = 'color:#9aa0aa;';
+                txLabel.style.cssText = 'color:var(--text-secondary);';
                 line.append(txLabel, makeSelect(
                     txOptions, sl.txant, !sl.ours,
                     sl.ours ? '发射天线：每条 slice 各自设置'
@@ -2777,13 +2826,13 @@ function buildAntennaSection() {
     });
 
     const note = document.createElement('div');
-    note.style.cssText = 'font-size:11px;color:#9aa0aa;line-height:1.5;';
+    note.style.cssText = 'font-size:11px;color:var(--text-secondary);line-height:1.5;';
     note.textContent = '接收天线按 Panadapter 生效（同一块瀑布上的 slice 共用），发射天线按 slice；'
         + '候选由电台自己上报。别的客户端占着的 pan 只读。';
     wrap.appendChild(note);
     if (caps && caps.tx_gated) {
         const gated = document.createElement('div');
-        gated.style.cssText = 'font-size:11px;color:#eab308;margin-top:4px;';
+        gated.style.cssText = 'font-size:11px;color:var(--warning);margin-top:4px;';
         gated.textContent = '当前机型发射被门禁禁用（实验机型），发射天线的选择会保存到电台，但不会真正发射。';
         wrap.appendChild(gated);
     }
@@ -2843,7 +2892,7 @@ function buildGainSection() {
     }
 
     const note = document.createElement('div');
-    note.style.cssText = 'font-size:11px;color:#9aa0aa;line-height:1.5;';
+    note.style.cssText = 'font-size:11px;color:var(--text-secondary);line-height:1.5;';
     note.textContent = 'AGC-T 是「能施加的最大增益」：调法是先把它推到最右，再慢慢往回收，'
         + '收到频段噪底刚开始变小为止。太低 → 弱信号永远弱；太高 → 噪底吵。';
     wrap.appendChild(note);
@@ -2879,7 +2928,7 @@ function showSettingsPanel() {
     content.appendChild(title);
 
     const blurb = document.createElement('div');
-    blurb.style.cssText = 'font-size:12px;color:#9aa0aa;margin:0 2px 10px;';
+    blurb.style.cssText = 'font-size:12px;color:var(--text-secondary);margin:0 2px 10px;';
     blurb.textContent = '日常操作之外的东西都在这里：降噪/消噪电平、发射功率、增益、静噪。';
     content.appendChild(blurb);
     // 天线在最上面：它决定了"有没有信号"，比任何一个滑块都靠前。
@@ -2923,7 +2972,7 @@ function showSettingsPanel() {
         content.appendChild(row);
         if (hint) {
             const note = document.createElement('div');
-            note.style.cssText = 'font-size:11px;color:#999;margin:-2px 2px 8px;';
+            note.style.cssText = 'font-size:11px;color:var(--text-secondary);margin:-2px 2px 8px;';
             note.textContent = hint;
             content.appendChild(note);
         }

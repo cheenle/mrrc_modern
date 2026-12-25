@@ -1,3 +1,22 @@
+## [镜像线 v1.29.38 · FP123] — 2026-12-25 — 修「升级后浏览器偶尔报 Radio not connected」：保存的 mic gain 等串口连上再回放
+
+- **现场**：升级到 1.29.36/1.29.37（盒子重启服务）后，**部分浏览器**一打开主控制页就弹
+  `Radio not connected`（服务端 `error` 消息 toast），页面其它功能随后正常；没有保存过
+  mic gain 的浏览器不弹。
+- **根因**：`ft710_main.js` 的 `_applySavedMicGain()` 在每次 `fullState`（页面加载 / WS 重连）
+  时把浏览器 cookie `ft710_micGain` 里保存的麦克风增益自动 `set` 回电台，且**不检查**
+  `radioState.serial_connected`。盒子升级/重启后服务先起、串口（CAT）稍后才连上；这期间
+  `fullState` 已下发（`serial_connected=false`、`mic_gain=50`），浏览器若有非 50 的保存值就
+  立刻发 `set mic_gain` → 服务端在 `cat is None or not cat.connected` 守卫处回
+  `{"type":"error","message":"Radio not connected"}` → 前端把任何 error 都 toast 出来。
+  这是 2026-10-30 `7a9f6d57` 引入的既有边缘行为，不是换肤改了连接逻辑（换肤只动静态样式/颜色）。
+- **修复**：`_applySavedMicGain()` 先判 `if (!radioState.serial_connected) return;`；在
+  `stateUpdate` 里当 `msg.fields.serial_connected === true`（串口连上那一次脏字段广播）再调用
+  它，串口恢复后保存值仍会正确回放一次。缓存戳 `ft710_main.js?v=50`、`sw.js mrrc-v76`。
+- **测试**：`CookieSettingsPersistenceTests` 新增断言（serial_connected 守卫在 getCookie 之前、
+  stateUpdate 里有 serial_connected 触发）；6 个相关模块 379 项通过；套件 4998 项 / 227 模块。
+- **交付**：热修包 1.29.38（requires **1.29.37**，含 `static/{ft710_main.js,index.html,sw.js}`）与整包。
+
 ## [镜像线 v1.29.37 · FP122] — 2026-12-25 — 主控制页主题可切换：Instrument Blue ↔ Amber（旧版）
 
 - **改动**：Web 主控制页（`static/index.html` / `ft710.css` / `ft710_ui.js`）在 ☰ 菜单「Theme」里

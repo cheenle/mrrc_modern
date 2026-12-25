@@ -103,9 +103,9 @@ succeeded — get this version. Details: <a href="guide.html#macos-安装与初�
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.95rem">
 <i class="fas fa-box" style="color: var(--scope-primary)"></i>
-<strong>Box line 1.29.37 · FP122</strong>: the ☰ menu now has a <strong>Theme</strong> switch for the web control page — pick <strong>Instrument Blue</strong> (default cold-blue skin) or <strong>Amber</strong> (the legacy amber palette); the choice is remembered in a cookie and applies instantly (CSS tokens plus S-meter/FFT canvas colours, cache stamps <code>ft710.css?v=31</code> / <code>ft710_ui.js?v=62</code> / <code>sw.js mrrc-v75</code>). v1.29.36 · FP121 brought the Instrument Blue skin itself and the server-side <code>power_max_w</code> capability (FT-710 100 W, IC-705 10 W, IC-7760 200 W, G90 20 W …) used by the Android S-meter PO arc.
-<a href="downloads/mrrc-modern-src-1.29.37.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">box source package →</a>
-<a href="downloads/mrrc-modern-patch-1.29.37.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">hotfix patch →</a>
+<strong>Box line 1.29.38 · FP123</strong>: fixes a spurious <strong>Radio not connected</strong> toast right after an upgrade or restart — the web page replayed a saved mic-gain cookie on every fullState without checking that the CAT link was up yet; it now waits for <code>serial_connected</code> and replays once the serial link returns (cache stamps <code>ft710_main.js?v=50</code> / <code>sw.js mrrc-v76</code>). v1.29.37 · FP122 added the ☰-menu Theme switch (<strong>Instrument Blue ↔ Amber</strong>); v1.29.36 · FP121 brought the Instrument Blue skin itself and the server-side <code>power_max_w</code> radio capability.
+<a href="downloads/mrrc-modern-src-1.29.38.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">box source package →</a>
+<a href="downloads/mrrc-modern-patch-1.29.38.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">hotfix patch →</a>
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.98rem">
 <i class="fas fa-pen-nib" style="color: var(--scope-primary)"></i>

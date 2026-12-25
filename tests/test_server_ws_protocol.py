@@ -353,12 +353,12 @@ class StateBroadcastLogicTests(unittest.TestCase):
     def test_static_assets_are_cache_busted_after_ui_changes(self):
         index_source = Path("static/index.html").read_text(encoding="utf-8")
         self.assertIn('ft710.css?v=31', index_source)
-        self.assertIn('ft710_main.js?v=49', index_source)
+        self.assertIn('ft710_main.js?v=50', index_source)
         self.assertIn('ft710_ui.js?v=62', index_source)
 
         sw_source = Path("static/sw.js").read_text(encoding="utf-8")
-        self.assertIn("const CACHE = 'mrrc-v75'", sw_source)
-        self.assertIn("'/ft710_main.js?v=49'", sw_source)
+        self.assertIn("const CACHE = 'mrrc-v76'", sw_source)
+        self.assertIn("'/ft710_main.js?v=50'", sw_source)
         self.assertIn("'/ft710_ui.js?v=62'", sw_source)
 
 
@@ -452,6 +452,13 @@ class CookieSettingsPersistenceTests(unittest.TestCase):
         self.assertIn("_applySavedMicGain();", main_src)
         cookie_call(main_src, "getCookie", "ft710_micGain")
         cookie_call(ui_src, "setCookie", "ft710_micVolDb")
+        main_src_mg = Path("static/ft710_main.js").read_text(encoding="utf-8")
+        body = main_src_mg.split("function _applySavedMicGain()", 1)[1].split("\n}", 1)[0]
+        self.assertIn("if (!radioState.serial_connected) return;", body)
+        self.assertLess(body.index("serial_connected"), body.index("getCookie"))
+        update = main_src_mg.split('case "stateUpdate":', 1)[1].split('case "value":', 1)[0]
+        self.assertIn("msg.fields.serial_connected === true", update)
+        self.assertIn("_applySavedMicGain();", update)
         self.assertIn("_setDeviceMicGain(Math.pow(10, v / 20))", ui_src)
         # AD-032: the old linear 0-200 cookie is read once and migrated.
         cookie_call(main_src, "getCookie", "ft710_micVolDb")
@@ -1849,7 +1856,7 @@ class RecordingsPanelContractTests(unittest.TestCase):
     #: is only a cache key if it changes when the file does.
     CACHED_ASSETS = {
     "ft710.css": (31, "dbd3ad18ecc3"),
-    "ft710_main.js": (49, "e71c74de4497"),
+    "ft710_main.js": (50, "4a49dfe29a6b"),
     "ft710_ui.js": (62, "9803a6cdaa3b"),
     "modules/ptt_manager.js": (17, "b9724baf1479"),
     "modules/settings_manager.js": (16, "49b5ad76278f"),

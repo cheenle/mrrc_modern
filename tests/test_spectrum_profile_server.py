@@ -510,11 +510,11 @@ class WebClientCapsTests(unittest.TestCase):
 
     def test_asset_versions_were_bumped(self):
         html = Path("static/index.html").read_text(encoding="utf-8")
-        self.assertIn("ft710_main.js?v=49", html)
+        self.assertIn("ft710_main.js?v=50", html)
         self.assertIn("ft710_ui.js?v=62", html)
         sw = Path("static/sw.js").read_text(encoding="utf-8")
-        self.assertIn("const CACHE = 'mrrc-v75';", sw)
-        self.assertIn("'/ft710_main.js?v=49'", sw)
+        self.assertIn("const CACHE = 'mrrc-v76';", sw)
+        self.assertIn("'/ft710_main.js?v=50'", sw)
         self.assertIn("'/ft710_ui.js?v=62'", sw)
 
     def test_no_stale_cache_pins_anywhere(self):

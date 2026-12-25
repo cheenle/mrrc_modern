@@ -558,6 +558,12 @@ function handleMessage(msg) {
 			if (typeof msg.work_mode === "string") {
 				applyWorkMode(msg.work_mode);
 			}
+			// The fullState that arrives during a restart can have the CAT link
+			// still down; replay the saved mic gain when serial_connected comes
+			// up (dirty-field broadcast sends this field only on the transition).
+			if (msg.fields && msg.fields.serial_connected === true) {
+				_applySavedMicGain();
+			}
 			{
 				const changedFields = msg.fields ? Object.keys(msg.fields) : msg.dirty;
 				if (changedFields) {
@@ -2001,9 +2007,17 @@ function _getBrowserVolume() {
 
 // Mic gain is a radio-side CAT setting the radio itself does not restore
 // for the web UI; the user's last value lives in a cookie and is pushed
-// back to the radio on every (re)connect when it differs from the
-// fullState value. The settings poll then confirms it like any other set.
+// back to the radio when it differs from the fullState value. The settings
+// poll then confirms it like any other set.
+//
+// The replay must wait until the CAT link is actually up: fullState arrives
+// as soon as the server is alive, which after a box update / service restart
+// (or with the radio off) can be before serial_connected turns true. Sending
+// then makes the server answer "Radio not connected" and surfaces a scary
+// toast for a command the operator never typed (2026-12-25 field report —
+// only browsers holding a saved ft710_micGain cookie saw it).
 function _applySavedMicGain() {
+	if (!radioState.serial_connected) return;
 	var s = FT710Settings.getCookie("ft710_micGain");
 	if (s === null) return;
 	var v = parseInt(s);

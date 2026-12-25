@@ -17,20 +17,20 @@
     "size": 105382383
   },
   "boxLine": {
-    "version": "1.29.37",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.37.tar.gz",
-    "sha256": "a53240433496a07dfbac4f028408b73b53d1c60897527b9ccd113e44b5117eee",
-    "size": 8897843,
-    "fixpack": "FP122",
-    "notes": "主控制页 ☰ 菜单新增 Theme：Instrument Blue（默认）↔ Amber（旧版琥珀）；选择存 cookie、即时生效（CSS 令牌 + S 表/FFT 颜色）。",
+    "version": "1.29.38",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.38.tar.gz",
+    "sha256": "5e334aa094aa720d1db7fcfd9ad0e77fb2720643f0f27da7f6d9f77190e3018b",
+    "size": 8898070,
+    "fixpack": "FP123",
+    "notes": "修升级/重启后浏览器偶发 Radio not connected：保存的 mic gain 等 serial_connected 变真后再回放；另含 1.29.37 主题切换（☰ Theme：Blue ↔ Amber）。",
     "patch": {
-      "version": "1.29.37",
-      "fixpack": "FP122",
-      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.37.tar.gz",
-      "sha256": "cf44f388bce37399a76ad5840b9c5b3264291861ea27d1c4255e85dee377f2f7",
-      "size": 52534,
-      "requires": "1.29.36",
-      "notes": "只在 1.29.36 及以上的 1.29.x 上用这个 ~52 KB 小包：static/{ft710.css,ft710_ui.js,index.html,sw.js}（☰ Theme 主题切换 Instrument Blue ↔ Amber）。更老版本走整包。"
+      "version": "1.29.38",
+      "fixpack": "FP123",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.38.tar.gz",
+      "sha256": "303cac79a63de6cc36376100df73a36762afc2a12eac6040b78527be5c79d247",
+      "size": 29238,
+      "requires": "1.29.37",
+      "notes": "只在 1.29.37 及以上的 1.29.x 上用这个 ~29 KB 小包：static/{ft710_main.js,index.html,sw.js}（保存的 mic gain 等串口连上再回放）。更老版本走整包。"
     }
   }
 }

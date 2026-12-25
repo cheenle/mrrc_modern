@@ -77,6 +77,7 @@ import com.hamradio.ft710android.Data.RadioState
 import com.hamradio.ft710android.Data.SMeter
 import com.hamradio.ft710android.Data.ScreenFit
 import com.hamradio.ft710android.Network.AtrStateDto
+import com.hamradio.ft710android.Spectrum.ScopeAxis
 import com.hamradio.ft710android.Spectrum.WaterfallCanvas
 import com.hamradio.ft710android.ViewModel.MainViewModel
 import kotlinx.coroutines.delay
@@ -285,6 +286,10 @@ fun MainScreen(
                         raw = state.sMeter,
                         sUnit = state.sUnit,
                         levelDb = state.sMeterDbm,
+                        txStatus = state.txStatus,
+                        powerWatts = state.powerWatts,
+                        swrRatio = state.swrRatio,
+                        powerMaxW = caps.powerMaxW,
                         modifier = Modifier.width(m.landscapeMeterWidth).fillMaxHeight(),
                     )
                     Spacer(Modifier.width(ScreenFit.BEZEL_GAP.dp))
@@ -319,6 +324,10 @@ fun MainScreen(
                         raw = state.sMeter,
                         sUnit = state.sUnit,
                         levelDb = state.sMeterDbm,
+                        txStatus = state.txStatus,
+                        powerWatts = state.powerWatts,
+                        swrRatio = state.swrRatio,
+                        powerMaxW = caps.powerMaxW,
                         modifier = Modifier.width(m.meterWidth).height(meterH).align(Alignment.CenterVertically),
                     )
                 }
@@ -1077,18 +1086,12 @@ private fun SpectrumPanel(
                 spanHz = spanHz,
                 modifier = Modifier.fillMaxWidth().height(m.scopeHeaderHeight).padding(horizontal = m.scopeSidePad),
             )
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (txStatus > 0) {
-                    ScopeTxPanel(
-                        txStatus = txStatus,
-                        powerWatts = powerWatts,
-                        swrRatio = swrRatio,
-                        alcPct = alcPct,
-                        idAmps = idAmps,
-                        vdVolts = vdVolts,
-                        hasVdId = hasVdId,
-                    )
-                } else {
+            Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = m.scopeSidePad)) {
+                DbAxisCanvas(
+                    traceRatio = traceRatio,
+                    modifier = Modifier.width(m.scopeDbAxisWidth).fillMaxHeight(),
+                )
+                Box(Modifier.weight(1f).fillMaxHeight()) {
                     WaterfallCanvas(
                         rows = waterfall,
                         fft = fft,
@@ -1100,12 +1103,28 @@ private fun SpectrumPanel(
                         modifier = Modifier.fillMaxSize(),
                         onQsyFraction = { vm.qsy(it) },
                     )
+                    if (txStatus > 0) {
+                        ScopeTxOverlay(
+                            txStatus = txStatus,
+                            powerWatts = powerWatts,
+                            swrRatio = swrRatio,
+                            alcPct = alcPct,
+                            idAmps = idAmps,
+                            vdVolts = vdVolts,
+                            hasVdId = hasVdId,
+                            modifier = Modifier.align(Alignment.TopStart).fillMaxWidth(),
+                        )
+                    }
                 }
             }
             ScopeScaleCanvas(
                 vfoFreq = vfoFreq,
                 spanHz = spanHz,
-                modifier = Modifier.fillMaxWidth().height(m.scopeScaleHeight).padding(horizontal = m.scopeSidePad),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(m.scopeScaleHeight)
+                        .padding(start = m.scopeSidePad + m.scopeDbAxisWidth, end = m.scopeSidePad),
             )
         }
     }
@@ -1141,11 +1160,12 @@ private fun ScopeHeader(
 }
 
 /**
- * 发射中的 scope 区（watch `draw_tx_panel`）：POWER / SWR 大数字 + ID / VD / ALC。
+ * 发射中的顶部信息条（design 2026-12-25）：panadapter 继续显示（冻结最后一帧），
+ * 发射读数以半透明条叠在画布顶部，两行：TX 秒数 / PO / SWR，ALC / ID / VD。
  * 秒数由界面自己计时（服务端状态没有 tx_secs），松键离开组合即取消。
  */
 @Composable
-private fun ScopeTxPanel(
+private fun ScopeTxOverlay(
     txStatus: Int,
     powerWatts: Double,
     swrRatio: Double,
@@ -1153,8 +1173,8 @@ private fun ScopeTxPanel(
     idAmps: Double,
     vdVolts: Double,
     hasVdId: Boolean,
+    modifier: Modifier = Modifier,
 ) {
-    val m = LocalScreenMetrics.current
     var secs by remember(txStatus) { mutableIntStateOf(0) }
     LaunchedEffect(txStatus) {
         if (txStatus > 0) {
@@ -1165,59 +1185,99 @@ private fun ScopeTxPanel(
             }
         }
     }
+    val swrColor =
+        when {
+            swrRatio > 3.0 -> MrrcColors.ScopeDanger
+            swrRatio > 2.0 -> MrrcColors.Warning
+            else -> MrrcColors.Success
+        }
+    val subColor = MrrcColors.ScopeTicks.copy(alpha = 0.75f)
     Column(
-        Modifier.fillMaxSize().padding(horizontal = m.scopeSidePad, vertical = m.innerGap),
-        verticalArrangement = Arrangement.SpaceBetween,
+        modifier
+            .background(MrrcColors.ScopeInset.copy(alpha = 0.80f))
+            .border(1.dp, MrrcColors.ScopeGridV)
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("TRANSMIT", color = MrrcColors.Danger, fontSize = 8.sp, fontFamily = MonoFont, fontWeight = FontWeight.Bold)
-            Text("TX $secs s", color = MrrcColors.Danger, fontSize = 8.sp, fontFamily = MonoFont)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "TX ${secs}s",
+                color = MrrcColors.ScopeDanger,
+                fontSize = 8.5.sp,
+                fontFamily = MonoFont,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            Text(
+                "PO %.1f W".format(Locale.US, powerWatts),
+                color = MrrcColors.ScopeSoft,
+                fontSize = 8.5.sp,
+                fontFamily = MonoFont,
+                maxLines = 1,
+            )
+            Text(
+                "SWR %.2f".format(Locale.US, swrRatio),
+                color = swrColor,
+                fontSize = 8.5.sp,
+                fontFamily = MonoFont,
+                maxLines = 1,
+            )
         }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(m.innerGap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("POWER", color = MrrcColors.TextSecondary, fontSize = 8.sp, fontFamily = MonoFont)
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        "%.1f".format(Locale.US, powerWatts),
-                        color = MrrcColors.Accent,
-                        fontSize = 22.sp,
-                        fontFamily = MonoFont,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(Modifier.width(m.innerGap))
-                    Text("W", color = MrrcColors.Accent, fontSize = 10.sp, fontFamily = MonoFont)
-                }
-            }
-            Column {
-                Text("SWR", color = MrrcColors.TextSecondary, fontSize = 8.sp, fontFamily = MonoFont)
-                Text(
-                    "%.2f".format(Locale.US, swrRatio),
-                    color = if (swrRatio > 2.0) MrrcColors.Danger else MrrcColors.Success,
-                    fontSize = 18.sp,
-                    fontFamily = MonoFont,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
-        Column {
-            if (hasVdId) {
-                Text(
-                    "ID %.2f A   VD %.1f V".format(Locale.US, idAmps, vdVolts),
-                    color = MrrcColors.TextPrimary,
-                    fontSize = 9.sp,
-                    fontFamily = MonoFont,
-                )
-            }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
                 "ALC %.0f".format(Locale.US, alcPct),
-                color = MrrcColors.TextSecondary,
-                fontSize = 9.sp,
+                color = subColor,
+                fontSize = 8.5.sp,
                 fontFamily = MonoFont,
+                maxLines = 1,
             )
+            if (hasVdId) {
+                Text(
+                    "ID %.2f A".format(Locale.US, idAmps),
+                    color = subColor,
+                    fontSize = 8.5.sp,
+                    fontFamily = MonoFont,
+                    maxLines = 1,
+                )
+                Text(
+                    "VD %.1f V".format(Locale.US, vdVolts),
+                    color = subColor,
+                    fontSize = 8.5.sp,
+                    fontFamily = MonoFont,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * panadapter 左侧相对 dB 轴（design 2026-12-25）：顶部 0 → 底部 -60（[ScopeAxis]）。
+ * 只覆盖迹线区高度（与 WaterfallCanvas 同一 traceRatio、同一 y 公式）；
+ * 标签 0 / -20 / -40 / -60 —— **相对 dB**，不是 dBm（频谱 bins 未标定）。
+ */
+@Composable
+private fun DbAxisCanvas(
+    traceRatio: Float,
+    modifier: Modifier = Modifier,
+) {
+    val measurer = rememberTextMeasurer()
+    val labels = remember { ScopeAxis.LABELS_DB.map { it.toString() } }
+    val style = remember { TextStyle(color = MrrcColors.TextSecondary, fontSize = 6.5.sp, fontFamily = MonoFont) }
+    val layouts = remember(labels) { labels.map { measurer.measure(AnnotatedString(it), style) } }
+    Canvas(modifier) {
+        val w = size.width
+        val traceH = (size.height * traceRatio.coerceIn(0.2f, 0.8f)).coerceAtLeast(1f)
+        for ((i, lay) in layouts.withIndex()) {
+            val db = ScopeAxis.LABELS_DB[i]
+            val yc = ScopeAxis.yForDb(db, traceH)
+            val y =
+                when (i) {
+                    0 -> 0f
+                    labels.lastIndex -> (traceH - lay.size.height).coerceAtLeast(0f)
+                    else -> (yc - lay.size.height / 2f).coerceAtLeast(0f)
+                }
+            drawText(lay, topLeft = Offset((w - lay.size.width - 2.dp.toPx()).coerceAtLeast(0f), y))
         }
     }
 }
@@ -1318,143 +1378,159 @@ private fun HeaderIconButton(
 }
 
 /**
- * S 表 —— 按用户给的 `smeter-s7.svg` 参考重画（2026-10-07）。
+ * S 表 —— 弧表 + 双刻度（design 2026-12-25 Instrument Blue，按 710 Console 重构）。
  *
- * 参考图要点，逐条对上：
- *  - **弧线两段两色**：S1–S9 段近白，+20/+40/+60 段红（参考图 `#e01b1b` → 用主题
- *    [MrrcColors.Danger]），分界正是参考图注释里的 "S9+10 mark" = `SMeter.MARKERS[9]`
- *  - **刻度从弧线向外（向上）辐射**，两端略外倾（模仿半径方向）；主刻度长、次刻度短；
- *    S 区刻度近白、dB 区刻度红
- *  - **数字在刻度上方**并跟着弧度走：`1 3 5 7 9 +20 +40 +60`
- *  - **指针**：一条细线从弧上当前位置垂到面板底部（略外倾），不画彩色填充带
- *
- * 与参考图**有意不同**（用户明确要求）：
- *  - 参考图把 `S7` 放在 lime 黄圆角底牌（`#c9d92b`）里 → **去掉底牌**，只留文字
- *  - 文字用本 App 的橘色 [MrrcColors.Accent]，与主界面色调一致
- * 参考图左上/右上的大 `S` 与 `dB` 在这里由**实际读数**取代（S 值 + 相对 S9 的 dB），
- * 占位相同但信息更多。ALC/COMP 由仪表卡那一格负责，此处不重复。
+ *  - 上弧 = S 刻度：S1–S9 近白，+20/+40/+60 红（[MrrcColors.ScopeDanger]），分界 = `SMeter.MARKERS[9]`
+ *  - 下弧 = PO 刻度（瓦特）：按机型额定功率 `powerMaxW` 自适应（`SMeter.powerTicks`）
+ *  - 指针（红色细线 [MrrcColors.ScopeDanger]）：RX 指 S 刻度（raw/255），
+ *    TX/TUNE 指 PO 刻度（watts / powerMaxW）；从 S 弧上的位置贯穿两条弧垂到面板底部
+ *  - 读数：RX = 左 S 值（冷蓝）/ 右 dB；TX = 左 SWR（>3 红 / >2 黄）/ 右 PO 瓦数（冷蓝）
+ *  - 非激活刻度的标签/刻度压暗；近黑底 [MrrcColors.ScopeInset]
  */
 @Composable
 private fun SmeterArc(
     raw: Int,
     sUnit: String,
     levelDb: Double,
+    txStatus: Int,
+    powerWatts: Double,
+    swrRatio: Double,
+    powerMaxW: Int,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(
         modifier
-            .background(MrrcSurfaces.Inset, RoundedCornerShape(6.dp))
-            .border(1.dp, MrrcSurfaces.Stroke, RoundedCornerShape(6.dp))
+            .background(MrrcColors.ScopeInset, RoundedCornerShape(6.dp))
+            .border(1.dp, MrrcColors.ScopeGrid, RoundedCornerShape(6.dp))
             .padding(horizontal = 5.dp, vertical = 4.dp),
     ) {
         // 缩放基准取短边：手机与平板共用一份代码
         val base = minOf(maxWidth.value, maxHeight.value)
         val labelFs = (base * 0.095f).coerceIn(7.5f, 11.5f)
+        val poLabelFs = (labelFs * 0.82f).coerceIn(6f, 9.5f)
         val readFs = (base * 0.155f).coerceIn(11f, 20f)
-        val measurer = rememberTextMeasurer(cacheSize = 16)
-        // 数字近白（参考图是纯白）但压一档透明度，让 S 值读数当主角
-        val labelStyle =
-            TextStyle(
-                color = Color.White.copy(alpha = 0.78f),
-                fontSize = labelFs.sp,
-                fontFamily = MonoFont,
-            )
-        val labels = SMeter.LABELS.map { if (it.startsWith("S")) it.drop(1) else it }
+        val measurer = rememberTextMeasurer(cacheSize = 40)
+        val activeIsPower = txStatus != 0
+        val maxW = powerMaxW.coerceAtLeast(1)
+
+        val sLabels = SMeter.LABELS.map { if (it.startsWith("S")) it.drop(1) else it }
         val anchors = SMeter.MARKERS.indices.filter { it % 2 == 0 }
-        val layouts = remember(labelFs) { labels.map { measurer.measure(AnnotatedString(it), labelStyle) } }
+        val sStyle = remember(labelFs) { TextStyle(color = MrrcColors.ScopeTicks, fontSize = labelFs.sp, fontFamily = MonoFont) }
+        val poStyle = remember(poLabelFs) { TextStyle(color = MrrcColors.ScopeTicks, fontSize = poLabelFs.sp, fontFamily = MonoFont) }
+        val sLayouts = remember(labelFs) { sLabels.map { measurer.measure(AnnotatedString(it), sStyle) } }
+        val poTicks = remember(maxW) { SMeter.powerTicks(maxW) }
+        val poLayouts =
+            remember(poLabelFs, maxW) {
+                poTicks.map { measurer.measure(AnnotatedString(it.toString()), poStyle) }
+            }
+
+        val valueText =
+            if (activeIsPower) "SWR %.2f".format(Locale.US, swrRatio) else if (sUnit.isEmpty()) "S0" else sUnit
+        val subText = if (activeIsPower) "%.1f W".format(Locale.US, powerWatts) else "%.0f dB".format(Locale.US, levelDb)
         val valueStyle =
-            TextStyle(
-                color = MrrcColors.Accent,
-                fontSize = readFs.sp,
-                fontFamily = MonoFont,
-                fontWeight = FontWeight.Bold,
-            )
-        val dbStyle =
-            TextStyle(
-                color = MrrcColors.TextSecondary,
-                fontSize = (readFs * 0.6f).sp,
-                fontFamily = MonoFont,
-            )
-        val valueLayout =
-            remember(readFs, sUnit) {
-                measurer.measure(AnnotatedString(if (sUnit.isEmpty()) "S0" else sUnit), valueStyle)
+            remember(readFs) {
+                TextStyle(
+                    color = MrrcColors.ScopeSoft,
+                    fontSize = readFs.sp,
+                    fontFamily = MonoFont,
+                    fontWeight = FontWeight.Bold,
+                )
             }
-        val dbLayout =
-            remember(readFs, levelDb) {
-                measurer.measure(AnnotatedString("%.0f dB".format(Locale.US, levelDb)), dbStyle)
+        val subStyle =
+            remember(readFs) {
+                TextStyle(color = MrrcColors.ScopeTicks, fontSize = (readFs * 0.6f).sp, fontFamily = MonoFont)
             }
+        val valueLayout = remember(readFs, valueText) { measurer.measure(AnnotatedString(valueText), valueStyle) }
+        val subLayout = remember(readFs, subText) { measurer.measure(AnnotatedString(subText), subStyle) }
+        val valueColor =
+            when {
+                activeIsPower && swrRatio > 3.0 -> MrrcColors.ScopeDanger
+                activeIsPower && swrRatio > 2.0 -> MrrcColors.Warning
+                else -> MrrcColors.ScopeSoft
+            }
+        val subColor = if (activeIsPower) MrrcColors.ScopeSoft else MrrcColors.TextSecondary
+
+        val arcS1 = remember { Path() }
+        val arcS2 = remember { Path() }
+        val arcP = remember { Path() }
 
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val readH = maxOf(valueLayout.size.height, dbLayout.size.height).toFloat()
-            val labelH = layouts[0].size.height.toFloat()
-            val tickH = (h * 0.085f).coerceAtLeast(3f)
-            val gap = labelFs * 0.25f
+            val readH = maxOf(valueLayout.size.height, subLayout.size.height).toFloat()
+            val sLabelH = sLayouts[0].size.height.toFloat()
+            val poLabelH = poLayouts[0].size.height.toFloat()
+            val tickH = (h * 0.06f).coerceAtLeast(2.5f)
+            val poTickH = tickH * 0.75f
+            val gap = labelFs * 0.15f
+            val arcPeakY = readH + gap + sLabelH + tickH
+            // 两条弧的平行间距：PO 标签放在 S 弧下方 ~4dp，再是 PO 刻度 + PO 弧
+            val sep = poLabelH + poTickH + 4f
+            val avail = (h - arcPeakY).coerceAtLeast(sep + 4f)
+            val rise = minOf(w * 0.07f, h * 0.10f, ((avail - sep) * 0.5f).coerceAtLeast(2f))
+            val sBaseY = arcPeakY + rise
+            val sCtrlY = 2f * arcPeakY - sBaseY
+            fun pt(t: Float) = Offset(SMeter.arcX(t, w), SMeter.arcY(t, sBaseY, sCtrlY))
 
-            // 竖向分配（自上而下）：读数 → 数字 → 刻度 → 弧 → 指针垂落区
-            val arcPeakY = readH + gap + labelH + tickH
-            val needleRoom = h * 0.16f
-            // 弧度比参考图（rise/width≈0.118）稍浅，小面板上更耐看，且不挤掉指针区
-            val rise = minOf(w * 0.10f, (h - needleRoom - arcPeakY).coerceAtLeast(2f))
-            val baseY = arcPeakY + rise // 弧两端的 y（最低点）
-            val ctrlY = 2f * arcPeakY - baseY // 让贝塞尔顶点正好落在 arcPeakY
-
-            fun pt(t: Float) = Offset(SMeter.arcX(t, w), SMeter.arcY(t, baseY, ctrlY))
-
-            val strokeW = (h * 0.035f).coerceIn(2.2f, 6f)
+            val strokeW = (h * 0.032f).coerceIn(2.0f, 5.5f)
             val splitT = SMeter.MARKERS[9] / SMeter.RAW_MAX.toFloat()
 
-            fun arc(
+            fun buildArc(
+                path: Path,
+                yOffset: Float,
                 from: Float,
                 to: Float,
-            ): Path =
-                Path().apply {
-                    val n = 36
-                    for (k in 0..n) {
-                        val q = pt(from + (to - from) * k / n)
-                        if (k == 0) moveTo(q.x, q.y) else lineTo(q.x, q.y)
-                    }
+            ) {
+                path.reset()
+                val n = 36
+                for (k in 0..n) {
+                    val q = pt(from + (to - from) * k / n)
+                    if (k == 0) path.moveTo(q.x, q.y + yOffset) else path.lineTo(q.x, q.y + yOffset)
                 }
-            // 两段弧：S 区近白、dB 区红
+            }
+            buildArc(arcS1, 0f, 0f, splitT)
+            buildArc(arcS2, 0f, splitT, 1f)
+            buildArc(arcP, sep, 0f, 1f)
+
+            val dim = if (activeIsPower) 0.5f else 1f
+            drawPath(arcS1, MrrcColors.ScopeTicks.copy(alpha = 0.9f * dim), style = Stroke(strokeW, cap = StrokeCap.Round))
+            drawPath(arcS2, MrrcColors.ScopeDanger.copy(alpha = 0.95f * dim), style = Stroke(strokeW, cap = StrokeCap.Round))
             drawPath(
-                arc(0f, splitT),
-                Color.White.copy(alpha = 0.85f),
-                style = Stroke(strokeW, cap = StrokeCap.Round),
-            )
-            drawPath(
-                arc(splitT, 1f),
-                MrrcColors.Danger,
-                style = Stroke(strokeW, cap = StrokeCap.Round),
+                arcP,
+                MrrcColors.ScopeTicks.copy(alpha = if (activeIsPower) 0.9f else 0.42f),
+                style = Stroke(strokeW * 0.7f, cap = StrokeCap.Round),
             )
 
-            // 刻度：向外（向上）辐射，两端外倾；S 区近白 / dB 区红
+            // S 刻度：向外（向上）辐射；S 区近白 / dB 区红；非激活时压暗
             SMeter.MARKERS.forEachIndexed { i, m ->
                 val t = m / SMeter.RAW_MAX.toFloat()
                 val q = pt(t)
                 val major = i % 2 == 0
                 val len = tickH * (if (major) 1f else 0.55f)
                 val tilt = (t - 0.5f) * len * 0.4f
-                drawLine(
+                val color =
                     if (i <= 8) {
-                        Color.White.copy(alpha = if (major) 0.72f else 0.34f)
+                        MrrcColors.ScopeTicks.copy(alpha = (if (major) 0.75f else 0.35f) * dim)
                     } else {
-                        MrrcColors.Danger.copy(alpha = if (major) 0.95f else 0.5f)
-                    },
-                    q,
-                    Offset(q.x + tilt, q.y - len),
-                    strokeWidth = if (major) 1.3f else 1f,
-                    cap = StrokeCap.Round,
-                )
+                        MrrcColors.ScopeDanger.copy(alpha = (if (major) 0.95f else 0.5f) * dim)
+                    }
+                drawLine(color, q, Offset(q.x + tilt, q.y - len), strokeWidth = if (major) 1.3f else 1f, cap = StrokeCap.Round)
             }
 
-            // 数字：刻度上方，跟着弧度走
+            // S 数字：刻度上方，跟着弧度走
             anchors.forEachIndexed { i, markIdx ->
                 val t = SMeter.MARKERS[markIdx] / SMeter.RAW_MAX.toFloat()
                 val q = pt(t)
-                val lay = layouts[i]
+                val lay = sLayouts[i]
+                val color =
+                    if (i <= 4) {
+                        MrrcColors.ScopeTicks.copy(alpha = if (activeIsPower) 0.45f else 0.9f)
+                    } else {
+                        MrrcColors.ScopeDanger.copy(alpha = if (activeIsPower) 0.5f else 0.95f)
+                    }
                 drawText(
                     lay,
+                    color = color,
                     topLeft =
                         Offset(
                             (q.x - lay.size.width / 2f).coerceIn(0f, (w - lay.size.width).coerceAtLeast(0f)),
@@ -1463,20 +1539,47 @@ private fun SmeterArc(
                 )
             }
 
-            // 指针：从弧上当前位置垂到底部，略外倾
-            val frac = SMeter.fraction(raw)
+            // PO 刻度和数字（下弧）：S 弧下方 ~4dp；非激活时压暗
+            val poAlpha = if (activeIsPower) 0.95f else 0.45f
+            poTicks.forEachIndexed { i, watts ->
+                val t = watts / maxW.toFloat()
+                val q = pt(t)
+                val base = Offset(q.x, q.y + sep)
+                val tilt = (t - 0.5f) * poTickH * 0.4f
+                drawLine(
+                    MrrcColors.ScopeTicks.copy(alpha = poAlpha * 0.8f),
+                    base,
+                    Offset(base.x + tilt, base.y - poTickH),
+                    strokeWidth = 1f,
+                    cap = StrokeCap.Round,
+                )
+                val lay = poLayouts[i]
+                drawText(
+                    lay,
+                    color = MrrcColors.ScopeTicks.copy(alpha = poAlpha),
+                    topLeft =
+                        Offset(
+                            (q.x - lay.size.width / 2f).coerceIn(0f, (w - lay.size.width).coerceAtLeast(0f)),
+                            q.y + sep - poTickH - lay.size.height - 1f,
+                        ),
+                )
+            }
+
+            // 指针：RX 指 S 刻度，TX/TUNE 指 PO 刻度；红色细线，贯穿两条弧落到面板底部
+            val frac =
+                if (activeIsPower) SMeter.powerFraction(powerWatts, maxW) else SMeter.fraction(raw)
             val np = pt(frac)
             drawLine(
-                MrrcColors.Accent,
+                MrrcColors.ScopeDanger,
                 np,
                 Offset(np.x + (frac - 0.5f) * h * 0.10f, h),
                 strokeWidth = (strokeW * 0.42f).coerceIn(1.2f, 2.2f),
                 cap = StrokeCap.Round,
             )
 
-            // 读数：左上 S 值（橘、粗、**无底牌**），右上相对 S9 的 dB（灰）
-            drawText(valueLayout, topLeft = Offset(0f, 0f))
-            drawText(dbLayout, topLeft = Offset(w - dbLayout.size.width, 0f))
+            // 读数：RX = S 值（冷蓝）+ dB；TX = SWR（告警色）+ PO 瓦数
+            drawText(valueLayout, color = valueColor, topLeft = Offset(0f, 0f))
+            drawText(subLayout, color = subColor, topLeft = Offset(w - subLayout.size.width, 0f))
         }
     }
 }
@@ -1618,8 +1721,10 @@ internal fun fmtFilter(hz: Int): String = if (hz >= 1000) "%.1fk".format(Locale.
 internal fun fmtStep(hz: Long): String = if (hz >= 1000) "${hz / 1000}k" else "${hz}Hz"
 
 /**
- * 频谱标尺（watch `draw_scale`）：左/中/右三个频率点，范围恒为 VFO ± span/2。
- * 用 `scope_start_freq` 会滞后（服务端恒 CENTER 模式，该字段不跟手）。
+ * panadapter 底部频率轴（design 2026-12-25）：五点（左 / 25% / 50% / 75% / 右），
+ * 频率 = `FreqScale.fiveHz(vfoFreq, spanHz)`，格式 `FreqScale.fmtMhz`（MHz.kHz）。
+ * 中心 VFO 用冷蓝高亮，其余灰；每个点上方 2dp 刻度线。范围恒为 VFO ± span/2
+ * （`scope_start_freq` 在调谐后滞后，不可用）。
  */
 @Composable
 internal fun ScopeScaleCanvas(
@@ -1628,19 +1733,37 @@ internal fun ScopeScaleCanvas(
     modifier: Modifier = Modifier,
 ) {
     val measurer = rememberTextMeasurer()
-    val leftText = remember(vfoFreq, spanHz) { FreqScale.fmtMhz(FreqScale.leftHz(vfoFreq, spanHz)) }
-    val centerText = remember(vfoFreq) { FreqScale.fmtMhz(vfoFreq) }
-    val rightText = remember(vfoFreq, spanHz) { FreqScale.fmtMhz(FreqScale.rightHz(vfoFreq, spanHz)) }
+    val freqs = remember(vfoFreq, spanHz) { FreqScale.fiveHz(vfoFreq, spanHz) }
+    val labels = remember(freqs) { freqs.map { FreqScale.fmtMhz(it) } }
     val dimStyle = remember { TextStyle(color = MrrcColors.TextSecondary, fontSize = 8.sp, fontFamily = MonoFont) }
-    val centerStyle = remember { TextStyle(color = MrrcColors.TextPrimary, fontSize = 8.sp, fontFamily = MonoFont) }
+    val centerStyle =
+        remember {
+            TextStyle(color = MrrcColors.ScopeSoft, fontSize = 8.sp, fontFamily = MonoFont, fontWeight = FontWeight.Bold)
+        }
+    val layouts = remember(labels) { labels.map { measurer.measure(AnnotatedString(it), dimStyle) } }
+    val centerLayout = remember(labels) { measurer.measure(AnnotatedString(labels[2]), centerStyle) }
     Canvas(modifier.fillMaxWidth()) {
         val w = size.width
-        val l = measurer.measure(AnnotatedString(leftText), dimStyle)
-        val c = measurer.measure(AnnotatedString(centerText), centerStyle)
-        val r = measurer.measure(AnnotatedString(rightText), dimStyle)
-        val y = ((size.height - l.size.height) / 2f).coerceAtLeast(0f)
-        drawText(l, topLeft = Offset(0f, y))
-        drawText(c, topLeft = Offset(((w - c.size.width) / 2f).coerceAtLeast(0f), y))
-        drawText(r, topLeft = Offset((w - r.size.width).coerceAtLeast(0f), y))
+        val tickH = 2.dp.toPx()
+        for (i in 0..4) {
+            val x = w * i / 4f
+            drawLine(
+                if (i == 2) MrrcColors.ScopeSoft else MrrcColors.ScopeLabelDim,
+                Offset(x, 0f),
+                Offset(x, tickH),
+                strokeWidth = 1f,
+            )
+        }
+        val textY = tickH + 0.5.dp.toPx()
+        for (i in 0..4) {
+            val lay = if (i == 2) centerLayout else layouts[i]
+            val x =
+                when (i) {
+                    0 -> 0f
+                    4 -> (w - lay.size.width).coerceAtLeast(0f)
+                    else -> (w * i / 4f - lay.size.width / 2f).coerceIn(0f, (w - lay.size.width).coerceAtLeast(0f))
+                }
+            drawText(lay, topLeft = Offset(x, textY))
+        }
     }
 }

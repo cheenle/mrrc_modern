@@ -19,6 +19,12 @@ object FreqScale {
         spanHz: Long,
     ): Long = vfoFreq + spanHz / 2
 
+    /** panadapter 底部五点频率轴：左 / 25% / 50%(VFO) / 75% / 右。 */
+    fun fiveHz(
+        vfoFreq: Long,
+        spanHz: Long,
+    ): List<Long> = (0..4).map { k -> vfoFreq + (k - 2) * (spanHz / 4) }
+
     /** watch `fmt_mhz`：`%ld.%03ld`；负值按 0 处理（左边缘可能越过 0，避免显示负数）。 */
     fun fmtMhz(hz: Long): String {
         val v = hz.coerceAtLeast(0)

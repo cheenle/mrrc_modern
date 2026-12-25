@@ -2,6 +2,18 @@
 
 App 版本独立于服务端版本；全功能需服务端 ≥ v1.22（txhb 闸门），更低版本自动降级。
 
+## [Unreleased]
+
+### 🎛 Instrument Blue：S 表双刻度 + 频谱 panadapter（借鉴 710 Console）
+
+**界面**
+- Web 主控制页换肤为 Instrument Blue（`static/ft710.css` / `index.html` / `ft710_ui.js` / `manifest.json`）：近黑底 `#030304`、冷蓝 `#3d8bff`、红 `#e8392e`，圆角收紧，频率数字冷蓝；只换颜色与字体栈，DOM/结构不变（`ft710.css?v=30`、`ft710_ui.js?v=61`、`sw.js mrrc-v74`）。
+- Android S 表改为**弧表 + 双刻度**：上弧 S 刻度（白/红双段），下弧 PO 刻度（按机型额定功率自适应：100 W → 0/10/25/50/100，20 W → 0/2/5/10/20，200 W → 0/20/50/100/200）；RX 指针指 S，TX/TUNE 指针切到 PO；读数区 RX = S 值 + dB，TX = SWR（>3 红 / >2 黄）+ 瓦数；指针红色细线、非激活刻度压暗、近黑底。
+- Android 频谱改为 710 Console 式 **panadapter**：左侧相对 dB 轴（0/-20/-40/-60 标签 + 每 10 dB 水平网格线，**相对 dB 不是 dBm**）、底部五点频率轴（左/25%/VFO/75%/右）、25/50/75% 竖向网格、中心 10dp 调谐光标带、亮蓝迹线 + 蓝色渐变填充、迹线与瀑布一体无间隙；发射时 panadapter 保持可见（冻结），顶部叠半透明 TX 信息条（TX 秒数 / PO / SWR / ALC / ID / VD）。瀑布环形位图增量绘制、Jet 64 级与自适应归一化不变。
+- 服务端 `RadioCapabilities` 新增 `power_max_w`（FT-710 100、IC-705 10、IC-7760 200、G90 20、G7250 100、FTDX101MP 200，其余 100），供 S 表 PO 刻度自适应；老客户端忽略、老服务端回退 100。
+
+**验证**：Web 相关 377 项测试；Android `./gradlew test assembleDebug lintDebug assembleCar` 全绿（含 `ScopeRenderTest`、`ScreenshotTest` 重出 `app/build/screenshots/`）；服务端 `tests/test_power_max_capability.py` 8 项。规格 `docs/superpowers/specs/2026-12-25-instrument-blue-ui-design.md`。
+
 ## [1.1.47] — 2026-12-22
 
 ### 🚀 P2P 直连：登录后优先直连盒子，失败自动回落入口

@@ -57,7 +57,10 @@ object ScreenFit {
     const val DEFAULT_SPEC_H = 69
     const val DEFAULT_WF_H = 81
 
-    /** 频谱面板除「迹线+瀑布」外的固定开销：标题 12 + 间隙 3 + 标尺 14。 */
+    /** panadapter 左侧（每个 draw 通道）相对 dB 轴宽度。 */
+    const val SCOPE_DB_AXIS_DP = 18
+
+    /** 频谱面板除「迹线+瀑布」外的固定开销：标题 12 + 间隙 3 + 频率轴 14。 */
     const val SPECTRUM_CHROME_DP = SCOPE_HEADER_DP + SCOPE_GAP_DP + SCOPE_SCALE_DP
 
     /** 显示屏内边距（每侧）与显示屏/S 表之间的间隙。 */
@@ -269,8 +272,7 @@ object ScreenFit {
         compact: Boolean,
         fftH: Int = DEFAULT_SPEC_H,
         wfH: Int = DEFAULT_WF_H,
-    ): Int =
-        kotlin.math.round((fftH + wfH) * spectrumScale(compact)).toInt() + SPECTRUM_CHROME_DP
+    ): Int = kotlin.math.round((fftH + wfH) * spectrumScale(compact)).toInt() + SPECTRUM_CHROME_DP
 
     fun meterCellHeight(compact: Boolean): Int = if (compact) 26 else 30
 

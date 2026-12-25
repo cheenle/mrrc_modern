@@ -431,7 +431,7 @@ class MainScreenComposeTest {
         assertTrue("主频底边超出显示屏", freq.bottom <= bezel.bottom + 1f)
     }
 
-    /** esp32-watch 布局守卫：顶部标题行（`SPECTRUM SCOPE` + span），RX/TX 两块共用。 */
+    /** panadapter 布局守卫：顶部标题行（`SPECTRUM SCOPE` + span），RX/TX 两块共用。 */
     @Test
     fun `scope panel shows the watch-style header and span label`() {
         val scope = CoroutineScope(Dispatchers.Unconfined)
@@ -447,23 +447,20 @@ class MainScreenComposeTest {
         rule.onAllNodesWithText("TRANSMIT", useUnmergedTree = true).assertCountEquals(0)
     }
 
-    /** 发射中 scope 区换成 watch 的 TX 面板（功率/SWR/ID/VD/ALC）。 */
+    /** 发射中 panadapter 仍可见（冻结），顶部叠半透明 TX 信息条（design 2026-12-25）。 */
     @Test
-    fun `transmitting replaces the scope plot with the watch TX panel`() {
+    fun `transmitting overlays the TX info bar on the panadapter`() {
         val scope = CoroutineScope(Dispatchers.Unconfined)
         val vm = fixtureVm(scope, tx = true)
         rule.setContent {
             AppTheme { ProvideScreenMetrics { MainScreen(vm = vm, prefs = UiPrefs(), onOpenSettings = {}) } }
         }
         rule.waitForIdle()
-        listOf("TRANSMIT", "POWER", "ALC 35", "ID 12.50 A   VD 13.8 V").forEach {
+        listOf("PO 48.5 W", "SWR 1.40", "ALC 35", "ID 12.50 A", "VD 13.8 V").forEach {
             rule.onNodeWithText(it, useUnmergedTree = true).assertExists()
         }
-        // SWR 有三处：仪表卡、ATR 行、以及新加的 TX 面板
-        rule.onAllNodesWithText("SWR", useUnmergedTree = true).assertCountEquals(3)
-        rule.onNodeWithText("48.5", useUnmergedTree = true).assertExists()
-        rule.onNodeWithText("1.40", useUnmergedTree = true).assertExists()
-        // 标题行/标尺仍在，只替换了中间区域
+        // 标题行/画布仍在（不再整块替换成 TX 面板）
         rule.onNodeWithText("SPECTRUM SCOPE", useUnmergedTree = true).assertExists()
+        rule.onAllNodesWithText("TRANSMIT", useUnmergedTree = true).assertCountEquals(0)
     }
 }

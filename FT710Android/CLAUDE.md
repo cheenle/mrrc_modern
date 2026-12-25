@@ -129,7 +129,7 @@ Compose 重组：`RadioState` 是可变普通类，UI 订阅 `MainViewModel.vers
 - `RadioState` 字段与 `radio_state.py:to_dict` 的 key 一一对应，新增字段两端同步。
 - **播放器/PTT 各自只看自己的通道**：`onAudioRxChange(true/false)` 驱动 `rxPlayer.start()/stop()`（只看 `/WSaudioRX`）；`PTTManager.isCtrlConnected` 只看 `/WSradio`。**不要**再挂到"四路全齐"的聚合上（2026-10-05：聚合曾同时门控播放器与 PTT，且 `connectedFlags` 非线程安全，丢一个 add 就表现为"控制通、频谱通、无声、不键控"）。
 - **`/WSspectrum` 帧必须经 `onSpectrumFrame` 推到 `_waterfall/_fft` 两个流**，只喂 `SpectrumProcessor` 不会更新 UI（曾有整个频谱空白）。
-- **S 表语义**：`s_unit` 是字符串（`"S9"`/`"+20"`/`"+60"`）；`s_meter_dbm` 是**相对 S9 的 dB**（不是 dBm）；raw 0..255，填充 `raw/255`，刻度位置见 `Data/SMeter.kt`。
+- **S 表语义**：`s_unit` 是字符串（`"S9"`/`"+20"`/`"+60"`）；`s_meter_dbm` 是**相对 S9 的 dB**（不是 dBm）；raw 0..255，填充 `raw/255`，刻度位置见 `Data/SMeter.kt`。能力 `power_max_w`（`RadioCapabilities` → `RadioCaps.powerMaxW`，缺省 100）驱动 S 表 PO 刻度的满度。
 
 ## 设备侧诊断行（真机反馈的第一手证据）
 
@@ -177,17 +177,17 @@ A:on F:1234 D:1184640 J:180 G:5.02 T:3 W:6200 E:0 Dr:0 Un:2 S:120 ch:R+ A+ T+ S+
 - 卡片内节奏由 `Panel(spacing=…)` 统一给，**不要**在卡内再写 `padding(top=…)`。
 - M3 的 48dp 最小交互尺寸已在根部关掉（`LocalMinimumInteractiveComponentSize provides 0.dp`），密集仪表盘按档位高度走。
 - **适配下限 = 360×728**（`ScreenFit.SUPPORTED_MIN_HEIGHT_DP`，5.5" 直板机 + 三键导航）。5" 及以下不做保证（用户 2026-10-06 明确"不用考虑"），滚动兜底。
-- **频谱面板按 esp32-watch 布局，高度是确定值，没有"余量自动填充"**：`round(150 × spectrumScale) + 29`（标题 12 + 间隙 3 + 三点标尺 14 = `SPECTRUM_CHROME_DP`），紧凑档 `spectrumScale = 0.74` → **140dp**（迹线+瀑布 111dp），标准档 `1.0` → 179dp。
-  - 面板结构（`MainScreen` 的 `SpectrumPanel` + `Spectrum/WaterfallCanvas.kt`）：`SPECTRUM SCOPE` + span 标题行 → 上迹线（蓝色连续阶梯线 + 暗蓝下沿 + 中心虚线，占迹线+瀑布区 46%）→ 3dp 间隙 → 瀑布（**最新一行在最上**、每行固定 2dp、Jet 64 级）→ 底部三点频率标尺（左/中/右 `MHz.kHz`）。发射中中间区域换成 TX 面板（TRANSMIT/POWER/SWR/ID/VD/ALC），标题与标尺仍在。
+- **频谱面板为 710 Console 式 panadapter（design 2026-12-25），高度是确定值，没有"余量自动填充"**：`round(150 × spectrumScale) + 29`（标题 12 + 间隙 3 + 频率轴 14 = `SPECTRUM_CHROME_DP`），紧凑档 `spectrumScale = 0.74` → **140dp**（迹线+瀑布 111dp），标准档 `1.0` → 179dp。
+  - 面板结构（`MainScreen` 的 `SpectrumPanel` + `Spectrum/WaterfallCanvas.kt` + `Spectrum/ScopeAxis.kt`）：`SPECTRUM SCOPE` + span 标题行 → 左侧 **18dp 相对 dB 轴**（`SCOPE_DB_AXIS_DP`，标签 `0/-20/-40/-60`，每 10 dB 水平网格线；**相对 dB 不是 dBm**，频谱 bins 未标定）＋右侧画布（上迹线区占 46%：亮蓝折线 `ScopeTrace` + 蓝色渐变填充 `ScopeFill` + 25/50/75% 竖向网格 + 中心 10dp 调谐光标带；下瀑布区：**最新一行在最上**、每行固定 2dp、Jet 64 级；**迹线与瀑布之间无间隙**）→ 底部五点频率轴（左/25%/VFO/75%/右 `MHz.kHz`，中心高亮）。发射中 panadapter 保持可见（冻结），顶部叠半透明 TX 信息条 `ScopeTxOverlay`（`TX n s · PO x.x W · SWR x.xx` / `ALC · ID · VD`），不再整块替换成 TX 面板。
   - 归一化对齐 `mrrc-watch` 的 `spec_frame`（`Spectrum/ScopeLevels.kt`，JVM 单测）：850 bins → 410 列，迹线按**列均值**、瀑布按**列最大值**；每帧 floor = 列值 20 百分位 EMA 3/4、peak = 列最大值 EMA 7/8，`peak-floor ≥ 24` 兜底；迹线高度 EMA 3/4；瀑布与迹线**共用**同一 floor/peak → "高"与"亮"同义。
-  - 设置页保留 **Floor / Ceil**（默认 5/220 = watch 自适应；拖动后按手工范围映射，迹线/瀑布共用；`Ceil <= Floor` 回退自适应）与 **Spec H / WF H**（默认 69/81 = 46%:54%，v1.1.40 恢复）。仅 **配色** 固定 Jet（v1.1.37 移除）。面板高度 = `round((Spec H + WF H) × spectrumScale) + 29`，迹线占比 = `Spec H / (Spec H + WF H)`。`UiPrefs` 收集 `fftHeight`/`wfHeight`/`scopeFloor`/`scopeCeil`。
+  - 设置页保留 **Floor / Ceil**（默认 5/220 = 自适应；拖动后按手工范围映射，迹线/瀑布共用；`Ceil <= Floor` 回退自适应）与 **Spec H / WF H**（默认 69/81 = 46%:54%，v1.1.40 恢复）。仅 **配色** 固定 Jet（v1.1.37 移除）。面板高度 = `round((Spec H + WF H) × spectrumScale) + 29`，迹线占比 = `Spec H / (Spec H + WF H)`。`UiPrefs` 收集 `fftHeight`/`wfHeight`/`scopeFloor`/`scopeCeil`。
   - 曾经有过 `spectrumBonus`（余量灌给频谱，封顶 80dp）已移除；面板总高由设置里的 Spec H + WF H 与 `ScreenFit.spectrumScale(compact)`（当前 0.74）共同决定，别再引入自动填充。副作用：高屏机型底部留白（内容顶对齐不裁切）。
   - `spectrumHeight` 用 `round` 不用 `toInt`（Float 截断会白丢 1dp）。
 - 改了任何高度/间距 → 跑 **`OneScreenFitTest`**（权威：Robolectric 在 7 个真机档位上真 measure/layout，读 `VerticalScrollAxisRange.maxValue`，>0 就是要滚动）+ `ScreenFitTest`（算术模型）。两者不一致时**以实测为准**，回去改 `ScreenFit` 的常量。
 - **`ScreenFit` 是模型，不是真相**：v1.1.18~v1.1.21 期间 `MainScreen` 里留着内联的 `(maxWidth*0.44f)`/`(meterW*0.64f)`，`ScreenMetrics.headerHeight` 是死代码 —— 手机上顶栏一直用标准档比例，比模型高 22~26dp，360dp 宽的机器实际超出 20dp 要滚动，而 `ScreenFitTest` 全绿（模型自己跟自己一致）。**任何尺寸都必须从 `LocalScreenMetrics` 取，禁止在 Composable 里就地算比例。**
 - 分区都带 `testTag`（`secToolRow`/`secHeader`/`secSpectrum`/`secMeters`/`secControls`/`secTuning`/`secMemory`，Panel 走 `tag=` 参数），量高度靠它们；`OneScreenFitTest` 逐区打印到 `build/screenshots/one-screen-fit.txt`。
 - 想看设计不装 APK：`./gradlew :app:testDebugUnitTest --tests "*ScreenshotTest*"` → `app/build/screenshots/main-rx-*.png`、`main-tx-*.png`（Robolectric NATIVE 渲染）。
-- 当前界面设计图与布局说明：`FT710Android/docs/ui-mockup-v1.1.37.svg`（`.png` 同目录）+ `FT710Android/docs/scope-watch-layout.md`；`docs/README.md` 列出历史 mockup（v1.0.0 / v1.1.0）。
+- 当前界面设计图与布局说明：`docs/superpowers/specs/2026-12-25-instrument-blue-ui-design.md`（2026-12-25 S 表双刻度 + panadapter；旧的 `FT710Android/docs/scope-watch-layout.md` 与 `ui-mockup-v1.1.37.svg` 保留为历史参考）；`docs/README.md` 列出历史 mockup（v1.0.0 / v1.1.0）。
 
 ### 横屏（2026-10-22 起，v1.1.33）
 
@@ -257,19 +257,18 @@ A:on F:1234 D:1184640 J:180 G:5.02 T:3 W:6200 E:0 Dr:0 Un:2 S:120 ch:R+ A+ T+ S+
   - `RecordingPanel` **没有开始/停止按钮**（开关只留 REC 一处）；面板里的 `REC` 状态与时长来自服务端广播的 `recording` 快照，不是本地计时器。
   - 录音时长仍显示在工具行（网页只在 tooltip 里给，安卓多给一项）；`recording.available=false` 时 REC 键整个不渲染；listen-only 整条底栏不渲染。
   - 加键要重量三件事：360dp 下限机上 PTT 仍有 142dp（`340 − 24 − 58×3`）、`OneScreenFitTest` 七个档位仍一屏、`MainScreenComposeTest` 的 `rec key…` 用例（同排/在 TUNE 右侧/不溢出页宽/PTT 最宽）。
-- **S 表**：按用户给的参考图 `smeter-s7.svg` 画（**SVG 是文本，可直接读**；PNG 截图当前模型看不了）。
-  - 弧线**两段两色**：S1–S9 近白、+20/+40/+60 用 `Danger` 红，分界 = `SMeter.MARKERS[9]`（参考图注释里的 "S9+10 mark"）
-  - 刻度从弧线**向外（向上）辐射**、两端略外倾；主刻度长且亮、次刻度短且暗；dB 区刻度红
-  - 数字 `1 3 5 7 9 +20 +40 +60` 在刻度**上方**并跟着弧度走（不是等分摆放）
-  - 指针 = 一条橘色细线从弧上当前位置垂到面板底部；**没有彩色填充带**（参考图就是静态双色刻度 + 指针）
-  - 与参考图**有意不同**（用户要求）：去掉 `S7` 的 lime 黄圆角底牌（`#c9d92b`），读数用本 App 橘色 `Accent`；参考图角落的大 `S`/`dB` 由**实际读数**取代（`S9` + `+12 dB`）
-  - 弧几何是纯函数（`SMeter.arcX/arcY`），字号/线宽按区域短边比例算（`labelFs`/`readFs`），手机与平板同一份代码；标签不重叠由 `SMeterTest` 的逐标签宽度断言守着。ALC/COMP 归仪表卡那一格，S 表不重复。
+- **S 表**：弧表 + 双刻度（design 2026-12-25 Instrument Blue，按 710 Console 重构；早先的 `smeter-s7.svg` 单刻度版本已被取代）。
+  - 上弧 = S 刻度：S1–S9 近白（`ScopeTicks`）、+20/+40/+60 红（`ScopeDanger`），分界 = `SMeter.MARKERS[9]`；刻度从弧线**向外（向上）辐射**、两端略外倾；数字 `1 3 5 7 9 +20 +40 +60` 在刻度上方跟着弧度走。
+  - 下弧 = **PO 刻度（瓦特）**：`SMeter.powerTicks(powerMaxW)` 取额定满度的 0/10%/25%/50%/100% 并去重（100 W → `0 10 25 50 100`，20 W → `0 2 5 10 20`，200 W → `0 20 50 100 200`）；`powerMaxW` 来自能力 `power_max_w`（`RadioCaps.powerMaxW`，老服务端回退 100）。两条弧平行（同一 `arcX(t,w)` 参数），PO 标签在 S 弧下方 ~4dp。
+  - 指针 = 红色细线 `ScopeDanger`：RX 指 S 刻度（`SMeter.fraction(raw)`），TX/TUNE（`txStatus != 0`）指 PO 刻度（`SMeter.powerFraction(watts, powerMaxW)`），从 S 弧位置贯穿两条弧落到面板底部；非激活刻度的标签/刻度压暗；底色近黑 `ScopeInset`。
+  - 读数：RX = 左 `sUnit`（冷蓝 `ScopeSoft`）/ 右 `%.0f dB`；TX = 左 `SWR %.2f`（>3 红 `ScopeDanger` / >2 黄 `Warning`）/ 右 `%.1f W`（冷蓝）。
+  - 弧几何是纯函数（`SMeter.arcX/arcY`），字号/线宽按区域短边比例算（`labelFs`/`poLabelFs`/`readFs`），手机与平板同一份代码；两排标签不重叠由 `SMeterTest` 的宽度断言守着。ALC/COMP 归仪表卡那一格，S 表不重复。
 
 - **绝不用 `scope_start_freq` 当显示范围**：服务端恒 CENTER 模式（EX040200），调谐后该字段滞后。范围恒为 `VFO ± span/2`（`Data/FreqScale.kt` 的 `leftHz/rightHz`）。点击 QSY 同样用 VFO 居中公式（`FreqInput.qsy`），两者必须同源。
-- 标尺是 watch 的**三点式**（`FreqScale.fmtMhz`：按 kHz 整数截断 `7.029`；中间 = VFO，左右 = VFO ± span/2）；不再画 Web 那种多刻度尺（旧的 `ticks/step/label` 已删）。
-- **scope 渲染对齐 esp32-watch**（`Spectrum/WaterfallCanvas.kt` + `ScopeLevels.kt`）：迹线/瀑布共享自适应 floor/peak、列均值/列最大值分工、瀑布最新在上且固定 2dp 行；`WaterfallRing.visibleSegments` 给"最新在上"的两段连续行下标（有单测）。TX 时由 `ScopeTxPanel` 替换中间区域（秒数由界面自己计时，服务端状态没有 `tx_secs`）。
+- 频率轴是 **panadapter 五点式**（`FreqScale.fiveHz` + `FreqScale.fmtMhz`：按 kHz 整数截断 `7.029`；五点 = VFO ∓ span/2、VFO ∓ span/4、VFO），中心 VFO 高亮；旧的 Web 多刻度函数与 watch 三点标尺都已删。
+- **scope 渲染为 panadapter**（`Spectrum/WaterfallCanvas.kt` + `ScopeAxis.kt` + `ScopeLevels.kt`）：迹线/瀑布共享自适应 floor/peak、列均值/列最大值分工、瀑布最新在上且固定 2dp 行；`WaterfallRing.visibleSegments` 给"最新在上"的两段连续行下标（有单测）。`ScopeAxis` 是相对 dB 轴的纯函数（标签 `0/-20/-40/-60`、网格每 10 dB、`yForDb`）。TX 时顶部叠半透明 `ScopeTxOverlay`（秒数由 `LaunchedEffect`/`mutableIntStateOf` 自己计时，服务端状态没有 `tx_secs`），panadapter 继续显示最后一帧。
 - 🔴 **Compose draw lambda 必须捕获每帧变化的输入（v1.1.37 真机事故）**：`Canvas { ... }` 的 lambda 如果只捕获 `levels`/`ring` 这种 `remember` 出来的同一实例，Compose 会记忆化整个 `onDraw`，`Canvas` 的 modifier/onDraw 两帧完全相同 → 真机 RenderNode 不失效，数据在更新但画面冻住（用户报「频谱/瀑布不动」）。`WaterfallCanvas` 的 draw lambda 显式引用 `rows`/`fft`（每帧新实例），`UiLayoutSafetyTest` 有源码守卫；Robolectric 的手动 `view.draw()` 绕过 RenderNode 缓存，测不出这类冻结，必须靠源码守卫 + 真机验收。
-- **绘制调用要合批**：迹线用 2 次 `drawPath`（两条复用 Path：蓝线 + 暗蓝下沿），瀑布用 2 次 `drawImage`（环形位图按「最新在 head、较旧在 head+1…」存，可见行恒为两段连续行），不要每列 `drawRect` / 每行 `drawImage`；低端机上 820 次 drawRect/帧就是卡死。
+- **绘制调用要合批**：迹线用 2 次 `drawPath`（复用 Path：折线 + 渐变填充），瀑布用 2 次 `drawImage`（环形位图按「最新在 head、较旧在 head+1…」存，可见行恒为两段连续行），不要每列 `drawRect` / 每行 `drawImage`；低端机上 820 次 drawRect/帧就是卡死。
 - **strong skipping 注意**：`SpectrumPanel` 不订阅 `vm.version`（避免每次状态刷新都重画瀑布），TX 读数以原始类型参数传入；若要在里面读 `vm.state`，必须按 strong skipping 规则自己订阅 version（`UiLayoutSafetyTest`）。
 
 ## 音频/Compose 不变量（改这块必看）

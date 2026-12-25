@@ -1,3 +1,8 @@
+> **⚠️ 历史文档（2026-12-25 起被取代）**：Android 频谱面板已改为 710 Console 式 panadapter
+> （左侧相对 dB 轴、五点频率轴、迹线与瀑布一体、TX 顶部信息条），S 表改为弧表双刻度（S + PO）。
+> 当前设计见 `docs/superpowers/specs/2026-12-25-instrument-blue-ui-design.md`；下文保留为
+> 2026-12-18 esp32-watch 布局的历史记录。
+
 # Android 频谱 / 瀑布面板 —— esp32-watch 布局说明（v1.1.37）
 
 > 设计记录全文：`docs/superpowers/specs/2026-12-18-android-scope-watch-layout-design.md`

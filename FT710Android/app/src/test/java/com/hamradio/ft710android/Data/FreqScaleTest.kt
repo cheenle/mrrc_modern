@@ -21,6 +21,16 @@ class FreqScaleTest {
         assertEquals("0.000", FreqScale.fmtMhz(-5))
     }
 
+    @Test fun `five-point frequency axis spans vfo plus or minus half span`() {
+        assertEquals(
+            listOf(14_220_000L, 14_245_000L, 14_270_000L, 14_295_000L, 14_320_000L),
+            FreqScale.fiveHz(14_270_000, 100_000),
+        )
+        assertEquals("14.220", FreqScale.fmtMhz(FreqScale.fiveHz(14_270_000, 100_000).first()))
+        assertEquals("14.270", FreqScale.fmtMhz(FreqScale.fiveHz(14_270_000, 100_000)[2]))
+        assertEquals("14.320", FreqScale.fmtMhz(FreqScale.fiveHz(14_270_000, 100_000).last()))
+    }
+
     @Test fun `span label matches watch suffix rules`() {
         assertEquals("1K", FreqScale.spanLabel(1_000))
         assertEquals("100K", FreqScale.spanLabel(100_000))

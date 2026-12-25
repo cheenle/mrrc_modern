@@ -113,7 +113,7 @@ cd FT710Android
   旋转**保持发射**：`MainActivity.onStop()` 用 `shouldReleaseOnStop(isChangingConfigurations)` 判定——
   配置变更不松手（否则"说着一半转手机 = 断话"），真退后台仍无条件释放；松手实现只有这一处。
   实测：728×360 滚 30dp（用户定案"尽量一屏、不够就滚"，上限 32dp），832×384 滚 6dp，892×411 及以上一屏；平板横屏富余很大。
-- **频谱面板按 esp32-watch 布局**（用户 2026-12-18 定案 A：整套照搬；v1.1.38 修绘制失效）：顶部 `SPECTRUM SCOPE` + span 标题行 → 上迹线（蓝色连续阶梯线 + 暗蓝下沿 + 中心虚线，占迹线+瀑布区 46%）→ 3dp 间隙 → 瀑布（**最新一行在最上**、每行固定 **2dp**、Jet 64 级）→ 底部三点频率标尺（左/中/右 `MHz.kHz`）。发射中中间区域换成 TX 面板（TRANSMIT/POWER/SWR/ID/VD/ALC），秒数由 `LaunchedEffect`/`mutableIntStateOf` 自己计时。
+- **频谱面板为 710 Console 式 panadapter**（2026-12-25 Instrument Blue，取代 2026-12-18 的 esp32-watch 布局；spec `docs/superpowers/specs/2026-12-25-instrument-blue-ui-design.md`）：顶部 `SPECTRUM SCOPE` + span 标题行 → 左侧 **18dp 相对 dB 轴**（`SCOPE_DB_AXIS_DP`，标签 `0/-20/-40/-60` + 每 10 dB 水平网格线；**相对 dB 不是 dBm**）＋右侧画布（上迹线区占 46%：亮蓝折线 `ScopeTrace` + 蓝色渐变填充 `ScopeFill` + 25/50/75% 竖向网格 + 中心 10dp 光标带；下瀑布区**最新一行在最上**、每行固定 **2dp**、Jet 64 级；**中间无间隙**）→ 底部五点频率轴（左/25%/VFO/75%/右 `MHz.kHz`，中心高亮）。发射中 panadapter 保持可见（冻结），顶部叠半透明 TX 信息条（`TX n s · PO x.x W · SWR x.xx` / `ALC · ID · VD`，秒数由 `LaunchedEffect`/`mutableIntStateOf` 自己计时）。
   归一化对齐 watch `spec_frame`（`Spectrum/ScopeLevels.kt` + `ScopeLevelsTest`）：850 bins→410 列，迹线列均值 / 瀑布列最大值；floor=列值 p20 EMA 3/4、peak=列最大值 EMA 7/8、`peak-floor≥24` 兜底；迹线高度 EMA 3/4；两者共用 floor/peak。设置页仅删 **配色**（固定 Jet）；**Floor/Ceil 保留**（默认 5/220 = 自适应，拖动后固定范围映射，v1.1.41 恢复）；**Spec H / WF H 保留**（默认 69/81，v1.1.40 恢复）。
   🔴 **Compose draw lambda 记忆化坑**：`Canvas { ... }` 若只捕获 `remember` 的 `levels`/`ring`（跨帧同实例），Compose 会复用上一帧 `onDraw`，真机画面冻住（v1.1.37 现场「频谱/瀑布不动」）；draw lambda 必须引用每帧变化的 `rows`/`fft`（`UiLayoutSafetyTest` 源码守卫），且 Robolectric `view.draw()` 绕 RenderNode 缓存测不出来。绘制定量化：迹线 2 次 drawPath（复用 Path），瀑布 2 次 drawImage（`WaterfallRing.visibleSegments` 两段连续行，取代逐行 30~40 次 drawImage 与 820 次 drawRect）。
   **频谱高度** = `round((Spec H + WF H) × spectrumScale) + 29`（`SCOPE_HEADER_DP 12 + SCOPE_GAP_DP 3 + SCOPE_SCALE_DP 14`），紧凑档 `spectrumScale = 0.74`、标准档 1.0；默认 Spec H = 69 / WF H = 81（合计 150，比例 0.46 = watch 46:54）→ **140dp / 179dp**。v1.1.37 曾误删高度滑块，v1.1.40 恢复；迹线占比 = `Spec H / (Spec H + WF H)`。曾有 `spectrumBonus` 已移除，别再自动填充。副作用高屏底部留白，内容顶对齐不裁切。
@@ -142,9 +142,9 @@ cd FT710Android
   - **录音 REC 在底栏**（v1.1.32，对齐手机网页版 `.ptt-footer` 的 `PTT ｜ CQ · TUNE · REC`）：`testTag("secPtt")`/`btnPtt`/`btnRec`；**单击直通开关**（键面 `REC` ↔ `STOP` 红底）、**长按开 `RecordingPanel`**（列表/回放/导出/删除，面板内已无开始按钮）。时长仍在工具行；`recording.available=false` 不渲染 REC。
   - **主频字号取 `min(byWidth, byHeight)`**（夹 16~62sp）：只按宽算会超高被裁（"频率缺一截"）。
   - 工具行**不在** `DisplayBezel` 内 → 语义未被合并，`onNodeWithTag("secToolRow")` **不需要** `useUnmergedTree`（v1.1.27 那条坑已消失；但若把东西放回带 `clickable` 的 bezel 里就会复现，报错信息会明说 "unmerged tree contains 1 node"）。RTT·J 在设置页诊断行，不占工具行。
-- **S 表按参考图 `smeter-s7.svg` 画**（用户给的；**SVG 是文本可直接读**，PNG 截图当前模型看不了 → 要设计参考请让用户给 SVG 或文字描述）：弧线**两段两色**（S1–S9 近白、+20/+40/+60 用 `Danger` 红，分界 = `SMeter.MARKERS[9]` 即参考图的 "S9+10 mark"）；刻度从弧线**向外辐射**、两端略外倾，主长次短，dB 区刻度红；数字 `1 3 5 7 9 +20 +40 +60` 在刻度**上方**跟着弧度走；指针 = 橘色细线从弧上垂到面板底；**无彩色填充带**（静态双色刻度 + 指针才叫简洁）。与参考图有意不同：去掉 `S7` 的 lime 黄底牌、读数用 App 橘色 `Accent`、角落大 `S`/`dB` 换成实际读数。弧几何是纯函数（`SMeter.arcX/arcY`）+ `SMeterTest` 逐标签宽度断言（曾当场抓出 `+20/+40` 压字）。**仪表类 UI 一律按屏幕给独立区域**，不要挤在文字行高里。ALC/COMP 归仪表卡，S 表不重复。
-- **频谱标尺（watch 三点式）**：范围恒 `VFO ± span/2`，**绝不用 `scope_start_freq`**（服务端恒 CENTER，调谐后滞后）；`Data/FreqScale.kt` 的 `leftHz/rightHz/fmtMhz/spanLabel`（`fmtMhz` 按 kHz 整数截断 `7.029`，`spanLabel` = `100K`/`1M`）；旧 Web 多刻度函数已删；QSY 必须用同一 VFO 居中公式。
-- **主屏不放说明性文字**（用户 2026-10-06 两次强调）：分区标题**全档位取消**（`ScreenFit.showSectionLabels()` 恒 false）、工具行只留 `☰ 波段·模式 RX/TX 速率 状态点 ⛶ ⏻ VFO`（内容估宽 246dp）、PTT 无副标、音量行无 `Vol` 标签、记忆格无「空」字。诊断数字（RTT/J）进设置页诊断行，不占工具行。机型名/徽章/诊断行也都在设置页。**唯一例外**是用户指定的 watch scope 面板：`SPECTRUM SCOPE` + span 标题行与底部三点标尺（不再有 VFO 红字/红线，中间点即 VFO）。
+- **S 表 = 弧表 + 双刻度**（2026-12-25 Instrument Blue，按 710 Console 重构；取代 2026-10-07 的 `smeter-s7.svg` 单刻度版）：上弧 = S 刻度（S1–S9 近白 `ScopeTicks`、+20/+40/+60 红 `ScopeDanger`，分界 `SMeter.MARKERS[9]`；刻度向外辐射，数字跟弧度走）；下弧 = **PO 刻度（瓦特）**（`SMeter.powerTicks(powerMaxW)`：0/10%/25%/50%/100%，100 W → `0 10 25 50 100`、20 W → `0 2 5 10 20`；`powerMaxW` 来自能力 `power_max_w`，老服务端回退 100）。指针红色细线 `ScopeDanger`：RX 指 S（`SMeter.fraction(raw)`），TX/TUNE 指 PO（`SMeter.powerFraction(watts, powerMaxW)`），贯穿两条弧落到底部；非激活刻度压暗；近黑底 `ScopeInset`。读数 RX = S 值（冷蓝 `ScopeSoft`）+ dB；TX = `SWR %.2f`（>3 红 / >2 黄）+ `%.1f W`。弧几何纯函数（`SMeter.arcX/arcY`）+ `SMeterTest` 逐标签宽度断言（两排标签在最小面板 132dp 不重叠）。**仪表类 UI 一律按屏幕给独立区域**，不要挤在文字行高里。ALC/COMP 归仪表卡，S 表不重复。
+- **频率轴（panadapter 五点式）**：范围恒 `VFO ± span/2`，**绝不用 `scope_start_freq`**（服务端恒 CENTER，调谐后滞后）；`Data/FreqScale.kt` 的 `fiveHz/leftHz/rightHz/fmtMhz/spanLabel`（`fmtMhz` 按 kHz 整数截断 `7.029`，`spanLabel` = `100K`/`1M`）；旧 Web 多刻度函数与 watch 三点标尺已删；QSY 必须用同一 VFO 居中公式。
+- **主屏不放说明性文字**（用户 2026-10-06 两次强调）：分区标题**全档位取消**（`ScreenFit.showSectionLabels()` 恒 false）、工具行只留 `☰ 波段·模式 RX/TX 速率 状态点 ⛶ ⏻ VFO`（内容估宽 246dp）、PTT 无副标、音量行无 `Vol` 标签、记忆格无「空」字。诊断数字（RTT/J）进设置页诊断行，不占工具行。机型名/徽章/诊断行也都在设置页。**唯一例外**是用户指定保留的 panadapter 面板：`SPECTRUM SCOPE` + span 标题行与底部五点频率轴（中间点即 VFO）。
 - **任何入口不得藏在分区标题的 `trailing` 里**：v1.1.18 把记忆「管理」写在 `SectionLabel(trailing=…)`，紧凑档标题一隐藏 → 手机上 `MemoryManagerDialog` 彻底打不开（`showMemManager=true` 只有一个触发点）。要入口就给图标按钮（现在是记忆格行末的 `⋯`，26dp 无文字；标准档第二行用等宽 `Spacer` 保持列对齐），并在 Compose 冒烟测试里断言它存在。
 - **记忆格只显示频率**（2026-10-07 用户定案：标签太挤会变形）：格内单个 `%.3f`，空槽 `M1`…`M6`；标签只在行末 `⋯` 管理对话框里看。字号上限 11sp（紧凑）/13sp（标准），格高 34dp/40dp。
 - **记忆格文字：按格宽反推字号 + 强制单行省略号**。紧凑档一行 6 格 + `⋯`，360dp 屏上每格只剩 **47dp** → **绝不能写死字号、绝不能换行**（格高固定，一换行整格顶变形）。做法：`ScreenFit.memoryFreqFontSize(text, cellWidth, compact)` = `格宽/(字符数×0.62)`（等宽数字恒半角），夹在 5.5sp~上限；配 `maxLines=1 + softWrap=false + TextOverflow.Ellipsis`。守卫两层：`ScreenFitTest` 不变量（要么放得下、要么已到下限交给省略号）+ `MainScreenComposeTest` 实测（逐格：只有一个文本节点、内容等于预期频率、宽度 ≤ 格宽、单行；长/中文标签在主屏一处都不出现）。⚠️ 要恢复显示标签的话 `memoryLabelFontSize` 已删，需重新实现并按 **CJK 1.0em / 半角 0.62em** 估宽。
@@ -153,7 +153,7 @@ cd FT710Android
 - 记忆格列数由 `m.memoryColumns` 决定（紧凑 1×6 / 标准 2×3），索引必须 `row * m.memoryColumns + col`，别写死 3。管理入口是行末 `⋯`（`ScreenFit.MEMORY_MANAGE_W`=22dp）。
 - **底部留白是有意保留的**（用户在三选一中选了"就这样"）：频谱高度是确定值，多余空间不再自动灌给任何区域，滚动列内容顶对齐。
 - **字号**：`☰` 15sp、模式徽章 9sp、状态行 VFO 芯片 9sp（`PadBtn(fontSize=…)`）；用户嫌顶栏字大。
-- **对齐手机端 Web，不发明**：令牌唯一来源 `static/ft710.css :root`（`UI/Theme.kt` 的 `MrrcColors`）；S 表刻度 = `renderSMeter`；QSY 公式 = `wireScopeQSY`；频率输入解析 = `commitFreq`。**例外**：scope 面板（迹线/瀑布/标尺/TX 面板）按用户要求对齐 `esp32-watch` —— 固定 Jet（`WaterfallCanvas.JET64`）、自适应归一化、瀑布最新在上。
+- **对齐手机端 Web，不发明**：令牌唯一来源 `static/ft710.css :root`（`UI/Theme.kt` 的 `MrrcColors`）；QSY 公式 = `wireScopeQSY`；频率输入解析 = `commitFreq`。**例外**：S 表与频谱按用户要求向 **710 Console Instrument Blue** 重构（2026-12-25）—— 新令牌 `Scope*`（`Theme.kt`，只这两个组件使用）、固定 Jet（`WaterfallCanvas.JET64`）、自适应归一化、瀑布最新在上、S 表双刻度 + panadapter（design `docs/superpowers/specs/2026-12-25-instrument-blue-ui-design.md`）；App 其余界面仍是琥珀主题。
 - 大字号（如主频）要**按可用宽度自适应**（`BoxWithConstraints` 算 `maxWidth/字符数/0.62`），手机上不溢出、平板吃满。
 - 松手才提交的滑块：本地 `local` 值显示中、`onValueChangeFinished` 提交，服务端值由版本号驱动重算——三者缺一就会"拖完弹回"。
 - 新页面/新面板：`onBack`、insets、错误可见（禁止静默失败）三件套。
@@ -163,7 +163,7 @@ cd FT710Android
 1. 官网下载 + SHA-256 与卡片一致；安装后版本号在设置页可见
 2. 登录（LAN / Hub），频率·波段·模式·记忆**立即出现**
 3. RX 有声音；按 PTT 有话音（`pk` 有读数）、功率/SWR 表动；松手回 RX
-4. 频谱滚动 + 点击 QSY；频谱/瀑布为 watch 布局（最新在上、2dp 行）+ 三点标尺；TX 时显示 TX 面板；量程/SPD 生效（配色固定 Jet）
+4. 频谱滚动 + 点击 QSY；频谱为 panadapter（左侧 dB 轴、五点频率轴、最新在上 2dp 行瀑布、迹线渐变填充）；TX 时 panadapter 冻结显示 + 顶部半透明 TX 信息条；S 表双刻度（RX 指 S、TX 指 PO）；量程/SPD 生效（配色固定 Jet）
 5. 设置里 RF PWR/RF Gain/Mic Gain/NR/NB 拖动**留在新值**；能返回主屏
 6. 连续跑 10 分钟以上：`J:` 稳定（100~300ms），无秒级累积
 7. 后台接收：退后台仍有声、通知常驻可断开；TX 在退后台时立即释放

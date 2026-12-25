@@ -32,9 +32,19 @@ object MrrcColors {
     val Cyan = Color(0xFF06B6D4) // Id 表（web .meter-bar-fill.id）
     val Purple = Color(0xFF6B5BD2) // Vd 表（web 紫色条）
     val WaterfallLine = Color(0xFF06B6D4) // FFT 迹线（web cyan）
-    val ScopeTrace = Color(0xFF3B82F6) // esp32-watch 频谱迹线（C_BLUE）
-    val ScopeTraceDim = Color(0xFF1F3A6E) // 迹线下沿暗蓝（C_BLUE_DIM 等效）
-    val ScopeMarker = Color(0xFF2A2A2A) // 中心虚线标记（C_BAR_D 等效）
+
+    // ── Instrument Blue（S 表 / 频谱按 710 Console 重构；只这两块使用）──────
+    // 数值来自 710 Console 官网 CSS（design 2026-12-25）。App 其余界面仍用上面的琥珀主题。
+    val ScopeInset = Color(0xFF030304) // 近黑底
+    val ScopeTrace = Color(0xFF6EAAFF) // 迹线亮蓝
+    val ScopeFill = Color(0xFF3D8BFF) // 迹线下渐变填充
+    val ScopeSoft = Color(0xFFA6C8FF) // 读数/高亮冷蓝
+    val ScopeDanger = Color(0xFFE8392E) // 红（dB 区 / 指针 / 告警）
+    val ScopeGrid = Color(0x12FFFFFF) // 水平 dB 网格线（白 7%）
+    val ScopeGridV = Color(0x0DFFFFFF) // 竖向频率网格线（白 5%）
+    val ScopeCursor = Color(0x2B3D8BFF) // 调谐光标带（蓝 16%）
+    val ScopeLabelDim = Color(0xFF5F6570) // 非激活刻度
+    val ScopeTicks = Color(0xFFEEF0F3) // 激活刻度 / 读数
 }
 
 val MonoFont = FontFamily.Monospace

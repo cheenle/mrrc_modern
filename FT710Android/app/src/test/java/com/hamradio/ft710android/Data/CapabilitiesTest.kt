@@ -19,19 +19,26 @@ class CapabilitiesTest {
     }
 
     @Test fun `civ27 spans are half-width and doubled`() {
-        val dto = CapabilitiesDto(
-            scopeType = "civ27",
-            scopeSpans = mapOf("0" to ScopeSpanDto("±100 kHz", 100_000)),
-            attSteps = listOf(0, 12),
-            preampSteps = listOf("OFF"),
-            audioGainBoost = 1.0,
-        )
+        val dto =
+            CapabilitiesDto(
+                scopeType = "civ27",
+                scopeSpans = mapOf("0" to ScopeSpanDto("±100 kHz", 100_000)),
+                attSteps = listOf(0, 12),
+                preampSteps = listOf("OFF"),
+                audioGainBoost = 1.0,
+            )
         val caps = RadioCaps.from(dto)
         assertEquals(200000L, caps.spanHz(0))
         assertEquals("±100 kHz", caps.spanName(0))
         assertEquals(2, caps.attStepCount)
         assertEquals(1, caps.preampStepCount)
         assertEquals(1f, caps.audioBoost)
+    }
+
+    @Test fun `power max watts comes from the server with a 100w fallback`() {
+        assertEquals(100, RadioCaps.from(null).powerMaxW)
+        assertEquals(20, RadioCaps.from(CapabilitiesDto(powerMaxW = 20)).powerMaxW)
+        assertEquals(1, RadioCaps.from(CapabilitiesDto(powerMaxW = 0)).powerMaxW)
     }
 
     @Test fun `voice filter rotation matches the web curated list`() {
@@ -43,13 +50,21 @@ class CapabilitiesTest {
     }
 
     @Test fun `server cycle drives the SunSDR filter rotation`() {
-        val tables = FilterTables(
-            voice = listOf(listOf(0, 1800), listOf(1, 2400), listOf(2, 3000),
-                listOf(3, 3300), listOf(4, 2500), listOf(5, 2700)),
-            voiceCycle = listOf(0, 1, 4, 5, 2, 3),
-            narrowCycle = listOf(0, 1, 2),
-            narrowModes = listOf("CW-U"),
-        )
+        val tables =
+            FilterTables(
+                voice =
+                    listOf(
+                        listOf(0, 1800),
+                        listOf(1, 2400),
+                        listOf(2, 3000),
+                        listOf(3, 3300),
+                        listOf(4, 2500),
+                        listOf(5, 2700),
+                    ),
+                voiceCycle = listOf(0, 1, 4, 5, 2, 3),
+                narrowCycle = listOf(0, 1, 2),
+                narrowModes = listOf("CW-U"),
+            )
         assertEquals(1, Capabilities.nextFilter(0, "USB", tables))
         assertEquals(4, Capabilities.nextFilter(1, "USB", tables))
         assertEquals(5, Capabilities.nextFilter(4, "USB", tables))
@@ -80,10 +95,11 @@ class CapabilitiesTest {
     }
 
     @Test fun `fil123 labels use per-mode defaults`() {
-        val tables = FilterTables(
-            model = "fil123",
-            filDefaults = mapOf("USB" to listOf(300, 2400, 3000)),
-        )
+        val tables =
+            FilterTables(
+                model = "fil123",
+                filDefaults = mapOf("USB" to listOf(300, 2400, 3000)),
+            )
         assertEquals("FIL2 2.4k", Capabilities.filterLabel(2, "USB", tables, "fil123"))
         assertEquals("FIL1 300Hz", Capabilities.filterLabel(1, "USB", tables, "fil123"))
     }

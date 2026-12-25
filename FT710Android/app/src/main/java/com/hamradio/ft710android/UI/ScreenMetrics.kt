@@ -78,6 +78,7 @@ class ScreenMetrics(
     val scopeSidePad: Dp get() = ScreenFit.SCOPE_SIDE_PAD_DP.dp
     val scopeRowHeight: Dp get() = ScreenFit.SCOPE_ROW_HEIGHT_DP.dp
     val scopeTraceRatio: Float get() = ScreenFit.SCOPE_TRACE_RATIO
+    val scopeDbAxisWidth: Dp get() = ScreenFit.SCOPE_DB_AXIS_DP.dp
 
     // ── 横屏专用（wide=true 时才被用到）─────────────────────────────
 

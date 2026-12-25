@@ -53,28 +53,50 @@ object BandListSerializer : KSerializer<List<BandDto>> {
         val array = input.decodeJsonElement().jsonArray
         return array.mapNotNull { element ->
             when (element) {
-                is JsonObject -> input.json.decodeFromJsonElement(BandDto.serializer(), element)
+                is JsonObject -> {
+                    input.json.decodeFromJsonElement(BandDto.serializer(), element)
+                }
+
                 is JsonArray -> {
-                    val name = element.getOrNull(0)?.jsonPrimitive?.contentOrNull
-                        ?: return@mapNotNull null
-                    val low = element.getOrNull(1)?.jsonPrimitive?.contentOrNull?.toLongOrNull()
-                        ?: return@mapNotNull null
-                    val high = element.getOrNull(2)?.jsonPrimitive?.contentOrNull?.toLongOrNull()
-                        ?: low
+                    val name =
+                        element.getOrNull(0)?.jsonPrimitive?.contentOrNull
+                            ?: return@mapNotNull null
+                    val low =
+                        element
+                            .getOrNull(1)
+                            ?.jsonPrimitive
+                            ?.contentOrNull
+                            ?.toLongOrNull()
+                            ?: return@mapNotNull null
+                    val high =
+                        element
+                            .getOrNull(2)
+                            ?.jsonPrimitive
+                            ?.contentOrNull
+                            ?.toLongOrNull()
+                            ?: low
                     BandDto(name = name, start = low, end = high)
                 }
-                else -> null
+
+                else -> {
+                    null
+                }
             }
         }
     }
 
     /** 只用于测试往返：永远写规范形状（对象）。 */
-    override fun serialize(encoder: Encoder, value: List<BandDto>) =
-        delegate.serialize(encoder, value)
+    override fun serialize(
+        encoder: Encoder,
+        value: List<BandDto>,
+    ) = delegate.serialize(encoder, value)
 }
 
 @Serializable
-data class ScopeSpanDto(val name: String = "", val freq: Long = 0)
+data class ScopeSpanDto(
+    val name: String = "",
+    val freq: Long = 0,
+)
 
 /** 服务端 capabilities（backends/base.py:RadioCapabilities.to_dict）的本轮消费子集。 */
 @Serializable
@@ -103,6 +125,7 @@ data class CapabilitiesDto(
     @SerialName("scope_type") val scopeType: String = "ft4222",
     @SerialName("scope_spans") val scopeSpans: Map<String, ScopeSpanDto> = emptyMap(),
     @SerialName("scope_speeds") val scopeSpeeds: List<String> = emptyList(),
+    @SerialName("power_max_w") val powerMaxW: Int = 100,
     @SerialName("audio_gain_boost") val audioGainBoost: Double = 10.0,
 )
 
@@ -165,19 +188,33 @@ data class StateUpdateDto(
 )
 
 @Serializable
-data class MemChannelsDto(val type: String = "memChannels", val channels: List<JsonElement?> = emptyList())
+data class MemChannelsDto(
+    val type: String = "memChannels",
+    val channels: List<JsonElement?> = emptyList(),
+)
 
 @Serializable
-data class RecordingStateDto(val type: String = "recordingState", val recording: RecordingStatusDto = RecordingStatusDto())
+data class RecordingStateDto(
+    val type: String = "recordingState",
+    val recording: RecordingStatusDto = RecordingStatusDto(),
+)
 
 @Serializable
-data class CqStateDto(val type: String = "cqState", val cq: CqStatusDto = CqStatusDto())
+data class CqStateDto(
+    val type: String = "cqState",
+    val cq: CqStatusDto = CqStatusDto(),
+)
 
 @Serializable
-data class ServerErrorDto(val type: String = "error", val message: String = "")
+data class ServerErrorDto(
+    val type: String = "error",
+    val message: String = "",
+)
 
 @Serializable
-data class PongDto(val type: String = "pong")
+data class PongDto(
+    val type: String = "pong",
+)
 
 sealed class WsEvent {
     data class FullState(
@@ -194,12 +231,29 @@ sealed class WsEvent {
         val capabilities: CapabilitiesDto?,
     ) : WsEvent()
 
-    data class StateUpdate(val fields: JsonObject, val dirty: List<String>) : WsEvent()
-    data class MemChannels(val channels: List<JsonElement?>) : WsEvent()
-    data class RecordingState(val status: RecordingStatusDto) : WsEvent()
-    data class CqState(val status: CqStatusDto) : WsEvent()
-    data class ErrorEvent(val message: String) : WsEvent()
+    data class StateUpdate(
+        val fields: JsonObject,
+        val dirty: List<String>,
+    ) : WsEvent()
+
+    data class MemChannels(
+        val channels: List<JsonElement?>,
+    ) : WsEvent()
+
+    data class RecordingState(
+        val status: RecordingStatusDto,
+    ) : WsEvent()
+
+    data class CqState(
+        val status: CqStatusDto,
+    ) : WsEvent()
+
+    data class ErrorEvent(
+        val message: String,
+    ) : WsEvent()
+
     object Pong : WsEvent()
+
     object Unknown : WsEvent()
 }
 
@@ -207,31 +261,65 @@ fun parseWsEvent(text: String): WsEvent {
     val root = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return WsEvent.Unknown
     val type = (root["type"] as? JsonElement)?.jsonPrimitive?.contentOrNull ?: return WsEvent.Unknown
     return when (type) {
-        "fullState" -> runCatching {
-            val d = json.decodeFromString<FullStateDto>(text)
-            WsEvent.FullState(d.data, d.bands, d.modes, d.memChannels, d.filterTables, d.atr1000Enabled,
-                d.recording, d.cq, d.radioModel, d.radioDisplayName, d.capabilities)
-        }.getOrElse { WsEvent.Unknown }
-        "stateUpdate" -> runCatching {
-            val d = json.decodeFromString<StateUpdateDto>(text)
-            WsEvent.StateUpdate(d.fields, d.dirty)
-        }.getOrElse { WsEvent.Unknown }
-        "memChannels" -> runCatching {
-            val d = json.decodeFromString<MemChannelsDto>(text)
-            WsEvent.MemChannels(d.channels)
-        }.getOrElse { WsEvent.Unknown }
-        "recordingState" -> runCatching {
-            WsEvent.RecordingState(json.decodeFromString<RecordingStateDto>(text).recording)
-        }.getOrElse { WsEvent.Unknown }
-        "cqState" -> runCatching {
-            WsEvent.CqState(json.decodeFromString<CqStateDto>(text).cq)
-        }.getOrElse { WsEvent.Unknown }
-        "error" -> runCatching {
-            val d = json.decodeFromString<ServerErrorDto>(text)
-            WsEvent.ErrorEvent(d.message)
-        }.getOrElse { WsEvent.Unknown }
-        "pong" -> WsEvent.Pong
-        else -> WsEvent.Unknown
+        "fullState" -> {
+            runCatching {
+                val d = json.decodeFromString<FullStateDto>(text)
+                WsEvent.FullState(
+                    d.data,
+                    d.bands,
+                    d.modes,
+                    d.memChannels,
+                    d.filterTables,
+                    d.atr1000Enabled,
+                    d.recording,
+                    d.cq,
+                    d.radioModel,
+                    d.radioDisplayName,
+                    d.capabilities,
+                )
+            }.getOrElse { WsEvent.Unknown }
+        }
+
+        "stateUpdate" -> {
+            runCatching {
+                val d = json.decodeFromString<StateUpdateDto>(text)
+                WsEvent.StateUpdate(d.fields, d.dirty)
+            }.getOrElse { WsEvent.Unknown }
+        }
+
+        "memChannels" -> {
+            runCatching {
+                val d = json.decodeFromString<MemChannelsDto>(text)
+                WsEvent.MemChannels(d.channels)
+            }.getOrElse { WsEvent.Unknown }
+        }
+
+        "recordingState" -> {
+            runCatching {
+                WsEvent.RecordingState(json.decodeFromString<RecordingStateDto>(text).recording)
+            }.getOrElse { WsEvent.Unknown }
+        }
+
+        "cqState" -> {
+            runCatching {
+                WsEvent.CqState(json.decodeFromString<CqStateDto>(text).cq)
+            }.getOrElse { WsEvent.Unknown }
+        }
+
+        "error" -> {
+            runCatching {
+                val d = json.decodeFromString<ServerErrorDto>(text)
+                WsEvent.ErrorEvent(d.message)
+            }.getOrElse { WsEvent.Unknown }
+        }
+
+        "pong" -> {
+            WsEvent.Pong
+        }
+
+        else -> {
+            WsEvent.Unknown
+        }
     }
 }
 
@@ -263,9 +351,17 @@ data class AtrTuneResultDto(
 )
 
 sealed class AtrEvent {
-    data class State(val s: AtrStateDto) : AtrEvent()
-    data class TuneResult(val r: AtrTuneResultDto) : AtrEvent()
-    data class Error(val message: String) : AtrEvent()
+    data class State(
+        val s: AtrStateDto,
+    ) : AtrEvent()
+
+    data class TuneResult(
+        val r: AtrTuneResultDto,
+    ) : AtrEvent()
+
+    data class Error(
+        val message: String,
+    ) : AtrEvent()
 }
 
 /** /WSatr1000 文本 → 事件；非 ATR 消息返回 null。 */
@@ -273,26 +369,38 @@ fun parseAtrEvent(text: String): AtrEvent? {
     val root = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return null
     val type = root["type"]?.jsonPrimitive?.contentOrNull ?: return null
     return when (type) {
-        "atrState" -> runCatching { AtrEvent.State(json.decodeFromString<AtrStateDto>(text)) }.getOrNull()
-        "atrTuneResult" -> runCatching { AtrEvent.TuneResult(json.decodeFromString<AtrTuneResultDto>(text)) }.getOrNull()
-        "error" -> AtrEvent.Error(
-            runCatching { json.decodeFromString<ServerErrorDto>(text).message }.getOrElse { "ATR error" }
-        )
-        else -> null
+        "atrState" -> {
+            runCatching { AtrEvent.State(json.decodeFromString<AtrStateDto>(text)) }.getOrNull()
+        }
+
+        "atrTuneResult" -> {
+            runCatching { AtrEvent.TuneResult(json.decodeFromString<AtrTuneResultDto>(text)) }.getOrNull()
+        }
+
+        "error" -> {
+            AtrEvent.Error(
+                runCatching { json.decodeFromString<ServerErrorDto>(text).message }.getOrElse { "ATR error" },
+            )
+        }
+
+        else -> {
+            null
+        }
     }
 }
 
 /** Web `tuneResultText` 的中文文案（跳过/成功/回滚/自动六阶段/错误回退）。 */
 object AtrText {
-    fun result(r: AtrTuneResultDto): String = when (r.phase) {
-        "skipped" -> "ATR: SWR ${r.swrBefore ?: "?"} 已达标，无需调谐"
-        "success" -> "ATR 调谐完成: SWR ${r.swrBefore} → ${r.swrAfter}"
-        "rollback" -> "ATR 调谐无改善，已回滚 (SWR ${r.swrBefore})"
-        "auto_success" -> "ATR 自动调谐完成: SWR ${r.swrBefore} → ${r.swrAfter}"
-        "auto_no_improve" -> "ATR 自动调谐无改善 (SWR ${r.swrBefore} → ${r.swrAfter})"
-        "auto_timeout" -> "ATR 自动调谐超时 (SWR ${r.swrBefore})"
-        "auto_aborted" -> "ATR 自动调谐中断: ${r.message ?: "天调断开"}"
-        "auto_giveup" -> "ATR 连续 3 次无改善，已放弃该频点自动调谐"
-        else -> "ATR 调谐失败: ${r.message ?: r.phase}"
-    }
+    fun result(r: AtrTuneResultDto): String =
+        when (r.phase) {
+            "skipped" -> "ATR: SWR ${r.swrBefore ?: "?"} 已达标，无需调谐"
+            "success" -> "ATR 调谐完成: SWR ${r.swrBefore} → ${r.swrAfter}"
+            "rollback" -> "ATR 调谐无改善，已回滚 (SWR ${r.swrBefore})"
+            "auto_success" -> "ATR 自动调谐完成: SWR ${r.swrBefore} → ${r.swrAfter}"
+            "auto_no_improve" -> "ATR 自动调谐无改善 (SWR ${r.swrBefore} → ${r.swrAfter})"
+            "auto_timeout" -> "ATR 自动调谐超时 (SWR ${r.swrBefore})"
+            "auto_aborted" -> "ATR 自动调谐中断: ${r.message ?: "天调断开"}"
+            "auto_giveup" -> "ATR 连续 3 次无改善，已放弃该频点自动调谐"
+            else -> "ATR 调谐失败: ${r.message ?: r.phase}"
+        }
 }

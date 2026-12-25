@@ -12,11 +12,11 @@
       name="apple-mobile-web-app-status-bar-style"
       content="black-translucent"
     />
-    <meta name="theme-color" content="#1a1a1a" />
+    <meta name="theme-color" content="#030304" />
     <title>MRRC Modern Web Control</title>
     <link rel="apple-touch-icon" href="favicon.png" />
     <link rel="manifest" href="manifest.json" />
-    <link rel="stylesheet" href="ft710.css?v=29" />
+    <link rel="stylesheet" href="ft710.css?v=30" />
   </head>
   <body>
     <div class="safe-area-top"></div>
@@ -25,9 +25,9 @@
       id="first-run-banner"
       style="
         display: none;
-        background: #2d2410;
-        color: #fbbf24;
-        border-bottom: 1px solid #b45309;
+        background: #0e1626;
+        color: #a6c8ff;
+        border-bottom: 1px solid #2c313b;
         padding: 10px 16px;
         font-size: 14px;
         line-height: 1.5;
@@ -35,14 +35,14 @@
     >
       <strong>已自动配置</strong>：电台 <span id="fr-model"></span> · 串口
       <span id="fr-port"></span><br />
-      <span style="color: #9ca3af; font-size: 12px"
+      <span style="color: #9aa0aa; font-size: 12px"
         >登录密码见登录页或菜单栏「Show Password…」。 本提示可关闭。</span
       >
       <button
         id="fr-close"
         style="
           margin-left: 8px;
-          background: #b45309;
+          background: #3d8bff;
           color: #fff;
           border: none;
           border-radius: 6px;
@@ -125,7 +125,7 @@
           <span
             class="status-item"
             id="status-audio-warn"
-            style="display: none; color: #ff6b6b; font-weight: bold"
+            style="display: none; color: #ff5a4c; font-weight: bold"
             title="RX 音频持续全零——电台 USB 音频可能卡死，请重启电台或重插 USB"
             >无声</span
           >
@@ -630,7 +630,7 @@
     <script src="modules/p2p_transport.js?v=2"></script>
     <script src="ft710_main.js?v=49"></script>
     <script src="modules/ptt_manager.js?v=17"></script>
-    <script src="ft710_ui.js?v=60"></script>
+    <script src="ft710_ui.js?v=61"></script>
     <script src="modules/atr1000.js?v=6"></script>
     <script src="modules/cloud_hub.js?v=4"></script>
     <script src="modules/power_switch.js?v=1"></script>
@@ -650,9 +650,9 @@
     >
       <div
         style="
-          background: #222;
+          background: #0c0d10;
           color: #eee;
-          border: 1px solid #444;
+          border: 1px solid #2c313b;
           border-radius: 12px;
           padding: 20px;
           width: min(420px, 92vw);
@@ -661,7 +661,7 @@
           overflow: auto;
         "
       >
-        <h2 style="color: #f59e0b; margin: 0 0 14px; font-size: 18px">
+        <h2 style="color: #6eaaff; margin: 0 0 14px; font-size: 18px">
           连接设置
         </h2>
         <label
@@ -669,7 +669,7 @@
             display: block;
             margin: 10px 0 4px;
             font-size: 13px;
-            color: #bbb;
+            color: #9aa0aa;
           "
           >电台型号</label
         >
@@ -678,9 +678,9 @@
           style="
             width: 100%;
             padding: 8px;
-            background: #333;
+            background: #171a20;
             color: #fff;
-            border: 1px solid #444;
+            border: 1px solid #2c313b;
             border-radius: 6px;
           "
         >
@@ -721,7 +721,7 @@
               display: block;
               margin: 10px 0 4px;
               font-size: 13px;
-              color: #bbb;
+              color: #9aa0aa;
             "
             >串口</label
           >
@@ -730,9 +730,9 @@
             style="
               width: 100%;
               padding: 8px;
-              background: #333;
+              background: #171a20;
               color: #fff;
-              border: 1px solid #444;
+              border: 1px solid #2c313b;
               border-radius: 6px;
             "
           ></select>
@@ -744,7 +744,7 @@
               display: block;
               margin: 10px 0 4px;
               font-size: 13px;
-              color: #bbb;
+              color: #9aa0aa;
             "
             >电台 IP / 主机名</label
           >
@@ -756,9 +756,9 @@
             style="
               width: calc(100% - 18px);
               padding: 8px;
-              background: #333;
+              background: #171a20;
               color: #fff;
-              border: 1px solid #444;
+              border: 1px solid #2c313b;
               border-radius: 6px;
             "
           />
@@ -768,7 +768,7 @@
               display: block;
               margin: 10px 0 4px;
               font-size: 13px;
-              color: #bbb;
+              color: #9aa0aa;
             "
             >本机绑定地址（留空 = 自动）</label
           >
@@ -780,9 +780,9 @@
             style="
               width: calc(100% - 18px);
               padding: 8px;
-              background: #333;
+              background: #171a20;
               color: #fff;
-              border: 1px solid #444;
+              border: 1px solid #2c313b;
               border-radius: 6px;
             "
           />
@@ -793,7 +793,7 @@
               display: block;
               margin: 10px 0 4px;
               font-size: 13px;
-              color: #bbb;
+              color: #9aa0aa;
             "
             >RX 音频输入（电台 → 电脑）</label
           >
@@ -802,9 +802,9 @@
             style="
               width: 100%;
               padding: 8px;
-              background: #333;
+              background: #171a20;
               color: #fff;
-              border: 1px solid #444;
+              border: 1px solid #2c313b;
               border-radius: 6px;
             "
           ></select>
@@ -813,7 +813,7 @@
               display: block;
               margin: 10px 0 4px;
               font-size: 13px;
-              color: #bbb;
+              color: #9aa0aa;
             "
             >TX 音频输出（电脑 → 电台）</label
           >
@@ -822,9 +822,9 @@
             style="
               width: 100%;
               padding: 8px;
-              background: #333;
+              background: #171a20;
               color: #fff;
-              border: 1px solid #444;
+              border: 1px solid #2c313b;
               border-radius: 6px;
             "
           ></select>
@@ -834,7 +834,7 @@
             display: block;
             margin: 10px 0 4px;
             font-size: 13px;
-            color: #bbb;
+            color: #9aa0aa;
           "
           >登录密码（留空 = 保持不变，至少 8 位）</label
         >
@@ -845,16 +845,16 @@
           style="
             width: calc(100% - 18px);
             padding: 8px;
-            background: #333;
+            background: #171a20;
             color: #fff;
-            border: 1px solid #444;
+            border: 1px solid #2c313b;
             border-radius: 6px;
           "
         />
         <div
           id="cs-msg"
           style="
-            color: #4ade80;
+            color: #3fd07a;
             font-size: 13px;
             min-height: 18px;
             margin-top: 8px;
@@ -866,8 +866,8 @@
             style="
               flex: 2;
               padding: 10px;
-              background: #f59e0b;
-              color: #000;
+              background: #3d8bff;
+              color: #fff;
               border: none;
               border-radius: 8px;
               font-weight: bold;
@@ -881,9 +881,9 @@
             style="
               flex: 1;
               padding: 10px;
-              background: #333;
+              background: #171a20;
               color: #fff;
-              border: 1px solid #555;
+              border: 1px solid #2c313b;
               border-radius: 8px;
               cursor: pointer;
             "
@@ -895,9 +895,9 @@
             style="
               flex: 1;
               padding: 10px;
-              background: #333;
+              background: #171a20;
               color: #fff;
-              border: 1px solid #555;
+              border: 1px solid #2c313b;
               border-radius: 8px;
               cursor: pointer;
             "
@@ -923,9 +923,9 @@
     >
       <div
         style="
-          background: #222;
+          background: #0c0d10;
           color: #eee;
-          border: 1px solid #444;
+          border: 1px solid #2c313b;
           border-radius: 12px;
           padding: 20px;
           width: min(460px, 92vw);
@@ -934,10 +934,10 @@
           overflow: auto;
         "
       >
-        <h2 style="color: #f59e0b; margin: 0 0 10px; font-size: 18px">
+        <h2 style="color: #6eaaff; margin: 0 0 10px; font-size: 18px">
           接入云端（Cloud Hub）
         </h2>
-        <p style="color: #9ca3af; font-size: 13px; margin: 0 0 14px">
+        <p style="color: #9aa0aa; font-size: 13px; margin: 0 0 14px">
           提交呼号后由运维批准；批准一到，本机会自动签证书、登记并建立隧道。
           服务器：<span id="cloud-portal">—</span>
         </p>
@@ -948,7 +948,7 @@
               display: block;
               margin: 8px 0 4px;
               font-size: 13px;
-              color: #bbb;
+              color: #9aa0aa;
             "
             >呼号</label
           >
@@ -958,9 +958,9 @@
             style="
               width: calc(100% - 18px);
               padding: 8px;
-              background: #333;
+              background: #171a20;
               color: #fff;
-              border: 1px solid #444;
+              border: 1px solid #2c313b;
               border-radius: 6px;
             "
           />
@@ -969,7 +969,7 @@
               display: block;
               margin: 10px 0 4px;
               font-size: 13px;
-              color: #bbb;
+              color: #9aa0aa;
             "
             >联系方式（可选，便于运维核对）</label
           >
@@ -979,9 +979,9 @@
             style="
               width: calc(100% - 18px);
               padding: 8px;
-              background: #333;
+              background: #171a20;
               color: #fff;
-              border: 1px solid #444;
+              border: 1px solid #2c313b;
               border-radius: 6px;
             "
           />
@@ -990,7 +990,7 @@
               display: block;
               margin: 10px 0 4px;
               font-size: 13px;
-              color: #bbb;
+              color: #9aa0aa;
             "
           >
             已有运维给的一次性口令？（已批准过的申请填这里，直接接入，不必重新申请）
@@ -1001,9 +1001,9 @@
             style="
               width: calc(100% - 18px);
               padding: 8px;
-              background: #333;
+              background: #171a20;
               color: #fff;
-              border: 1px solid #444;
+              border: 1px solid #2c313b;
               border-radius: 6px;
             "
           />
@@ -1013,8 +1013,8 @@
               margin-top: 14px;
               width: 100%;
               padding: 10px;
-              background: #f59e0b;
-              color: #000;
+              background: #3d8bff;
+              color: #fff;
               border: none;
               border-radius: 8px;
               font-weight: bold;
@@ -1037,7 +1037,7 @@
             style="
               margin: 6px 0;
               font-size: 12px;
-              color: #9ca3af;
+              color: #9aa0aa;
               line-height: 1.5;
             "
           ></p>
@@ -1064,9 +1064,9 @@
             style="
               width: calc(100% - 18px);
               padding: 8px;
-              background: #333;
+              background: #171a20;
               color: #fff;
-              border: 1px solid #444;
+              border: 1px solid #2c313b;
               border-radius: 6px;
             "
           />
@@ -1076,8 +1076,8 @@
               margin-top: 10px;
               width: 100%;
               padding: 10px;
-              background: #f59e0b;
-              color: #000;
+              background: #3d8bff;
+              color: #fff;
               border: none;
               border-radius: 8px;
               font-weight: bold;
@@ -1093,8 +1093,8 @@
               width: 100%;
               padding: 10px;
               background: transparent;
-              color: #f59e0b;
-              border: 1px solid #f59e0b;
+              color: #6eaaff;
+              border: 1px solid #3d8bff;
               border-radius: 8px;
               font-weight: bold;
               cursor: pointer;
@@ -1107,9 +1107,9 @@
         <div id="cloud-done" style="display: none">
           <p style="margin: 6px 0">已接入 ✓</p>
           <p style="margin: 6px 0">
-            入口：<a id="cloud-entry" href="#" style="color: #f59e0b"></a>
+            入口：<a id="cloud-entry" href="#" style="color: #6eaaff"></a>
           </p>
-          <p style="margin: 6px 0; font-size: 13px; color: #9ca3af">
+          <p style="margin: 6px 0; font-size: 13px; color: #9aa0aa">
             证书：<span id="cloud-cert">—</span><br />
             隧道：<span id="cloud-tunnel">—</span>
           </p>
@@ -1117,14 +1117,14 @@
                于是"这台也在 ham 上"这件事在界面上完全看不见。 -->
           <div
             id="cloud-nodes"
-            style="margin: 6px 0; font-size: 13px; color: #9ca3af"
+            style="margin: 6px 0; font-size: 13px; color: #9aa0aa"
           ></div>
         </div>
 
         <div
           id="cloud-msg"
           style="
-            color: #9ca3af;
+            color: #9aa0aa;
             font-size: 13px;
             min-height: 18px;
             margin-top: 10px;
@@ -1136,9 +1136,9 @@
             margin-top: 6px;
             width: 100%;
             padding: 10px;
-            background: #333;
+            background: #171a20;
             color: #fff;
-            border: 1px solid #555;
+            border: 1px solid #2c313b;
             border-radius: 8px;
             cursor: pointer;
           "

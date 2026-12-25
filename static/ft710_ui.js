@@ -81,7 +81,7 @@ function applyCapabilityBadges() {
         badge.id = 'ft710-exp-badge';
         badge.style.cssText =
             'margin-left:6px;padding:1px 6px;border-radius:8px;' +
-            'background:#78350f;color:#fbbf24;font-size:11px;vertical-align:middle;';
+            'background:rgba(61,139,255,0.16);color:#a6c8ff;font-size:11px;vertical-align:middle;';
         badge.textContent = '实验性';
         (document.getElementById('status-bar') || document.body).appendChild(badge);
     }
@@ -194,11 +194,10 @@ function renderSMeter() {
 
     // Background gradient
     const bgGrad = ctx.createLinearGradient(0, 0, w, 0);
-    bgGrad.addColorStop(0, '#22c55e');
-    bgGrad.addColorStop(0.3, '#22c55e');
-    bgGrad.addColorStop(0.5, '#eab308');
-    bgGrad.addColorStop(0.7, '#f59e0b');
-    bgGrad.addColorStop(1, '#ef4444');
+    bgGrad.addColorStop(0, '#3d8bff');
+    bgGrad.addColorStop(0.5, '#6eaaff');
+    bgGrad.addColorStop(0.51, '#e8392e');
+    bgGrad.addColorStop(1, '#e8392e');
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 2, pos, h - 4);
 
@@ -764,9 +763,9 @@ function renderFFTPlot(wf1) {
     }
 
     // Stroke with subtle glow
-    ctx.strokeStyle = '#06b6d4';
+    ctx.strokeStyle = '#6eaaff';
     ctx.lineWidth = 1.0;
-    ctx.shadowColor = 'rgba(6, 182, 212, 0.6)';
+    ctx.shadowColor = 'rgba(61, 139, 255, 0.55)';
     ctx.shadowBlur = 2;
     ctx.stroke();
 
@@ -1121,7 +1120,7 @@ function renderFreqScale(canvasWidth, range) {
     scaleCanvas.width = canvasWidth;
     const ctx = scaleCanvas.getContext('2d');
     const w = scaleCanvas.width;
-    ctx.fillStyle = '#1a1a1a';
+    ctx.fillStyle = '#030304';
     ctx.fillRect(0, 0, w, 20);
 
     const spanHz = range.rightEdge - range.leftEdge;
@@ -1157,7 +1156,7 @@ function renderFreqScale(canvasWidth, range) {
     if (vfoX >= 0 && vfoX <= w) {
         const vx = Math.round(vfoX);
         // Red marker triangle
-        ctx.fillStyle = '#ef4444';
+        ctx.fillStyle = '#e8392e';
         ctx.beginPath();
         ctx.moveTo(vx, 0);
         ctx.lineTo(vx - 4, 6);
@@ -1165,7 +1164,7 @@ function renderFreqScale(canvasWidth, range) {
         ctx.closePath();
         ctx.fill();
         // Label above scale
-        ctx.fillStyle = '#ef4444';
+        ctx.fillStyle = '#e8392e';
         ctx.font = 'bold 9px monospace';
         ctx.textAlign = 'center';
         ctx.fillText((vfoFreq / 1e6).toFixed(3), vx, 20);
@@ -1514,7 +1513,7 @@ function renderSwrScanGraph(s) {
         return padT + (1 - (v - 1) / (SWR_TOP - 1)) * plotH;
     };
     ctx.strokeStyle = 'rgba(148,163,184,0.18)';
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = '#9aa0aa';
     ctx.font = '10px monospace';
     [1, 1.5, 2, 3, 5].forEach((v) => {
         const y = yOf(v);
@@ -1533,7 +1532,7 @@ function renderSwrScanGraph(s) {
         if (p.swr == null) { prev = null; return; }
         const x = xOf(p.freq), y = yOf(Number(p.swr));
         if (prev) {
-            const color = p.swr > 3 ? '#ef4444' : (p.swr >= 2 ? '#f59e0b' : '#22c55e');
+            const color = p.swr > 3 ? '#e8392e' : (p.swr >= 2 ? '#eab308' : '#3fd07a');
             ctx.strokeStyle = color;
             ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(x, y); ctx.stroke();
         }
@@ -1542,12 +1541,12 @@ function renderSwrScanGraph(s) {
     const freq = (radioState.active_vfo === 'B' ? radioState.vfo_b_freq : radioState.vfo_a_freq);
     if (freq >= lo && freq <= hi) {
         const cx = xOf(freq);
-        ctx.strokeStyle = '#38bdf8';
+        ctx.strokeStyle = '#6eaaff';
         ctx.setLineDash([3, 3]);
         ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, padT + plotH); ctx.stroke();
         ctx.setLineDash([]);
     }
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = '#9aa0aa';
     ctx.fillText(Math.round(lo / 1000) + ' kHz', padL, h - 4);
     const hiLabel = Math.round(hi / 1000) + ' kHz';
     ctx.fillText(hiLabel, w - padR - ctx.measureText(hiLabel).width, h - 4);
@@ -2339,7 +2338,7 @@ function showRecordingsPanel() {
 
     const summary = document.createElement('div');
     summary.id = 'recordings-summary';
-    summary.style.cssText = 'font-size:12px;color:#9ca3af;padding:0 4px 8px;';
+    summary.style.cssText = 'font-size:12px;color:#9aa0aa;padding:0 4px 8px;';
     summary.textContent = '加载中…';
     content.appendChild(summary);
 
@@ -2387,7 +2386,7 @@ function refreshRecordingsPanel() {
             list.replaceChildren();
             if (!data.recordings.length) {
                 const empty = document.createElement('div');
-                empty.style.cssText = 'font-size:12px;color:#9ca3af;padding:8px 4px;';
+                empty.style.cssText = 'font-size:12px;color:#9aa0aa;padding:8px 4px;';
                 empty.textContent = '暂无录音';
                 list.appendChild(empty);
                 return;
@@ -2411,9 +2410,9 @@ function _recordingsRow(rec) {
     head.textContent = (khz > 0 ? khz + ' kHz' : '—') + ' · ' +
         String(rec.started_at || '').replace('T', ' ') +
         (rec.recording ? ' · 录制中' : '');
-    head.style.color = rec.recording ? '#ef4444' : '#f59e0b';
+    head.style.color = rec.recording ? '#e8392e' : '#6eaaff';
     const meta = document.createElement('div');
-    meta.style.color = '#9ca3af';
+    meta.style.color = '#9aa0aa';
     meta.textContent = _formatDuration(rec.duration) + ' · ' + _formatBytes(rec.bytes)
         + (Number(rec.dropped) > 0 ? ' · ⚠ 丢失 ' + rec.dropped + ' 块' : '');
     info.append(head, meta);
@@ -2422,7 +2421,7 @@ function _recordingsRow(rec) {
     actions.style.cssText = 'display:flex;gap:6px;align-items:center;';
     const play = document.createElement('button');
     play.textContent = '播放';
-    play.style.cssText = 'background:#0ea5e9;color:#fff;border:none;border-radius:4px;padding:4px 8px;';
+    play.style.cssText = 'background:#3d8bff;color:#fff;border:none;border-radius:4px;padding:4px 8px;';
     play.addEventListener('click', function() {
         if (_recordingsAudio) {
             _recordingsAudio.src = '/api/recordings/' + encodeURIComponent(rec.name);
@@ -2433,10 +2432,10 @@ function _recordingsRow(rec) {
     dl.textContent = '下载';
     dl.href = '/api/recordings/' + encodeURIComponent(rec.name);
     dl.setAttribute('download', rec.name);
-    dl.style.cssText = 'color:#0ea5e9;font-size:12px;';
+    dl.style.cssText = 'color:#3d8bff;font-size:12px;';
     const del = document.createElement('button');
     del.textContent = '删除';
-    del.style.cssText = 'background:#ef4444;color:#fff;border:none;border-radius:4px;padding:4px 8px;';
+    del.style.cssText = 'background:#e8392e;color:#fff;border:none;border-radius:4px;padding:4px 8px;';
     if (rec.recording) {
         del.disabled = true;
         del.style.opacity = '0.4';
@@ -2604,7 +2603,7 @@ function showMemoryManager() {
         row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:8px;border-bottom:1px solid #444;';
         const id = document.createElement('span');
         id.style.fontWeight = '700';
-        id.style.color = '#f59e0b';
+        id.style.color = '#6eaaff';
         id.textContent = 'M' + (i + 1);
         const freq = document.createElement('span');
         freq.textContent = ch ? (ch.freq / 1e6).toFixed(3) + ' MHz' : 'Empty';
@@ -2615,7 +2614,7 @@ function showMemoryManager() {
         const clear = document.createElement('button');
         clear.dataset.clear = String(i);
         clear.textContent = 'Clear';
-        clear.style.cssText = 'background:#ef4444;color:#fff;border:none;border-radius:4px;padding:4px 8px;font-size:11px;';
+        clear.style.cssText = 'background:#e8392e;color:#fff;border:none;border-radius:4px;padding:4px 8px;font-size:11px;';
         row.append(id, freq, lbl, clear);
         content.appendChild(row);
     }
@@ -2663,7 +2662,7 @@ function buildSimpleAntennaSection(snap) {
         div.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:6px;';
         const name = document.createElement('span');
         name.textContent = label;
-        name.style.cssText = 'color:#9ca3af;min-width:2.5em;';
+        name.style.cssText = 'color:#9aa0aa;min-width:2.5em;';
         const sel = document.createElement('select');
         sel.className = 'scope-select';
         sel.style.cssText = 'font-size:12px;padding:2px 4px;';
@@ -2735,10 +2734,10 @@ function buildAntennaSection() {
         row.style.cssText = 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;';
         const title = document.createElement('span');
         title.textContent = 'Panadapter ' + pan.id + (pan.ours ? '（本机）' : '（其他客户端）');
-        title.style.cssText = pan.ours ? 'color:#e5e7eb;' : 'color:#6b7280;';
+        title.style.cssText = pan.ours ? 'color:#eef0f3;' : 'color:#5f6570;';
         const rxLabel = document.createElement('span');
         rxLabel.textContent = '接收';
-        rxLabel.style.cssText = 'color:#9ca3af;';
+        rxLabel.style.cssText = 'color:#9aa0aa;';
         row.append(title, rxLabel, makeSelect(
             rxOptions, pan.rxant, !pan.ours || !rxOptions.length,
             pan.ours
@@ -2754,18 +2753,18 @@ function buildAntennaSection() {
             const info = document.createElement('span');
             const mhz = sl.freq_hz ? (sl.freq_hz / 1e6).toFixed(3) : '—';
             info.textContent = 'slice ' + sl.index + ' · ' + mhz + ' MHz · ' + (sl.mode || '—');
-            info.style.cssText = sl.ours ? 'color:#e5e7eb;' : 'color:#6b7280;';
+            info.style.cssText = sl.ours ? 'color:#eef0f3;' : 'color:#5f6570;';
             const marks = [];
             if (sl.active) marks.push('在解调');
             if (sl.ours) marks.push('本机');
             const flags = document.createElement('span');
             flags.textContent = marks.join(' · ');
-            flags.style.cssText = 'color:#9ca3af;';
+            flags.style.cssText = 'color:#9aa0aa;';
             line.append(info, flags);
             if (txOptions.length) {
                 const txLabel = document.createElement('span');
                 txLabel.textContent = '发射';
-                txLabel.style.cssText = 'color:#9ca3af;';
+                txLabel.style.cssText = 'color:#9aa0aa;';
                 line.append(txLabel, makeSelect(
                     txOptions, sl.txant, !sl.ours,
                     sl.ours ? '发射天线：每条 slice 各自设置'
@@ -2778,13 +2777,13 @@ function buildAntennaSection() {
     });
 
     const note = document.createElement('div');
-    note.style.cssText = 'font-size:11px;color:#9ca3af;line-height:1.5;';
+    note.style.cssText = 'font-size:11px;color:#9aa0aa;line-height:1.5;';
     note.textContent = '接收天线按 Panadapter 生效（同一块瀑布上的 slice 共用），发射天线按 slice；'
         + '候选由电台自己上报。别的客户端占着的 pan 只读。';
     wrap.appendChild(note);
     if (caps && caps.tx_gated) {
         const gated = document.createElement('div');
-        gated.style.cssText = 'font-size:11px;color:#f0b429;margin-top:4px;';
+        gated.style.cssText = 'font-size:11px;color:#eab308;margin-top:4px;';
         gated.textContent = '当前机型发射被门禁禁用（实验机型），发射天线的选择会保存到电台，但不会真正发射。';
         wrap.appendChild(gated);
     }
@@ -2844,7 +2843,7 @@ function buildGainSection() {
     }
 
     const note = document.createElement('div');
-    note.style.cssText = 'font-size:11px;color:#9ca3af;line-height:1.5;';
+    note.style.cssText = 'font-size:11px;color:#9aa0aa;line-height:1.5;';
     note.textContent = 'AGC-T 是「能施加的最大增益」：调法是先把它推到最右，再慢慢往回收，'
         + '收到频段噪底刚开始变小为止。太低 → 弱信号永远弱；太高 → 噪底吵。';
     wrap.appendChild(note);
@@ -2880,7 +2879,7 @@ function showSettingsPanel() {
     content.appendChild(title);
 
     const blurb = document.createElement('div');
-    blurb.style.cssText = 'font-size:12px;color:#9ca3af;margin:0 2px 10px;';
+    blurb.style.cssText = 'font-size:12px;color:#9aa0aa;margin:0 2px 10px;';
     blurb.textContent = '日常操作之外的东西都在这里：降噪/消噪电平、发射功率、增益、静噪。';
     content.appendChild(blurb);
     // 天线在最上面：它决定了"有没有信号"，比任何一个滑块都靠前。

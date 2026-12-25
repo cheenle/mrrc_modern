@@ -1,27 +1,32 @@
 /* MRRC Modern Web Control — Mobile-First Stylesheet
-   Dark theme, amber accent (#f59e0b), iPhone safe-area support */
+   Instrument Blue theme (inspired by 710 Console's instrument-panel look),
+   iPhone safe-area support.  Accent (#3d8bff) replaces the legacy amber.
+   No webfont is downloaded: IBM Plex Mono is only preferred if installed. */
 
 /* ── Design Tokens ─────────────────────────────────────────────── */
 :root {
-    --bg-primary: #1a1a1a;
-    --bg-secondary: #242424;
-    --bg-tertiary: #2a2a2a;
-    --bg-card: #333;
-    --text-primary: #eee;
-    --text-secondary: #999;
-    --text-muted: #666;
-    --accent: #f59e0b;
-    --accent-dim: rgba(245, 158, 11, 0.2);
-    --accent-glow: rgba(245, 158, 11, 0.4);
-    --danger: #ef4444;
-    --danger-glow: rgba(239, 68, 68, 0.4);
-    --success: #22c55e;
+    --bg-primary: #030304;
+    --bg-secondary: #0c0d10;
+    --bg-tertiary: #111317;
+    --bg-card: #171a20;
+    --text-primary: #eef0f3;
+    --text-secondary: #9aa0aa;
+    --text-muted: #5f6570;
+    --accent: #3d8bff;
+    --accent-hi: #6eaaff;
+    --accent-soft: #a6c8ff;
+    --accent-dim: rgba(61, 139, 255, 0.14);
+    --accent-glow: rgba(61, 139, 255, 0.38);
+    --danger: #e8392e;
+    --danger-glow: rgba(232, 57, 46, 0.35);
+    --success: #3fd07a;
     --warning: #eab308;
-    --border: #444;
-    --radius-sm: 6px;
-    --radius-md: 10px;
-    --radius-lg: 14px;
-    --font-mono: 'SF Mono', 'Menlo', 'Monaco', monospace;
+    --border: #1d2026;
+    --border-strong: #2c313b;
+    --radius-sm: 4px;
+    --radius-md: 6px;
+    --radius-lg: 10px;
+    --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', 'Menlo', 'Monaco', monospace;
 }
 
 /* ── Reset ─────────────────────────────────────────────────────── */
@@ -74,7 +79,7 @@ a { color: var(--accent); text-decoration: none; }
     flex: 1; display: flex; align-items: baseline; justify-content: center;
     gap: 1px; font-family: var(--font-mono); font-weight: 700;
 }
-.freq-digit { font-size: 28px; color: var(--accent); }
+.freq-digit { font-size: 28px; color: var(--accent-soft); text-shadow: 0 0 14px var(--accent-glow); }
 /* Hundreds-of-MHz digit: only a 2 m/70 cm radio (FT-991A / FTX-1 / IC-705)
    has one.  Hidden on FT-710-class models so their familiar 7-digit layout
    does not grow a leading zero — toggled by renderFrequency(). */
@@ -170,7 +175,7 @@ a { color: var(--accent); text-decoration: none; }
     background: var(--bg-secondary); padding: 4px 8px;
     border-radius: var(--radius-sm); font-size: 11px;
 }
-.meter-label { color: var(--text-secondary); font-weight: 600; min-width: 28px; }
+.meter-label { color: var(--text-secondary); font-weight: 600; min-width: 28px; letter-spacing: 0.06em; }
 .meter-bar-bg {
     flex: 1; height: 6px; background: var(--bg-card); border-radius: 3px; overflow: hidden;
 }
@@ -239,7 +244,7 @@ a { color: var(--accent); text-decoration: none; }
     background: var(--bg-secondary); padding: 6px 10px;
     border-radius: var(--radius-sm); margin-bottom: 4px;
 }
-.slider-label { font-size: 11px; font-weight: 600; min-width: 55px; color: var(--text-secondary); }
+.slider-label { font-size: 11px; font-weight: 600; min-width: 55px; color: var(--text-secondary); letter-spacing: 0.06em; }
 .ft-slider {
     flex: 1; height: 6px; border-radius: 3px;
     background: var(--bg-card); outline: none;
@@ -281,7 +286,7 @@ a { color: var(--accent); text-decoration: none; }
 }
 .vfo-btn.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
 .vfo-btn:active { background: var(--accent-dim); }
-#btn-split.split-on { background: rgba(239, 68, 68, 0.2); border-color: var(--danger); color: var(--danger); }
+#btn-split.split-on { background: rgba(232, 57, 46, 0.18); border-color: var(--danger); color: var(--danger); }
 
 /* ── Memory Channels ────────────────────────────────────────────── */
 .memory-section { margin-bottom: 8px; }
@@ -342,7 +347,7 @@ a { color: var(--accent); text-decoration: none; }
 }
 .cq-button:active, .cq-button.cq-active {
     background: var(--success); color: #06210f; border-color: var(--success);
-    box-shadow: 0 0 14px rgba(34, 197, 94, 0.5);
+    box-shadow: 0 0 14px rgba(63, 208, 122, 0.4);
 }
 .cq-button:disabled {
     opacity: 0.45; cursor: default; box-shadow: none;
@@ -539,32 +544,32 @@ body.ft8-mode-active #freq-display {
 	align-items: center;
 	gap: 6px;
 }
-.panel-title { font-weight: 700; color: #f59e0b; letter-spacing: 0.05em; }
+.panel-title { font-weight: 700; color: var(--accent); letter-spacing: 0.06em; }
 .panel-status { font-size: 12px; color: #cbd5e1; }
 .cv-btn {
-	background: #1f2937;
-	color: #e5e7eb;
-	border: 1px solid #374151;
-	border-radius: 6px;
+	background: var(--bg-card);
+	color: var(--text-primary);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-sm);
 	padding: 4px 8px;
 	font-size: 12px;
 	cursor: pointer;
 }
-.cv-btn:active { background: #374151; }
+.cv-btn:active { background: var(--accent-dim); border-color: var(--accent); }
 .cv-canvas {
 	width: 100%;
 	flex: 1;
 	min-height: 120px;
-	background: #0b0e13;
-	border-radius: 6px;
+	background: var(--bg-primary);
+	border-radius: var(--radius-sm);
 }
 
 /* ── CW decoder panel (below the waterfall) ─────────────────────── */
 .cw-panel {
 	margin: 0 12px 8px;
-	background: #11161d;
-	border: 1px solid #2a3240;
-	border-radius: 10px;
+	background: var(--bg-secondary);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-md);
 	padding: 8px 10px;
 }
 .cw-panel[hidden] { display: none; }
@@ -576,8 +581,8 @@ body.ft8-mode-active #freq-display {
 	font-size: 12px;
 	color: #cbd5e1;
 }
-.cw-title { font-weight: 700; color: #f59e0b; }
-.cw-tone { color: #4ade80; font-family: monospace; }
+.cw-title { font-weight: 700; color: var(--accent); }
+.cw-tone { color: var(--success); font-family: monospace; }
 .cw-wpm { font-family: monospace; }
 .cw-lvl select {
 	margin-left: 4px;
@@ -592,10 +597,10 @@ body.ft8-mode-active #freq-display {
 	min-height: 78px;
 	max-height: 140px;
 	overflow-y: auto;
-	background: #0b0e13;
-	border-radius: 6px;
-	color: #e5e7eb;
-	font-family: ui-monospace, Menlo, monospace;
+	background: var(--bg-primary);
+	border-radius: var(--radius-sm);
+	color: var(--text-primary);
+	font-family: var(--font-mono);
 	font-size: 13px;
 	line-height: 1.35;
 	white-space: pre-wrap;

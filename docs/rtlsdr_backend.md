@@ -89,3 +89,48 @@ sudo nano /opt/mrrc_modern/env/mrrc.env   # MRRC_RADIO_MODEL=ft710
 sudo systemctl restart mrrc-modern
 sudo systemctl enable --now openwebrx     # 如果还要 OpenWebRX+
 ```
+
+## 9. 硬件验收记录
+
+**2026-12-26，MRRC-BG1SB（w103d.vlsc.net），RTL2832U + FC0013（`Generic RTL2832U`，serial 77771111153705700），MRRC 1.29.38 + AD-047 代码（任务 11 后同步）**
+
+部署：`rsync` 代码到 `/opt/mrrc_modern`；`apt install librtlsdr0`（已装）；写 `/etc/udev/rules.d/66-rtlsdr.rules`
+与 `/etc/modprobe.d/mrrc-rtlsdr.conf` 并 `udevadm control --reload && udevadm trigger`（节点变
+`crw-rw-rw-`）；`systemctl disable --now openwebrx`；`MRRC_RADIO_MODEL=rtlsdr`；`systemctl restart mrrc-modern`。
+
+- **连接**：日志 `Radio model: rtlsdr, USB SDR device: first device (no serial port)`、
+  `RTLSDR opened: Generic RTL2832U (FC0013), fs=2400000, gain=auto, center=14270000, direct_sampling=off`、
+  `RTLSDR connected: Generic RTL2832U`、`Audio handler: RTLSRDAudioHandler（后端自带）`；
+  `/api/health` → `radio_connected:true, audio_available:true, scope_connected:true`
+- **注册/连接设置**：`/api/setup` → `radio_model: rtlsdr`，`connections.rtlsdr = {"transport": "usb", "host_required": false}`
+- **WS 实测**（`/tmp/ws_verify.py`，cookie 鉴权）：
+  - `/WSradio` fullState：`radioModel: rtlsdr`、`capabilities.model_name: rtlsdr`、`tx_gated: true`、
+    `verified: false`、`scope_type: rtlsdr`、`modes: ["LSB","USB","CW-U","AM","FM","WFM"]`、`bands: 16`
+  - PTT：`{"type":"set","field":"ptt","value":true}` 被拒（error message = tx 门禁文案）
+  - 调谐：`freq=106040000`、`mode=WFM` 后状态跟随为 `106040000` / `WFM`
+  - `/WSspectrum`：连续 12 帧 **1701 B**（legacy full 形状；未发 `spectrumCaps` 时按档位默认）
+  - `/WSaudioRX`：20 帧 / 2580 B，帧标签 `0x01`（Opus）；日志 `RX audio broadcast active: Opus, 1 clients, peak=88.0%`
+- **`_diag_rtlsdr.py` 报告**：
+
+```
+- 设备：Generic RTL2832U
+- 调谐器：FC0013
+- 增益表 (0.1 dB)：[-99, -73, -65, -63, -60, -58, -54, 58, 61, 63, 65, 67, 68, 70, 71, 179, 181, 182, 184, 186, 188, 191, 197]
+- 采样率：2400000 (ok=True)
+
+| 频率 Hz | 调谐 | direct sampling | RMS dBFS | peak |
+| --- | --- | --- | --- | --- |
+| 14270000 | ✓ | off | -4.2 | 32768 |
+| 7074000 | ✓ | on | -0.5 | 32697 |
+| 106040000 | ✓ | off | -5.2 | 32768 |
+| 145500000 | ✓ | off | -4.1 | 32768 |
+```
+
+- **交叉验证**：盒子上自带的 `rtl_sdr -f 106040000 -s 2400000 -n 96000` 读出的 IQ
+  `min 0 / max 255 / std 89.8`（约 0.7 FS）—— 与我们 engine 读到的电平一致：这块
+  FC0013 增益不响应，输入信号热到接近满幅，不是软件读错。
+- **已知硬件行为复现**：7074000（<13.5 MHz）自动切 direct sampling（`Enabled direct sampling mode, input 2`），
+  读数近乎恒定 DC（RMS −0.5 dBFS、峰值 32697）→ 无 RF 通路，符合 §5 的硬件限制。
+- **两处真机才暴露的缺陷已修**（`aa6ebf76`）：`_diag_rtlsdr` 未先 `_bind` ctypes 原型
+  （`rtlsdr_get_device_name` 返回 `c_int` → `AttributeError`）；`read_sync` 长度必须 512 B 倍数
+  （72 000 样本 = 288 000 B 不是 → 全行 `-120 dBFS`）。

@@ -103,9 +103,9 @@ succeeded — get this version. Details: <a href="guide.html#macos-安装与初�
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.95rem">
 <i class="fas fa-box" style="color: var(--scope-primary)"></i>
-<strong>Box line 1.29.41 · FP126</strong>: fixes silent RTL-SDR audio — librtlsdr streams unsigned 8-bit I/Q pairs (2 bytes per complex sample), but the engine decoded them as int16 (4 bytes/sample), which halved the stream and turned it into clipped noise (~0.45× real time; the browser jitter buffer stayed empty). It now decodes uint8 and reads through <code>rtlsdr_read_async</code> on a libusb thread with a separate DSP worker, reaching real time (<code>RX loop shape … 20 ms of audio per tick</code>). v1.29.40 · FP125 added the receive-only RTL-SDR backend (<code>rtlsdr</code>, AD-047: 850-bin waterfall, S-meter, tuning, RX audio; transmit permanently refused); v1.29.39 · FP124 unified the Instrument Blue palette.
-<a href="downloads/mrrc-modern-src-1.29.41.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">box source package →</a>
-<a href="downloads/mrrc-modern-patch-1.29.41.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">hotfix patch →</a>
+<strong>Box line 1.29.42 · FP127</strong>: fixes the missing RTL-SDR spectrum and waterfall — the engine fed raw int16 counts to the FFT (power ~90 dB above dBFS, so every one of the 850 bins clamped to 255 and the S-meter sat at 255 too). It now normalizes to dBFS, averages power per display bin, and maps with an adaptive noise floor (20th percentile + 30 dB span). Measured on the W103D at 14.074 MHz USB: bytes 0 … ~15 mean … up to 195, S-meter 173. v1.29.41 · FP126 fixed silent RTL-SDR audio (uint8 I/Q + <code>rtlsdr_read_async</code>); v1.29.40 · FP125 added the receive-only RTL-SDR backend (<code>rtlsdr</code>, AD-047).
+<a href="downloads/mrrc-modern-src-1.29.42.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">box source package →</a>
+<a href="downloads/mrrc-modern-patch-1.29.42.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">hotfix patch →</a>
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.98rem">
 <i class="fas fa-pen-nib" style="color: var(--scope-primary)"></i>

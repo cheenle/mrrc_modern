@@ -93,9 +93,9 @@
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.95rem">
 <i class="fas fa-box" style="color: var(--scope-primary)"></i>
-<strong>盒子线 1.29.41 · FP126</strong>：修 RTL-SDR 没有声音 —— librtlsdr 输出无符号 8 bit I/Q 对（每复样本 2 字节），引擎误按 int16（4 字节/样本）解码，只拿到一半样本且是削顶噪声（约 0.45× 实时，浏览器抖动缓冲一直空）；现在按 uint8 解码，并改用 <code>rtlsdr_read_async</code>（libusb 线程读）+ 独立 DSP 线程，实测跑满实时（<code>RX loop shape … 20 ms of audio per tick</code>）。1.29.40 · FP125 新增 <strong>RTL-SDR 只收电台后端</strong>（<code>rtlsdr</code>，AD-047：850 bin 瀑布、S 表、调谐、RX 音频；发射永久拒绝）；1.29.39 · FP124 是 Instrument Blue 配色统一。
-<a href="../downloads/mrrc-modern-src-1.29.41.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">盒子源码包 →</a>
-<a href="../downloads/mrrc-modern-patch-1.29.41.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">热修包 →</a>
+<strong>盒子线 1.29.42 · FP127</strong>：修 RTL-SDR 频谱和瀑布「没有图」—— 引擎把 int16 原值直接做 FFT（功率比 dBFS 高约 90 dB，850 个 bin 全被钳成 255，S 表也恒 255）；现在归一到 dBFS、按组求平均功率，并用自适应噪声底（第 20 百分位 + 30 dB 窗）。W103D 14.074 MHz USB 实测：字节 0 … 均值 ~15 … 最高 195，S 表 173。1.29.41 · FP126 修了 RTL-SDR 无声（uint8 I/Q + <code>rtlsdr_read_async</code>）；1.29.40 · FP125 新增 <strong>RTL-SDR 只收电台后端</strong>（<code>rtlsdr</code>，AD-047）。
+<a href="../downloads/mrrc-modern-src-1.29.42.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">盒子源码包 →</a>
+<a href="../downloads/mrrc-modern-patch-1.29.42.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">热修包 →</a>
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.98rem">
 <i class="fas fa-pen-nib" style="color: var(--scope-primary)"></i>

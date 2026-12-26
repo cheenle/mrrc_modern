@@ -17,20 +17,20 @@
     "size": 105382383
   },
   "boxLine": {
-    "version": "1.29.41",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.41.tar.gz",
-    "sha256": "49cf98a4a9ad06558898060320f1cf9f83ec09014fca8ddfdbe77d9f3e7b717b",
-    "size": 8921143,
-    "fixpack": "FP126",
-    "notes": "修 RTL-SDR 没有声音：librtlsdr 是无符号 8bit I/Q（2 B/复样本），按 int16 解码只有 0.45× 实时；改 uint8 + rtlsdr_read_async 异步读线程，实测 20 ms/tick 实时。",
+    "version": "1.29.42",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.42.tar.gz",
+    "sha256": "6284c1aceaccc69d0f306c17be78290e40aa6848d0b100f272267b8c2fa04707",
+    "size": 8921819,
+    "fixpack": "FP127",
+    "notes": "修 RTL-SDR 瀑布/频谱没有图：FFT 归一化到 dBFS + 850 bin 功率平均 + 自适应噪声底（此前全 255）。",
     "patch": {
-      "version": "1.29.41",
-      "fixpack": "FP126",
-      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.41.tar.gz",
-      "sha256": "93a1c43911ee3a052df860e875d20924e5ffdabfa35f8365c4dddcde40df34e3",
-      "size": 230429,
-      "requires": "1.29.39",
-      "notes": "1.29.39 及以上可用这个 ~230 KB 小包（含 rtlsdr 后端全部文件与 uint8/异步读修复）：backends/rtlsdr/*、backends/__init__.py、config.py、server.py、_diag_rtlsdr.py、linux/mrrc_update.sh、packaging/common/profiles/rtlsdr.env、static/index.html、static/modules/connection_settings.js。"
+      "version": "1.29.42",
+      "fixpack": "FP127",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.42.tar.gz",
+      "sha256": "6a4793f0c38d59fd36d5062aa58205f8117f4d083dd0c8cc22e15c8879045dd7",
+      "size": 8026,
+      "requires": "1.29.41",
+      "notes": "1.29.41 及以上可用这个 ~8 KB 小包：backends/rtlsdr/engine.py（FFT 归一化 + 自适应噪声底）。"
     }
   }
 }

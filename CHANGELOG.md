@@ -1,3 +1,20 @@
+## [镜像线 v1.29.42 · FP127] — 2026-12-26 — 修 RTL-SDR 瀑布/频谱「没有图」：FFT 按 dBFS 归一化 + 自适应噪声底
+
+- **现场**：1.29.41 之后浏览器里没有频谱和瀑布 —— FFT 线贴在顶边、瀑布一色。
+- **根因**：`backends/rtlsdr/engine.py::_update_spectrum()` 拿 int16 原值（±32768）直接做
+  FFT，`power` 比 dBFS 高约 90 dB（`10·log10(32768²)`）→ 850 个 bin 全部越过 `DB_CEIL=-10`
+  被钳成 **255**（`/WSspectrum` 实测 `min=max=mean=255`）；S 表的通带功率同源，`s_meter`
+  也恒 255。另两处：850 bin 原来对 dB 求平均（会把组内只有一两个 bin 的窄信号拉暗），
+  固定的 −100…−10 dB 窗对 RTL-SDR 也不合适（安静频段 p10..p99 只差 ~7 dB）。
+- **修复**（`backends/rtlsdr/engine.py`）：FFT 前 `/32768.0` 归一到 ±1；850 bin 按等宽分组
+  求**平均功率**再转 dB；显示窗改成**自适应噪声底**（每帧第 20 百分位，变低立即跟、变高
+  0.05/帧慢跟随），`噪声底+1 dB → 0`，向上 30 dB 铺满 0..255。W103D 实测（14.074 MHz
+  USB）：帧字节 `min 0 / mean ~15 / max 85–195`，`s_meter 173`（不再靠顶）；界面默认
+  floor=5 / ceil=220 的滑块刻度对得上。细节见 `docs/rtlsdr_backend.md` §9.2。
+- **测试**：`test_rtlsdr_engine` +2（`SpectrumScaleTests`：纯音归一化、噪声+信号层次），
+  假设备补小噪声底；套件 5090 项 / 237 模块。
+- **交付**：热修包 1.29.42（requires **1.29.41**，含 `backends/rtlsdr/engine.py`）与整包。
+
 ## [镜像线 v1.29.41 · FP126] — 2026-12-26 — 修 RTL-SDR 没有声音：按无符号 8 bit I/Q 读取 + `rtlsdr_read_async` 异步读
 
 - **现场**：W103D 切到 `MRRC_RADIO_MODEL=rtlsdr` 后瀑布/调谐/S 表都动，但浏览器听不到声音。

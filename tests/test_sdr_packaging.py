@@ -37,9 +37,13 @@ class SdrPackagingTests(unittest.TestCase):
         off_block = self.layer.split('if [ "${MRRC_SDR:-on}" = "off" ]', 1)[1]
         head = off_block.split("else", 1)[0]
         self.assertIn("not installed", head)
-        for needle in ("libsdr_dsp.so", "sdrplay.service", "66-sdrplay.rules"):
+        for needle in ("sdrplay.service", "66-sdrplay.rules", "libsdrplay_api.so"):
             with self.subTest(needle=needle):
                 self.assertNotIn(needle, head)
+        # libsdr_dsp.so 不再是厂商栈的一部分：纯 C、自有，rtlsdr 后端也用它
+        # （design 2026-12-26 D8）——它在门之前、无条件构建。
+        before_gate = self.layer.split('if [ "${MRRC_SDR:-on}" = "off" ]', 1)[0]
+        self.assertIn("libsdr_dsp.so", before_gate)
 
     def test_vendor_api_is_vendored_not_downloaded_at_build_time(self):
         self.assertIn("vendor/sdrplay", self.layer)

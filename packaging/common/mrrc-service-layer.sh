@@ -123,21 +123,45 @@ bash "$MRRC_HOME/ft8/dsp/build.sh"
 	exit 1
 }
 
-log "SDR receiver (AD-029): native channelizer + the vendor API"
-# Two .so this project owns, plus the closed-source SDRplay stack it stands on.
+log "SDR channelizer (shared by the /sdr receiver and the rtlsdr radio backend)"
+# libsdr_dsp.so is this project's own pure-C library (no vendor licence).  Since
+# 2026-12-26 the RTL-SDR radio backend (backends/rtlsdr/) demodulates through it
+# too, so it is built unconditionally — outside the MRRC_SDR gate below.
+CC=${CC:-cc}
+"$CC" -O3 -ffast-math -fPIC -shared -o /usr/local/lib/libsdr_dsp.so \
+	"$MRRC_HOME/sdr_dsp.c" -lm
+[ -f /usr/local/lib/libsdr_dsp.so ] || {
+	echo "mrrc-service-layer: libsdr_dsp.so was not built" >&2; exit 1; }
+
+log "RTL-SDR radio backend: udev node access + DVB driver blacklist"
+# The service runs as $MRRC_USER, which is NOT in plugdev — the distro rule
+# (60-librtlsdr0.rules) leaves the node root:plugdev 0660.  Follow the
+# 66-sdrplay.rules precedent instead of adding a group.
+cat >/etc/udev/rules.d/66-rtlsdr.rules <<'RULE'
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="2832", MODE:="0666"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="2838", MODE:="0666"
+RULE
+chmod 644 /etc/udev/rules.d/66-rtlsdr.rules
+
+# The kernel DVB driver claims RTL2832U sticks and exposes a /dev/swradio we
+# cannot use; librtlsdr detaches it, but the module re-probes.
+cat >/etc/modprobe.d/mrrc-rtlsdr.conf <<'MODS'
+blacklist dvb_usb_rtl28xxu
+blacklist rtl2832
+blacklist rtl2832_sdr
+MODS
+chmod 644 /etc/modprobe.d/mrrc-rtlsdr.conf
+
+log "SDR receiver (AD-029): the vendor API"
+# The closed-source SDRplay stack it stands on.
 #
-# MRRC_SDR=off removes the whole feature: no libraries, no daemon, no udev
-# rule, no blacklist.  A box that has no SDR must not carry a root daemon
-# (sdrplay_apiService) it will never use.
+# MRRC_SDR=off removes the whole vendor feature: no vendor library, no daemon,
+# no udev rule, no blacklist.  A box that has no SDR must not carry a root daemon
+# (sdrplay_apiService) it will never use.  libsdr_dsp.so above is ours and is
+# always built.
 if [ "${MRRC_SDR:-on}" = "off" ]; then
 	echo "  MRRC_SDR=off — SDR receiver not installed"
 else
-	CC=${CC:-cc}
-	"$CC" -O3 -ffast-math -fPIC -shared -o /usr/local/lib/libsdr_dsp.so \
-		"$MRRC_HOME/sdr_dsp.c" -lm
-	[ -f /usr/local/lib/libsdr_dsp.so ] || {
-		echo "mrrc-service-layer: libsdr_dsp.so was not built" >&2; exit 1; }
-
 	VENDOR="$MRRC_HOME/vendor/sdrplay"
 	[ -f "$VENDOR/arm64/libsdrplay_api.so.3.15" ] || {
 		echo "mrrc-service-layer: vendor/sdrplay is missing — run" \

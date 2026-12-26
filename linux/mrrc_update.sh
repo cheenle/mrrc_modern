@@ -149,23 +149,47 @@ if ! bash "$MRRC_HOME/ft8/dsp/build.sh"; then
 	echo "         a missing library until it is built. Everything else is fine." >&2
 fi
 
-# SDR receiver (AD-029): rebuild the two libs this project owns. The vendor
-# stack (libsdrplay_api + sdrplay_apiService + udev + blacklist) is installed
-# by the image build, not here — an update must not silently add a root daemon
-# to a box that shipped without one. Failure is a warning, never a blocker.
-if [ -f "$MRRC_HOME/sdr_dsp.c" ] && [ "${MRRC_SDR:-on}" != "off" ]; then
+# SDR: rebuild libsdr_dsp.so unconditionally — the rtlsdr radio backend
+# demodulates through it and it is our own pure-C library — plus
+# libsdr_api_shim.so when the SDRplay vendor API is installed. The vendor
+# stack (libsdrplay_api + sdrplay_apiService + its udev rule and blacklist) is
+# installed by the image build, not here — an update must not silently add a
+# root daemon to a box that shipped without one. Failure is a warning, never a
+# blocker.
+if [ -f "$MRRC_HOME/sdr_dsp.c" ]; then
 	if ! cc -O3 -ffast-math -fPIC -shared -o /usr/local/lib/libsdr_dsp.so \
 			"$MRRC_HOME/sdr_dsp.c" -lm; then
-		echo "WARNING: libsdr_dsp.so did not rebuild; the SDR receiver will" >&2
-		echo "         report a missing library until it is built." >&2
+		echo "WARNING: libsdr_dsp.so did not rebuild; the SDR receiver and the" >&2
+		echo "         rtlsdr radio backend will report a missing library." >&2
 	fi
-	if [ -f /usr/local/lib/libsdrplay_api.so.3 ] && \
-	   cc -O2 -fPIC -shared -o /usr/local/lib/libsdr_api_shim.so \
-			"$MRRC_HOME/sdr_api_shim.c" -I/usr/local/include -lsdrplay_api -lm; then
-		ldconfig
-	else
-		echo "WARNING: libsdr_api_shim.so did not rebuild (vendor API absent?)" >&2
+	if [ "${MRRC_SDR:-on}" != "off" ] && [ -f /usr/local/lib/libsdrplay_api.so.3 ]; then
+		if cc -O2 -fPIC -shared -o /usr/local/lib/libsdr_api_shim.so \
+				"$MRRC_HOME/sdr_api_shim.c" -I/usr/local/include -lsdrplay_api -lm; then
+			ldconfig
+		else
+			echo "WARNING: libsdr_api_shim.so did not rebuild (vendor API absent?)" >&2
+		fi
 	fi
+fi
+
+# RTL-SDR radio backend access: udev rule + DVB-driver blacklist. Idempotent —
+# written only when absent, so an operator's own edit survives the upgrade.
+if [ -d /etc/udev/rules.d ] && [ ! -f /etc/udev/rules.d/66-rtlsdr.rules ]; then
+	cat >/etc/udev/rules.d/66-rtlsdr.rules <<'RULE'
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="2832", MODE:="0666"
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTRS{idVendor}=="0bda", ATTRS{idProduct}=="2838", MODE:="0666"
+RULE
+	chmod 644 /etc/udev/rules.d/66-rtlsdr.rules
+	udevadm control --reload 2>/dev/null || true
+	udevadm trigger 2>/dev/null || true
+fi
+if [ -d /etc/modprobe.d ] && [ ! -f /etc/modprobe.d/mrrc-rtlsdr.conf ]; then
+	cat >/etc/modprobe.d/mrrc-rtlsdr.conf <<'MODS'
+blacklist dvb_usb_rtl28xxu
+blacklist rtl2832
+blacklist rtl2832_sdr
+MODS
+	chmod 644 /etc/modprobe.d/mrrc-rtlsdr.conf
 fi
 
 # Resolver layout. Boxes built before 2026-10-25 carry the *build container's*

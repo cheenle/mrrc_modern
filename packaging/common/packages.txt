@@ -63,3 +63,11 @@ libfftw3-dev
 # 134 KB installed, depends only on libusb-1.0-0. The udev rule that lets `mrrc` open
 # the ROM bootloader (0483:df11) is written by mrrc-service-layer.sh next to the FTDI one.
 dfu-util
+
+# ── RTL-SDR radio backend (design 2026-12-26) ────────────────────────
+# librtlsdr0 is the osmocom library the `rtlsdr` backend drives through
+# ctypes.  The distro's udev rule leaves the USB node root:plugdev 0660 and
+# the service user is not in plugdev; the images install their own 0666 rule
+# (66-rtlsdr.rules) in the service layer.  The SDRplay stack of AD-029 is a
+# separate thing and stays behind MRRC_SDR.
+librtlsdr0

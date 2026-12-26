@@ -33,7 +33,13 @@ BLOCK_MS = 20
 SPEC_BINS = 850                    # backends.ft710.scope_frame.WF_SIZE
 FFT_N = 8192
 SPECTRUM_EVERY_S = 0.10            # ~10 fps
-DB_FLOOR, DB_CEIL = -100.0, -10.0
+#: 瀑布显示的自适应动态范围：噪声底（每帧第 20 百分位 dBFS/bin，慢速跟随）
+#: 上 1 dB 起映射到 0，再向上 SPECTRUM_SPAN_DB 铺满 0..255。RTL-SDR 的绝对
+#: dBFS 随增益/天线/波段漂移很大（同一根 dongle 安静频段 p10..p99 只差 ~7 dB），
+#: 固定 dB 窗要么全亮要么全黑（2026-12-26 现场「没有频谱和瀑布」）。
+SPECTRUM_SPAN_DB = 30.0
+NOISE_FLOOR_ATTACK = 1.0        # 噪声底变低：立即跟随
+NOISE_FLOOR_RELEASE = 0.05      # 变高：慢速跟随（~2 s 时间常数 @10 fps）
 S_METER_MIN_DBM, S_METER_MAX_DBM = -140.0, -20.0
 S_METER_DBFS_OFFSET = -20.0        # dBFS → dBm 的估计偏移（未校准）
 PCM_QUEUE_MAX = 12                 # ~240 ms；丢旧保新
@@ -101,6 +107,7 @@ class RTLSDRService:
         self._manual_gain = False
         self._in_direct = False
         self._s_meter_raw = 0
+        self._noise_db = None
         self._passband_dbfs = -140.0
         self._cz: Optional[Channelizer] = None
         self._window = np.hanning(FFT_N).astype(np.float32)
@@ -601,16 +608,30 @@ class RTLSDRService:
     def _update_spectrum(self, iq: np.ndarray) -> None:
         if iq.size < FFT_N * 2:
             return
-        z = iq[:FFT_N * 2].astype(np.float32)
+        # int16 满幅 = 32768 → 必须先归一化到 ±1，否则 power 比 dBFS 高 ~90 dB，
+        # 每个 bin 都越过 DB_CEIL 被钳成 255（2026-12-26 现场：瀑布一色、FFT 线
+        # 贴顶边，看起来「没有频谱和瀑布」；S 表也恒 255）。
+        z = iq[:FFT_N * 2].astype(np.float32) / 32768.0
         z = z[0::2] + 1j * z[1::2]
         z *= self._window
         spec = np.fft.fftshift(np.fft.fft(z))
         power = (spec.real ** 2 + spec.imag ** 2) / float(FFT_N * FFT_N)
-        db = 10.0 * np.log10(power + 1e-12)
-        # 850 bin：按等宽边界分组平均，覆盖整个 span（不丢尾部 bin）
+        # 850 bin：按等宽边界分组求**平均功率**再转 dB——直接平均 dB 会把
+        # 组内只有一两个 bin 的窄信号拉暗（组宽 ~9.6 个 bin）。
         edges = np.linspace(0, FFT_N, SPEC_BINS + 1).astype(int)
-        bins = np.add.reduceat(db, edges[:-1]) / np.diff(edges)
-        norm = np.clip((bins - DB_FLOOR) / (DB_CEIL - DB_FLOOR), 0.0, 1.0)
+        counts = np.diff(edges)
+        group_power = np.add.reduceat(power, edges[:-1]) / counts
+        bins_db = 10.0 * np.log10(group_power + 1e-12)
+        # 自适应显示窗：噪声底（第 20 百分位）慢速跟随；上面 SPECTRUM_SPAN_DB
+        # 铺满 0..255（与界面默认 floor=5 / ceil=220 的滑块刻度对得上）。
+        p20 = float(np.percentile(bins_db, 20))
+        if self._noise_db is None or p20 < self._noise_db:
+            self._noise_db = p20
+        else:
+            self._noise_db += (p20 - self._noise_db) * NOISE_FLOOR_RELEASE
+        floor = self._noise_db + 1.0
+        ceil = floor + SPECTRUM_SPAN_DB
+        norm = np.clip((bins_db - floor) / (ceil - floor), 0.0, 1.0)
         u8 = (norm * 255.0).astype(np.uint8).tobytes()
         # S 表 / 静噪测度：中心通带内的总功率（pre-AGC）
         bin_hz = self._fs / float(FFT_N)

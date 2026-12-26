@@ -110,10 +110,15 @@ class FakeDevice:
         n = int(nbytes) // 2
         t = (np.arange(n, dtype=np.float64) + self._phase) / self.fs
         self._phase += n
-        z = np.exp(2j * np.pi * 1000.0 * t)
+        z = 0.25 * np.exp(2j * np.pi * 1000.0 * t)
+        # 一块小小的确定性噪声底：真实 RTL-SDR 总有噪声，而引擎的瀑布显示按
+        # 每帧 p20 噪声底自适应；没有噪声时 p20 会贴到 FFT 泄漏底（-120 dB），
+        # 合成纯音的旁瓣就会被整片拉亮（2026-12-26 回归里见过）。
+        rng = np.random.default_rng(self.reads)
+        z = z + rng.normal(0.0, 0.012, n) + 1j * rng.normal(0.0, 0.012, n)
         iq = np.empty(n * 2, dtype=np.uint8)
-        iq[0::2] = np.clip(np.rint(127.5 + 31.875 * np.real(z)), 0, 255)
-        iq[1::2] = np.clip(np.rint(127.5 + 31.875 * np.imag(z)), 0, 255)
+        iq[0::2] = np.clip(np.rint(127.5 + 127.5 * np.real(z)), 0, 255)
+        iq[1::2] = np.clip(np.rint(127.5 + 127.5 * np.imag(z)), 0, 255)
         ctypes.memmove(buf, iq.tobytes(), int(nbytes))
         return int(nbytes)
 

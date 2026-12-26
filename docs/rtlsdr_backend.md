@@ -144,6 +144,7 @@ int16（削顶噪声）→ RX 音频只有 ~0.45× 实时（日志 `RX loop shap
 浏览器抖动缓冲一直饿死 → 无声；上面的 `_diag_rtlsdr.py` RMS/峰值表也因此无效。
 
 **修复**（`backends/rtlsdr/{engine,rtl}.py`、`_diag_rtlsdr.py`）：
+
 - 按 uint8 I/Q 对读取（2 B/复样本，读长度向上对齐 512 B），转 int16：`(u8 - 128) * 256`；
 - 改用 `rtlsdr_read_async`（libusb C 线程传输，回调把 64 KB 块入队）+ DSP 工作线程消费。
   只把 `read_sync` 放进 Python 线程仍会被 GIL 偷走 ~25%（两次读之间 ~10 ms 空档，实测只剩
@@ -163,3 +164,27 @@ int16（削顶噪声）→ RX 音频只有 ~0.45× 实时（日志 `RX loop shap
 - **更正首轮结论**：<13.5 MHz 时 FC0013 报 `no valid PLL combination found` 后切 direct
   sampling，修复后读数是低电平（-48.1 dBFS），不是"近乎恒定 DC / 满幅"；"输入信号热到接近
   满幅 / 增益不响应"的判据来自错误的 int16 解读，需另行复测后才能下结论。
+
+### 9.2 更正：瀑布/频谱「没有图」——F​FT 没归一化 + 自适应噪声底（2026-12-26，源码修复，待发版）
+
+1.29.41 之后现场反馈「频谱和瀑布图没有」。**实测**：`/WSspectrum` 的 850 个 bin **全是 255**
+（`min=max=mean=255`），`data.s_meter = 255` 也被钳在顶。
+
+**根因**：`engine._update_spectrum()` 直接把 int16 原值（±32768）拿去做 FFT，`power` 比
+dBFS 高约 90 dB（`10·log10(32768²)`），每个 bin 都越过 `DB_CEIL=-10` 被钳成 255 →
+瀑布一色、FFT 线贴顶边（= 「没有」）。S 表的通带功率同源，所以恒 255。
+
+**修复**（`backends/rtlsdr/engine.py`）：
+
+- FFT 前先 `/32768.0` 归一化到 ±1（`power` 即 FS²，dB 即 dBFS）；
+- 850 bin 改为按等宽分组求**平均功率**再转 dB（原来对 dB 求平均，会把只有一两个 bin
+  的窄信号在 9.6-bin 的组里拉暗）；
+- 显示窗改成**自适应噪声底**：每帧取 850 bin dBFS 的第 20 百分位作噪声底（变低立即跟随、
+  变高 0.05/帧慢跟随），`噪声底+1 dB` → 0，向上 30 dB → 255。实测安静频段
+  p10..p99 只差 ~7 dB、绝对电平又随增益/天线/波段漂移，固定的 −100…−10 dB 窗会把 30 dB
+  动态压成 1/3，瀑布依然亮成一色。修复后盒子实测（14.074 MHz USB）：字节
+  `min 0 / mean 15 / max 85..185`（暗噪声底 + 可见峰），`s_meter = 186`；界面默认
+  floor=5 / ceil=220 的滑块刻度正好对得上。
+- 回归：`tests/test_rtlsdr_engine.py::SpectrumScaleTests`（10% FS 纯音 → 暗底+亮峰、S 表不靠顶；
+  噪声+信号 → 中位 < 40、峰值 > 200、均值 < 30）；假设备 `tests/rtlsdr_fakes.py` 补了一块
+  小噪声底（没有噪声时 p20 会贴到 FFT 泄漏底，纯音旁瓣被整片拉亮）。

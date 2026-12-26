@@ -83,6 +83,14 @@ class StreamingTests(EngineTestBase):
         self.assertTrue(snap.connected)
         self.assertEqual(snap.tuner, "FC0013")
         self.assertGreater(max(snap.spectrum), 0)
+        # 归一化到 dBFS + 自适应噪声底：不是把 int16 原值当功率（那样每个 bin
+        # 都越过上限被钳成 255 → 瀑布一色、FFT 线贴顶边，2026-12-26 现场
+        # 「没有频谱和瀑布」）。纯音 + 无噪声：峰值亮、绝大多数 bin 暗。
+        self.assertLess(sum(snap.spectrum) / len(snap.spectrum), 30)
+        self.assertLess(min(snap.spectrum), 30)
+        self.assertGreater(max(snap.spectrum), 200)
+        self.assertLess(snap.s_meter_raw, 255)
+        self.assertGreater(snap.s_meter_raw, 100)
         eng.stop()
 
     def test_worker_reads_uint8_iq_two_bytes_per_sample(self):
@@ -204,6 +212,47 @@ class FailureTests(EngineTestBase):
         self.assertTrue(eng.start())
         eng.stop()
         self.assertFalse(eng.set_center_freq(14_100_000))
+
+
+class SpectrumScaleTests(unittest.TestCase):
+    """850 bin 是 dBFS 归一化后的 0..255（不是 int16 计数）。"""
+
+    def test_spectrum_is_normalized_to_dbfs(self):
+        import numpy as np
+        eng = RTLSDRService(Config())
+        n = 8192
+        t = np.arange(n)
+        z = 3277 * np.exp(2j * np.pi * 1000 * t / 2_400_000)   # 10% FS tone
+        iq = np.empty(n * 2, dtype=np.int16)
+        iq[0::2] = np.round(np.real(z)).astype(np.int16)
+        iq[1::2] = np.round(np.imag(z)).astype(np.int16)
+        eng._update_spectrum(iq)
+        snap = eng.snapshot()
+        self.assertEqual(len(snap.spectrum), SPEC_BINS)
+        # 旧实现（int16 当功率）这里每个 bin 都是 255
+        self.assertLess(min(snap.spectrum), 30)
+        self.assertLess(sum(snap.spectrum) / len(snap.spectrum), 30)
+        self.assertGreater(max(snap.spectrum), 200)
+        self.assertLess(snap.s_meter_raw, 255)
+        self.assertGreater(snap.s_meter_raw, 80)
+
+    def test_noise_floor_is_dark_and_a_signal_stands_out(self):
+        """噪声底（p20 自适应）→ 暗；比噪声高 20 dB 的信号 → 亮，层次拉开。"""
+        import numpy as np
+        eng = RTLSDRService(Config())
+        rng = np.random.default_rng(1234)
+        n = 8192
+        for _ in range(20):                     # 让噪声底跟随稳定
+            noise = (rng.normal(0, 0.01, n) + 1j * rng.normal(0, 0.01, n))
+            z = noise + 0.1 * np.exp(2j * np.pi * 1000 * np.arange(n) / 2_400_000)
+            iq = np.empty(n * 2, dtype=np.int16)
+            iq[0::2] = np.clip(np.round(np.real(z) * 32768), -32768, 32767).astype(np.int16)
+            iq[1::2] = np.clip(np.round(np.imag(z) * 32768), -32768, 32767).astype(np.int16)
+            eng._update_spectrum(iq)
+        spec = np.frombuffer(eng.snapshot().spectrum, dtype=np.uint8)
+        self.assertLess(float(np.median(spec)), 40)      # 噪声底暗
+        self.assertGreater(int(spec.max()), 200)         # 信号亮
+        self.assertLess(float(spec.mean()), 30)          # 不是整屏饱和
 
 
 class MeterAndSquelchTests(unittest.TestCase):

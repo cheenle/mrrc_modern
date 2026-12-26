@@ -2321,7 +2321,7 @@ class RefusalTests(unittest.TestCase):
                 ("set_power", (True,)), ("set_mic_gain", (50,)),
                 ("set_band_stack", (1,)), ("set_antenna", (1,)),
                 ("set_agc", (1,)), ("set_dnr", (1,)), ("set_contour", (1,)),
-                ("set_drive", (50,)), ("set_rit", (True)),
+                ("set_drive", (50,)), ("set_rit", (True,)),
                 ("set_rit_freq", (10,)), ("set_xit", (True,)),
                 ("set_vox", (True,)), ("set_break_in", (True,)),
                 ("set_key_speed", (20,)), ("set_cw_pitch", (600,)),

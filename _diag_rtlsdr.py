@@ -24,6 +24,9 @@ from backends.rtlsdr import rtl
 
 
 def _rms_and_peak(dev, samples: int) -> tuple[float, int]:
+    # librtlsdr 的 read_sync 要求长度是 512 字节的倍数（否则当场返回 -1）：
+    # 72 000 样本 = 288 000 B 就落在非倍数上，2026-12-26 真机第一次跑撞到。
+    samples = max(128, int(samples) - (int(samples) % 128))
     buf = (ctypes.c_short * (samples * 2))()
     got = dev.read_sync(buf, samples * 4)
     if got <= 0:
@@ -39,15 +42,19 @@ def _rms_and_peak(dev, samples: int) -> tuple[float, int]:
 
 def probe(device: str = "",
           probes=(14_270_000, 7_074_000, 106_040_000, 145_500_000),
-          fs: int = 2_400_000, samples: int = 72_000) -> dict:
+          fs: int = 2_400_000, samples: int = 72_000, lib=None) -> dict:
     report = {"ok": False, "error": "", "devices": [], "tuner": "",
               "gains": [], "sample_rate": 0, "sample_rate_ok": False,
               "rows": []}
-    try:
-        lib = rtl.RTLDevice.load_library()
-    except Exception as exc:                     # noqa: BLE001
-        report["error"] = str(exc)
-        return report
+    if lib is None:
+        try:
+            lib = rtl.RTLDevice.load_library()
+        except Exception as exc:                 # noqa: BLE001
+            report["error"] = str(exc)
+            return report
+    # ctypes 的原型必须先绑：否则 rtlsdr_get_device_name 的默认 restype 是
+    # c_int，返回值没有 .decode()（2026-12-26 真机第一次跑就撞上）。
+    rtl.RTLDevice._bind(lib)
     try:
         count = int(lib.rtlsdr_get_device_count())
     except Exception as exc:                     # noqa: BLE001

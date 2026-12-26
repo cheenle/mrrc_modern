@@ -40,5 +40,33 @@ class ProbeWithoutHardwareTests(unittest.TestCase):
         self.assertIn("librtlsdr", report["error"])
 
 
+class RmsReadTests(unittest.TestCase):
+    def test_read_length_is_a_multiple_of_512_bytes(self):
+        class _Dev:
+            nbytes = None
+
+            def read_sync(self, buf, nbytes):
+                self.nbytes = int(nbytes)
+                return int(nbytes)
+
+        dev = _Dev()
+        diag._rms_and_peak(dev, 72_000)
+        self.assertEqual(dev.nbytes % 512, 0)
+        self.assertGreater(dev.nbytes, 0)
+
+
+class ProbeWithFakeLibTests(unittest.TestCase):
+    def test_probe_binds_the_library_before_listing_devices(self):
+        from tests.test_rtlsdr_rtl import _FakeLib
+        report = diag.probe("", (14_270_000,), fs=2_400_000, samples=4800,
+                            lib=_FakeLib())
+        self.assertTrue(report["ok"], report)
+        self.assertEqual(report["devices"], ["RTL2832U FC0013"])
+        self.assertEqual(report["tuner"], "FC0013")
+        self.assertTrue(report["sample_rate_ok"])
+        self.assertEqual(report["rows"][0]["hz"], 14_270_000)
+        self.assertTrue(report["rows"][0]["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()

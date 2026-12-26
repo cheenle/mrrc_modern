@@ -35,7 +35,7 @@
 
 - Produces: `SPAN_LADDER_HZ = (960_000, 1_440_000, 1_920_000, 2_400_000, 2_880_000)`、`SPAN_NAMES`、`DEFAULT_SPAN_INDEX = 3`、`TUNER_NAMES`、`DS_OFF/DS_I/DS_Q`、`valid_sample_rate(fs)`、`span_ladder_index(fs, default=3)`、`span_ladder_fs(index)`、`pick_gain_step(gains, want_db)`、`ui_gain_to_tenths(gains, ui)`、`ui_gain_from_tenths(gains, tenths)`、`ds_setting(value)`、`tune_center(dev, hz, ds, in_direct) -> (ok, now_in_direct)`、`RTLError`、`RTLDevice`（`open(device="", lib=None)` 类方法 + `name`、`index`、`tuner_type()`、`tuner_name()`、`gains()`、`set_sample_rate/get_sample_rate/set_center_freq/get_center_freq/set_gain_mode/set_gain/get_gain/set_freq_correction/set_direct_sampling/reset_buffer/read_sync/close`）。
 
-- [ ] **步骤 1：创建包标记与失败的结构测试**
+- [x] **步骤 1：创建包标记与失败的结构测试**
 
 创建 `backends/rtlsdr/__init__.py`：
 
@@ -219,12 +219,12 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **步骤 2：运行测试确认失败**
+- [x] **步骤 2：运行测试确认失败**
 
 运行：`venv/bin/python -m unittest tests.test_rtlsdr_rtl -v`
 预期：`ERROR ... ModuleNotFoundError: No module named 'backends.rtlsdr.rtl'`
 
-- [ ] **步骤 3：实现 `backends/rtlsdr/rtl.py`**
+- [x] **步骤 3：实现 `backends/rtlsdr/rtl.py`**
 
 ```python
 """librtlsdr ctypes 层 —— 唯一接触 librtlsdr.so.0 的代码。
@@ -543,12 +543,12 @@ class RTLDevice:
             self._dev = ctypes.c_void_p()
 ```
 
-- [ ] **步骤 4：运行测试确认通过**
+- [x] **步骤 4：运行测试确认通过**
 
 运行：`venv/bin/python -m unittest tests.test_rtlsdr_rtl -v`
 预期：全部 `ok`（约 14 项）。
 
-- [ ] **步骤 5：Commit**
+- [x] **步骤 5：Commit**
 
 ```bash
 git add backends/rtlsdr/__init__.py backends/rtlsdr/rtl.py tests/test_rtlsdr_rtl.py
@@ -576,7 +576,7 @@ git commit -m "feat(rtlsdr): librtlsdr ctypes 层与增益/采样率/直采时�
   - 模块常量：`RX_RATE = 48000`、`SPEC_BINS = 850`、`DEFAULT_CENTER_HZ = 14_270_000`、`S_METER_MIN_DBM = -140.0`、`S_METER_MAX_DBM = -20.0`、`S_METER_DBFS_OFFSET = -20.0`。
 - `tests/rtlsdr_fakes.py` 提供 `FakeDevice`（引擎、controller 集成测试共用）。
 
-- [ ] **步骤 1：写失败的引擎测试与假设备**
+- [x] **步骤 1：写失败的引擎测试与假设备**
 
 创建 `tests/rtlsdr_fakes.py`：
 
@@ -906,12 +906,12 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **步骤 2：运行测试确认失败**
+- [x] **步骤 2：运行测试确认失败**
 
 运行：`venv/bin/python -m unittest tests.test_rtlsdr_engine -v`
 预期：`ModuleNotFoundError: No module named 'backends.rtlsdr.engine'`
 
-- [ ] **步骤 3：实现 `backends/rtlsdr/engine.py`**
+- [x] **步骤 3：实现 `backends/rtlsdr/engine.py`**
 
 ```python
 """RTLSDRService —— RTL-SDR 设备、工作线程、解调与频谱快照。
@@ -1429,12 +1429,12 @@ class RTLSDRService:
                                   sample_rate=int(self._fs))
 ```
 
-- [ ] **步骤 4：运行测试确认通过**
+- [x] **步骤 4：运行测试确认通过**
 
 运行：`venv/bin/python -m unittest tests.test_rtlsdr_engine -v`
 预期：全部 `ok`（约 17 项）。
 
-- [ ] **步骤 5：Commit**
+- [x] **步骤 5：Commit**
 
 ```bash
 git add backends/rtlsdr/engine.py tests/rtlsdr_fakes.py tests/test_rtlsdr_engine.py
@@ -1455,7 +1455,7 @@ git commit -m "feat(rtlsdr): RTLSDRService 引擎（设备+工作线程+解调+8
 - Consumes：`backends.rtlsdr.engine.RTLSDRService`（只用 `read_pcm()` / `clear_pcm()`）；`opus_rx`（`RxOpusEncoder`、`AUDIO_TAG_OPUS`、`AUDIO_TAG_PCM`、`DEFAULT_BITRATE`）。
 - Produces：`RTLSRDAudioHandler(engine, *, bitrate=DEFAULT_BITRATE)`，类属性 `tx_audio_available = False`；方法 `start_rx()/stop_rx()/restart_rx()/read_rx_chunk()/note_rx_chunk(pcm)/rx_silent_seconds()/encode_rx_audio(pcm)/start_tx()/stop_tx(graceful=False)/feed_tx_audio(pcm, input_rate=48000)/write_tx_chunk()/tx_stats()/tx_queue_frames()/has_pending_tx_audio()/close()`，属性 `device_rates`（`{"rx": 48000, "tx": 48000}`）、`opus_enabled`、`_rx_running`、`_rx_last_peak`、`_rx_dev_rate`。
 
-- [ ] **步骤 1：写失败的测试**
+- [x] **步骤 1：写失败的测试**
 
 创建 `tests/test_rtlsdr_audio.py`：
 
@@ -1560,12 +1560,12 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **步骤 2：运行测试确认失败**
+- [x] **步骤 2：运行测试确认失败**
 
 运行：`venv/bin/python -m unittest tests.test_rtlsdr_audio -v`
 预期：`ModuleNotFoundError: No module named 'backends.rtlsdr.audio'`
 
-- [ ] **步骤 3：实现 `backends/rtlsdr/audio.py`**
+- [x] **步骤 3：实现 `backends/rtlsdr/audio.py`**
 
 ```python
 """RTLSDR 音频适配器 —— AudioHandler 同形的 RX-only 表面。
@@ -1718,12 +1718,12 @@ class RTLSRDAudioHandler:
                 pass
 ```
 
-- [ ] **步骤 4：运行测试确认通过**
+- [x] **步骤 4：运行测试确认通过**
 
 运行：`venv/bin/python -m unittest tests.test_rtlsdr_audio -v`
 预期：全部 `ok`（约 9 项）。
 
-- [ ] **步骤 5：Commit**
+- [x] **步骤 5：Commit**
 
 ```bash
 git add backends/rtlsdr/audio.py tests/test_rtlsdr_audio.py
@@ -1744,7 +1744,7 @@ git commit -m "feat(rtlsdr): RTLSRDAudioHandler（RX-only 音频表面，TX 永�
 - Consumes：`backends.rtlsdr.engine.RTLSDRService`（`snapshot()`、`sample_rate`、`set_sample_rate(fs)`）、`backends.ft710.scope_frame.WF_SIZE`（850）、`backends.rtlsdr.rtl`。
 - Produces：`RTLSDRScopeProducer(engine, scope=None, on_frame=None, *, fps=10.0)`；`start()/stop()/notify_tx(tx)/set_on_frame(cb)/keeps_running() -> True/set_span(index) -> bool/span_hz`；字段 `span_index`、`frames_emitted`。
 
-- [ ] **步骤 1：写失败的测试**
+- [x] **步骤 1：写失败的测试**
 
 创建 `tests/test_rtlsdr_scope.py`：
 
@@ -1864,12 +1864,12 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **步骤 2：运行测试确认失败**
+- [x] **步骤 2：运行测试确认失败**
 
 运行：`venv/bin/python -m unittest tests.test_rtlsdr_scope -v`
 预期：`ModuleNotFoundError: No module named 'backends.rtlsdr.scope'`
 
-- [ ] **步骤 3：实现 `backends/rtlsdr/scope.py`**
+- [x] **步骤 3：实现 `backends/rtlsdr/scope.py`**
 
 ```python
 """RTLSDR 频谱生产者 —— 引擎快照 → ScopeHandler.850 bin。
@@ -1987,12 +1987,12 @@ class RTLSDRScopeProducer:
         return True
 ```
 
-- [ ] **步骤 4：运行测试确认通过**
+- [x] **步骤 4：运行测试确认通过**
 
 运行：`venv/bin/python -m unittest tests.test_rtlsdr_scope -v`
 预期：全部 `ok`（约 9 项）。
 
-- [ ] **步骤 5：Commit**
+- [x] **步骤 5：Commit**
 
 ```bash
 git add backends/rtlsdr/scope.py tests/test_rtlsdr_scope.py
@@ -2013,7 +2013,7 @@ git commit -m "feat(rtlsdr): RTLSDRScopeProducer（850-bin 快照 → ScopeHandl
 
 - Produces：`config.RTLSDR_DEVICE`（str，默认 `""`）、`config.RTLSDR_SAMPLE_RATE`（int，默认 `2400000`，只接受 `(960000, 1440000, 1920000, 2400000, 2880000)`）、`config.RTLSDR_GAIN_DB`（`float | None`，默认 `None`＝自动增益）、`config.RTLSDR_PPM`（int，默认 0）、`config.RTLSDR_DIRECT_SAMPLING`（str，默认 `"auto"`）；`default_baud_for("rtlsdr") == 115200`。
 
-- [ ] **步骤 1：写失败的测试**
+- [x] **步骤 1：写失败的测试**
 
 创建 `tests/test_rtlsdr_config.py`：
 
@@ -2066,12 +2066,12 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **步骤 2：运行测试确认失败**
+- [x] **步骤 2：运行测试确认失败**
 
 运行：`venv/bin/python -m unittest tests.test_rtlsdr_config -v`
 预期：`AttributeError: module 'config' has no attribute 'RTLSDR_DEVICE'`
 
-- [ ] **步骤 3：改 `config.py`**
+- [x] **步骤 3：改 `config.py`**
 
 在 `_DEFAULT_BAUD_BY_MODEL` 的 `"ts450": 4800,` 之后、（`}` 之前）加：
 
@@ -2109,7 +2109,7 @@ RTLSDR_DIRECT_SAMPLING = (
     (_env("MRRC_RTLSDR_DIRECT_SAMPLING", "auto") or "auto").strip().lower())
 ```
 
-- [ ] **步骤 4：创建 `packaging/common/profiles/rtlsdr.env`**
+- [x] **步骤 4：创建 `packaging/common/profiles/rtlsdr.env`**
 
 ```env
 # rtlsdr.env — one profile per registry key (backends.known_models()).
@@ -2125,14 +2125,14 @@ MRRC_RADIO_MODEL=rtlsdr
 MRRC_ALLOW_UNVERIFIED_TX=0
 ```
 
-- [ ] **步骤 5：运行测试确认通过**
+- [x] **步骤 5：运行测试确认通过**
 
 运行：`venv/bin/python -m unittest tests.test_rtlsdr_config tests.test_box_profiles -v`
 预期：`tests.test_rtlsdr_config` 全绿；`test_box_profiles` 里 `test_registry_and_profiles_agree_exactly` 与 `test_unverified_set_matches_the_backend_registries` 此时仍会红（`rtlsdr` 还没进 `known_models()` / UNVERIFIED 集合 —— Task 7 处理）。本步骤只需确认 `tests.test_rtlsdr_config` 全绿：
 
 `venv/bin/python -m unittest tests.test_rtlsdr_config -v`
 
-- [ ] **步骤 6：Commit**
+- [x] **步骤 6：Commit**
 
 ```bash
 git add config.py packaging/common/profiles/rtlsdr.env tests/test_rtlsdr_config.py
@@ -2153,7 +2153,7 @@ git commit -m "feat(rtlsdr): MRRC_RTLSDR_* 配置项与 rtlsdr.env 画像"
 - Consumes：Task 1–5 的全部。
 - Produces：`backends.rtlsdr.backend`：`MODEL_KEY = "rtlsdr"`、`DISPLAY_NAME = "RTL-SDR (RTL2832U)"`、`VERIFIED = False`、`MODE_NUMBERS`、`MODE_NUM_TO_NAME`、`UI_MODES`、`DSP_MODE`、`DEFAULT_BW`、`VOICE_FILTER_WIDTHS`、`NARROW_FILTER_WIDTHS`、`NARROW_UI_MODES`、`FIXED_WIDTHS`、`DEFAULT_FILTER`、`BANDS`、`SCOPE_SPANS`、`_raw_to_dbm(raw)`、`_raw_to_s_unit(raw)`、`_band_for_frequency(hz)`、`_filter_hz(mode, idx)`、`RTLSDRController`、`RTLSDRBackend(RadioBackend)`。
 
-- [ ] **步骤 1：写失败的测试**
+- [x] **步骤 1：写失败的测试**
 
 创建 `tests/test_rtlsdr_backend.py`：
 
@@ -2433,12 +2433,12 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **步骤 2：运行测试确认失败**
+- [x] **步骤 2：运行测试确认失败**
 
 运行：`venv/bin/python -m unittest tests.test_rtlsdr_backend -v`
 预期：`ModuleNotFoundError: No module named 'backends.rtlsdr.backend'`
 
-- [ ] **步骤 3：实现 `backends/rtlsdr/backend.py`**
+- [x] **步骤 3：实现 `backends/rtlsdr/backend.py`**
 
 ```python
 """RTLSDRBackend / RTLSDRController —— RTL-SDR 只收电台后端（model key ``rtlsdr``）。
@@ -3055,12 +3055,12 @@ for _name in sorted(RTLSDRBackend.__abstractmethods__):
 RTLSDRBackend.__abstractmethods__ = frozenset()
 ```
 
-- [ ] **步骤 4：运行测试确认通过**
+- [x] **步骤 4：运行测试确认通过**
 
 运行：`venv/bin/python -m unittest tests.test_rtlsdr_backend tests.test_rtlsdr_engine -v`
 预期：全绿（约 31 项）。
 
-- [ ] **步骤 5：Commit**
+- [x] **步骤 5：Commit**
 
 ```bash
 git add backends/rtlsdr/backend.py tests/test_rtlsdr_backend.py
@@ -3081,7 +3081,7 @@ git commit -m "feat(rtlsdr): RTLSDRBackend / RTLSDRController（表、能力、R
 
 - Produces：`known_models()` 末尾新增 `"rtlsdr"`；`model_connection("rtlsdr") == {"transport": "usb", "host_required": False}`；`model_verification()["rtlsdr"] == {"name": "RTL-SDR (RTL2832U)", "verified": False}`。
 
-- [ ] **步骤 1：写失败的注册测试**
+- [x] **步骤 1：写失败的注册测试**
 
 创建 `tests/test_rtlsdr_registration.py`：
 
@@ -3118,12 +3118,12 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **步骤 2：运行确认失败**
+- [x] **步骤 2：运行确认失败**
 
 运行：`venv/bin/python -m unittest tests.test_rtlsdr_registration -v`
 预期：`AssertionError: 'rtlsdr' not found in (...)`（或 `ValueError: unknown radio model 'rtlsdr'`）
 
-- [ ] **步骤 3：改 `backends/__init__.py`**
+- [x] **步骤 3：改 `backends/__init__.py`**
 
 (a) `_BACKENDS` 里 `"ts450": ("backends.kenwood.backend", "TS450Backend"),` 之后加：
 
@@ -3156,7 +3156,7 @@ if __name__ == "__main__":
 "rtlsdr" (RTL-SDR RTL2832U — receive-only USB SDR backend, transport "usb").
 ```
 
-- [ ] **步骤 4：更新既有契约测试里的精确清单**
+- [x] **步骤 4：更新既有契约测试里的精确清单**
 
 1) `tests/test_backend_factory.py` 的 `test_known_models_covers_every_backend`：
 
@@ -3208,12 +3208,12 @@ UNVERIFIED = frozenset(
             derived.add("rtlsdr")
 ```
 
-- [ ] **步骤 5：运行测试**
+- [x] **步骤 5：运行测试**
 
 运行：`venv/bin/python -m unittest tests.test_rtlsdr_registration tests.test_backend_factory tests.test_box_profiles tests.test_backend_controller_contract tests.test_server_ws_protocol tests.test_sunsdr2dx_config -v`
 预期：全绿。（若 `tests.test_server_ws_protocol` 有其它失败，先确认是不是本任务引入的。）
 
-- [ ] **步骤 6：Commit**
+- [x] **步骤 6：Commit**
 
 ```bash
 git add backends/__init__.py tests/test_rtlsdr_registration.py tests/test_backend_factory.py tests/test_server_ws_protocol.py tests/test_backend_controller_contract.py tests/test_box_profiles.py
@@ -3236,7 +3236,7 @@ git commit -m "feat(rtlsdr): 注册 rtlsdr 后端（usb transport）并适配已
 
 - `server._serial_port_problem() == ""` 当 `transport != "serial"`；`POST /api/setup {"radio_model": "rtlsdr"}` → 200 且不清空存的串口/音频键；`server.diag_tool_for(caps) == "_diag_rtlsdr.py"`；`first_run.needs_first_run({"MRRC_WEB_PASSWORD": ..., "MRRC_RADIO_MODEL": "rtlsdr", "MRRC_SERIAL_PORT": ""}) is False`。
 
-- [ ] **步骤 1：写失败的测试**
+- [x] **步骤 1：写失败的测试**
 
 创建 `tests/test_rtlsdr_transport.py`：
 
@@ -3344,12 +3344,12 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **步骤 2：运行确认失败**
+- [x] **步骤 2：运行确认失败**
 
 运行：`venv/bin/python -m unittest tests.test_rtlsdr_transport -v`
 预期：`SerialProblemTests.test_usb_model_never_complains_about_a_missing_serial_port` 失败（当前返回串口提示）等。
 
-- [ ] **步骤 3：改 `server.py` 五处**
+- [x] **步骤 3：改 `server.py` 五处**
 
 (a) `_serial_port_problem()`（现在条件 `mode == "network" or port`）：
 
@@ -3427,7 +3427,7 @@ def _serial_port_problem() -> str:
         return "_diag_rtlsdr.py"
 ```
 
-- [ ] **步骤 4：改 `static/index.html` 的机型下拉**
+- [x] **步骤 4：改 `static/index.html` 的机型下拉**
 
 在 `<option value="ts450">` 那一段之后（`</select>` 之前）加：
 
@@ -3435,7 +3435,7 @@ def _serial_port_problem() -> str:
           <option value="rtlsdr">RTL-SDR（仅接收，USB）</option>
 ```
 
-- [ ] **步骤 5：改 `static/modules/connection_settings.js` 的 `update()`**
+- [x] **步骤 5：改 `static/modules/connection_settings.js` 的 `update()`**
 
 把：
 
@@ -3467,7 +3467,7 @@ def _serial_port_problem() -> str:
 
 （`fields(dlg)` 本来就 `if (descriptor(dlg).transport !== 'network') return out;`，usb 自然不发任何字段。）
 
-- [ ] **步骤 6：改 `macos/first_run.py`**
+- [x] **步骤 6：改 `macos/first_run.py`**
 
 把 `_uses_network` 那一段改成：
 
@@ -3509,12 +3509,12 @@ def _uses_network(env: dict[str, str]) -> bool:
     elif port_unset or model_unset:
 ```
 
-- [ ] **步骤 7：运行测试**
+- [x] **步骤 7：运行测试**
 
 运行：`venv/bin/python -m unittest tests.test_rtlsdr_transport tests.test_server_setup tests.test_first_run tests.test_backend_factory -v`
 预期：全绿。
 
-- [ ] **步骤 8：Commit**
+- [x] **步骤 8：Commit**
 
 ```bash
 git add server.py static/index.html static/modules/connection_settings.js macos/first_run.py tests/test_rtlsdr_transport.py
@@ -3536,7 +3536,7 @@ git commit -m "feat(rtlsdr): usb transport —— server/setup/first_run/连接�
 
 - `packages.txt` 含 `librtlsdr0`；服务层在 `MRRC_SDR` 门**之前**编译 `libsdr_dsp.so`，门内只剩 SDRplay 厂商栈；服务层与更新脚本都写 `66-rtlsdr.rules`（0bda:2832/2838 0666）与 `mrrc-rtlsdr.conf`（blacklist dvb_usb_rtl28xxu/rtl2832/rtl2832_sdr）；更新脚本不再要求 `MRRC_SDR!=off` 才重建 `libsdr_dsp.so`，且仍不碰 `66-sdrplay.rules`/`systemctl enable sdrplay`。
 
-- [ ] **步骤 1：写失败的打包测试**
+- [x] **步骤 1：写失败的打包测试**
 
 创建 `tests/test_rtlsdr_packaging.py`：
 
@@ -3617,12 +3617,12 @@ if __name__ == "__main__":
         self.assertIn("libsdr_dsp.so", before_gate)
 ```
 
-- [ ] **步骤 2：运行确认失败**
+- [x] **步骤 2：运行确认失败**
 
 运行：`venv/bin/python -m unittest tests.test_rtlsdr_packaging -v`
 预期：失败（`AssertionError: 'librtlsdr0' not found` 等）。
 
-- [ ] **步骤 3：改 `packaging/common/packages.txt`**
+- [x] **步骤 3：改 `packaging/common/packages.txt`**
 
 末尾追加：
 
@@ -3636,7 +3636,7 @@ if __name__ == "__main__":
 librtlsdr0
 ```
 
-- [ ] **步骤 4：改 `packaging/common/mrrc-service-layer.sh`**
+- [x] **步骤 4：改 `packaging/common/mrrc-service-layer.sh`**
 
 把 `log "SDR receiver (AD-029): native channelizer + the vendor API"` 起到 `if [ "${MRRC_SDR:-on}" = "off" ]` 之前那一段（含注释）替换为：
 
@@ -3685,7 +3685,7 @@ else
 
 （`else` 分支里原来的 `CC=${CC:-cc}` 与 `libsdr_dsp.so` 编译那几行删掉，直接从 `VENDOR=` 开始。）
 
-- [ ] **步骤 5：改 `linux/mrrc_update.sh`**
+- [x] **步骤 5：改 `linux/mrrc_update.sh`**
 
 把：
 
@@ -3757,12 +3757,12 @@ MODS
 fi
 ```
 
-- [ ] **步骤 6：运行测试**
+- [x] **步骤 6：运行测试**
 
 运行：`venv/bin/python -m unittest tests.test_rtlsdr_packaging tests.test_sdr_packaging tests.test_packaging_parity -v`
 预期：全绿。
 
-- [ ] **步骤 7：Commit**
+- [x] **步骤 7：Commit**
 
 ```bash
 git add packaging/common/packages.txt packaging/common/mrrc-service-layer.sh linux/mrrc_update.sh tests/test_rtlsdr_packaging.py tests/test_sdr_packaging.py
@@ -3782,7 +3782,7 @@ git commit -m "feat(rtlsdr): 打包 —— librtlsdr0、udev、DVB 黑名单、l
 
 - Produces：`_diag_rtlsdr.probe(device="", probes=(...), fs=2_400_000, samples=72_000) -> dict`（键 `ok/error/devices/tuner/gains/sample_rate/sample_rate_ok/rows`）、`render(report) -> str`、`main(argv=None) -> int`（0 成功 / 2 失败）。
 
-- [ ] **步骤 1：写失败的测试**
+- [x] **步骤 1：写失败的测试**
 
 创建 `tests/test_diag_rtlsdr.py`：
 
@@ -3833,12 +3833,12 @@ if __name__ == "__main__":
     unittest.main()
 ```
 
-- [ ] **步骤 2：运行确认失败**
+- [x] **步骤 2：运行确认失败**
 
 运行：`venv/bin/python -m unittest tests.test_diag_rtlsdr -v`
 预期：`ModuleNotFoundError: No module named '_diag_rtlsdr'`
 
-- [ ] **步骤 3：实现 `_diag_rtlsdr.py`**
+- [x] **步骤 3：实现 `_diag_rtlsdr.py`**
 
 ```python
 #!/usr/bin/env python3
@@ -3975,12 +3975,12 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-- [ ] **步骤 4：运行测试确认通过**
+- [x] **步骤 4：运行测试确认通过**
 
 运行：`venv/bin/python -m unittest tests.test_diag_rtlsdr -v`
 预期：全绿。
 
-- [ ] **步骤 5：Commit**
+- [x] **步骤 5：Commit**
 
 ```bash
 git add _diag_rtlsdr.py tests/test_diag_rtlsdr.py
@@ -4007,7 +4007,7 @@ git commit -m "feat(rtlsdr): _diag_rtlsdr.py 只读体检"
 - 修改：`tests/README.md`（总数与模块数、新模块条目）
 - 修改：`CHANGELOG.md`（顶部 `## [Unreleased] — 2026-12-26 — …`）
 
-- [ ] **步骤 1：AGENTS.md**
+- [x] **步骤 1：AGENTS.md**
 
 在 `backends/kenwood/` 那一行（`AGENTS.md` 里以 `| \`backends/kenwood/\` |` 开头的一行）之后插入一行：
 
@@ -4015,7 +4015,7 @@ git commit -m "feat(rtlsdr): _diag_rtlsdr.py 只读体检"
 | `backends/rtlsdr/` | **RTL-SDR 只收电台后端（设计 `docs/superpowers/specs/2026-12-26-rtlsdr-backend-design.md`，AD-047）**：注册键 `rtlsdr`，`model_connection` 返回 `{"transport": "usb"}`（既不要串口也不要 host）。`rtl.py` 是唯一接触 `librtlsdr.so.0` 的 ctypes 层（十来个扁平函数，无 C shim；`RTLDevice` + 纯函数：增益档选择、SPAN 阶梯 `0.96/1.44/1.92/2.4/2.88 MHz`、`tune_center` 的直采时序——**开 direct sampling 在设频之前、关在设频之后**，openwebrx 补丁的同一条教训）；`engine.py` 的 `RTLSDRService` 一个工作线程里读 IQ → 8192 点 FFT（~10 fps）→ 850 bin 快照 + `sdr_dsp` 单通道（offset 0 = VFO 居中）→ 48 kHz PCM 队列 + **pre-AGC 通带功率**（`sdr_dsp` 的 `rms` 在 AGC 之后，不能当 S 表）；配置走命令队列在块边界生效。`scope.py` 的 `keeps_running()→True`（RX 音频与频谱同源）。**RX-only 硬语义**：`tx_gated=True` 无条件（`MRRC_ALLOW_UNVERIFIED_TX` 打不开）、`set_ptt(True)/set_tune(True)` 恒 False、`audio.py` 的 `tx_audio_available=False`。能力面：模式 LSB/USB/CW-U/AM/FM/WFM（AM 6k、FM 12.5k、WFM 200k 固定带宽；SSB `1.8/2.4/3.0/3.6k`、CW `200/500/1000`）、波段 160m…70cm + FM 广播 + 航空 + 1090（后者把 PollScheduler 的合理频率窗撑到 1.766 GHz）、静噪/RF 增益/AF 增益、`unverified_meters=("s_meter",)`。打包：`librtlsdr0` 进 `packages.txt`、`66-rtlsdr.rules` + `mrrc-rtlsdr.conf`（blacklist DVB）、**`libsdr_dsp.so` 移出 `MRRC_SDR` 门**（纯 C 自有库，两个功能共用）；`_diag_rtlsdr.py` 只读体检。已知硬件限制（盒子 `w103d.vlsc.net` 上那块 FC0013）：增益寄存器不响应、tuner ≥13.5 MHz、direct sampling 未引出（160m–15m 只有噪底） |
 ```
 
-- [ ] **步骤 2：SDD/08**
+- [x] **步骤 2：SDD/08**
 
 (a) §8.16 汇总表：在 `| AD-046 | P2P direct link: …` 那一行之后加：
 
@@ -4037,7 +4037,7 @@ git commit -m "feat(rtlsdr): _diag_rtlsdr.py 只读体检"
 | Consequences | 新 pack `librtlsdr0`（`packages.txt`）、`66-rtlsdr.rules`（0bda:2832/2838 MODE 0666 — `mrrc` 不在 plugdev）、`mrrc-rtlsdr.conf`（blacklist `dvb_usb_rtl28xxu`/`rtl2832`/`rtl2832_sdr`）；`libsdr_dsp.so` 的构建移出 `MRRC_SDR` 门（SDRplay 厂商栈仍被 `MRRC_SDR=off` 挡住）；`tests/test_sdr_packaging.py::test_off_switch_skips_everything` 随之改口径；`model_connection` 多了第三种 transport `"usb"`（`plausible_freq_range` 的 `bands` 表含 1090 段把频率窗撑到 1.766 GHz）；`_diag_rtlsdr.py` 只读体检；`diag_tool_for` 为此机型点名它 |
 ```
 
-- [ ] **步骤 3：SDD/12**
+- [x] **步骤 3：SDD/12**
 
 (a) §12.2 后端表：在 `| \`flex\` | …` 那一行之后加：
 
@@ -4061,7 +4061,7 @@ git commit -m "feat(rtlsdr): _diag_rtlsdr.py 只读体检"
 | RTL-SDR | `MRRC_RADIO_MODEL=rtlsdr python server.py` (requires `librtlsdr0`; device 0 unless `MRRC_RTLSDR_DEVICE`) |
 ```
 
-- [ ] **步骤 4：SDD/14**
+- [x] **步骤 4：SDD/14**
 
 (a) 在表头之后、`| SDD V3.51 |` 行之前加一行：
 
@@ -4075,7 +4075,7 @@ git commit -m "feat(rtlsdr): _diag_rtlsdr.py 只读体检"
 | AD-047 | RTL-SDR receive-only radio backend (`rtlsdr`, usb transport, RX-only hard semantic) |
 ```
 
-- [ ] **步骤 5：SDD/README.md Quick Facts**
+- [x] **步骤 5：SDD/README.md Quick Facts**
 
 - `| SDD Version | V3.51 |` → `| SDD Version | V3.52 |`
 - `| Baseline Date | 2026-12-22 |` → `| Baseline Date | 2026-12-26 |`
@@ -4083,7 +4083,7 @@ git commit -m "feat(rtlsdr): _diag_rtlsdr.py 只读体检"
 - `TX-gated Models` 行末尾加 `; RTL-SDR (permanent — no transmitter)`。
 - `Backend Selection` 行末尾加 `\|rtlsdr`。
 
-- [ ] **步骤 6：`docs/rtlsdr_backend.md`（新操作手册）与 `docs/DOCUMENT_INDEX.md`**
+- [x] **步骤 6：`docs/rtlsdr_backend.md`（新操作手册）与 `docs/DOCUMENT_INDEX.md`**
 
 创建 `docs/rtlsdr_backend.md`：
 
@@ -4190,7 +4190,7 @@ sudo systemctl enable --now openwebrx     # 如果还要 OpenWebRX+
 
 ```
 
-- [ ] **步骤 7：重新生成 SDD 网页，手工改两处落地页**
+- [x] **步骤 7：重新生成 SDD 网页，手工改两处落地页**
 
 ```bash
 venv/bin/python website/build_sdd.py
@@ -4206,7 +4206,7 @@ venv/bin/python website/build_sdd.py
 
 再把 `website/index.html` 与 `website/zh/index.html` 里的 `<strong>V3.51</strong>` 改成 `<strong>V3.52</strong>`。
 
-- [ ] **步骤 8：CHANGELOG 与 tests/README**
+- [x] **步骤 8：CHANGELOG 与 tests/README**
 
 `CHANGELOG.md` 顶部（第一行 `## [镜像线 v1.29.38 · FP123] …` 之前）插：
 
@@ -4234,7 +4234,7 @@ venv/bin/python website/build_sdd.py
 那一句改成新数字与新模块列表，并在 `## Overview` 里按现有风格加一段
 `2026-12-26 RTL-SDR 后端新增 test_rtlsdr_*.py …`，末尾模块表补几行说明。
 
-- [ ] **步骤 9：跑文档一致性与全量套件**
+- [x] **步骤 9：跑文档一致性与全量套件**
 
 ```bash
 venv/bin/python -m unittest tests.test_sdd_docs_consistency tests.test_release_artifacts tests.test_box_profiles tests.test_backend_factory -v
@@ -4253,7 +4253,7 @@ venv/bin/python -m unittest discover -s tests 2>&1 | tail -5
 
 预期：全绿；记录总数写进 `tests/README.md`（步骤 8 的同一句）。
 
-- [ ] **步骤 10：Commit**
+- [x] **步骤 10：Commit**
 
 ```bash
 git add AGENTS.md SDD/08-architecture-decisions.md SDD/12-operational-model.md \
@@ -4274,7 +4274,7 @@ git commit -m "docs(rtlsdr): AD-047 + SDD/12 环境变量 + 操作手册 + 测�
 
 **前提**：Task 1–11 全部 commit；本机 SSH 可达 `w103d.vlsc.net`（cheenle，`sudo -n` 可用）。
 
-- [ ] **步骤 1：同步代码到盒子**
+- [x] **步骤 1：同步代码到盒子**
 
 ```bash
 cd ~/HAM/hub/mrrc_modern
@@ -4287,7 +4287,7 @@ rsync -a --relative \
 ssh w103d.vlsc.net 'sudo chown -R mrrc:mrrc /opt/mrrc_modern/backends/rtlsdr /opt/mrrc_modern/backends/__init__.py /opt/mrrc_modern/server.py /opt/mrrc_modern/config.py /opt/mrrc_modern/_diag_rtlsdr.py /opt/mrrc_modern/macos/first_run.py /opt/mrrc_modern/static/index.html /opt/mrrc_modern/static/modules/connection_settings.js /opt/mrrc_modern/packaging/common /opt/mrrc_modern/docs/rtlsdr_backend.md'
 ```
 
-- [ ] **步骤 2：盒子上装包 + udev / 黑名单 / DSP 库**
+- [x] **步骤 2：盒子上装包 + udev / 黑名单 / DSP 库**
 
 ```bash
 ssh w103d.vlsc.net 'set -e
@@ -4308,7 +4308,7 @@ MODS
 预期：`/dev/bus/usb/...` 上 `0bda:2832` 的节点是 `crw-rw-rw-`（udev 新规则生效）。
 若节点仍是 `root plugdev 0660`，`sudo udevadm trigger --action=add` 或重插 dongle。
 
-- [ ] **步骤 3：停 OpenWebRX+，把盒子切到 `rtlsdr`**
+- [x] **步骤 3：停 OpenWebRX+，把盒子切到 `rtlsdr`**
 
 ```bash
 ssh w103d.vlsc.net 'set -e
@@ -4327,7 +4327,7 @@ ssh w103d.vlsc.net 'set -e
 - `Audio handler: RTLSRDAudioHandler（后端自带）`
 - 没有 `Could not connect to radio`
 
-- [ ] **步骤 4：`_diag_rtlsdr.py` 体检并保存报告**
+- [x] **步骤 4：`_diag_rtlsdr.py` 体检并保存报告**
 
 ```bash
 ssh w103d.vlsc.net 'sudo -u mrrc /opt/mrrc_modern/venv/bin/python /opt/mrrc_modern/_diag_rtlsdr.py'
@@ -4340,7 +4340,7 @@ ssh w103d.vlsc.net 'sudo -u mrrc /opt/mrrc_modern/venv/bin/python /opt/mrrc_mode
 - `14270000 | ✓ | off | <负数> | <峰值>`；`7074000 | ✓ | on | ~-80 | 小`（直采噪底）
 - `106040000 | ✓ | off | …`（FM 广播有台时 RMS 明显高于噪底）
 
-- [ ] **步骤 5：接口验收**
+- [x] **步骤 5：接口验收**
 
 ```bash
 # 登录拿 cookie（口令在盒子 env 的 MRRC_WEB_PASSWORD）
@@ -4356,7 +4356,7 @@ ssh w103d.vlsc.net 'curl -sk -c /tmp/c.txt -X POST https://127.0.0.1:8888/api/lo
 - 改模式（USB → AM → WFM）、带宽、SPAN（2.4 → 1.44 MHz，瀑布轴变窄）都生效
 - 按 PTT：被拒（显示 tx_gated 提示），`/api/health` 无 TX
 
-- [ ] **步骤 6：拔插恢复验证（可选但推荐）**
+- [x] **步骤 6：拔插恢复验证（可选但推荐）**
 
 ```bash
 ssh w103d.vlsc.net 'lsusb | grep 0bda' # 记下 Bus/Dev
@@ -4366,7 +4366,7 @@ ssh w103d.vlsc.net 'lsusb | grep 0bda' # 记下 Bus/Dev
 预期日志 `RTLSDR read failed — marking disconnected`；插回后 `RTLSDR opened:` 再现、页面恢复。
 （如果设备在 USB hub 上，确认路径后再操作；不做这一步不影响验收。）
 
-- [ ] **步骤 7：把验收结果写进手册并 commit**
+- [x] **步骤 7：把验收结果写进手册并 commit**
 
 在 `docs/rtlsdr_backend.md` 末尾加：
 

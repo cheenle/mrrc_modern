@@ -355,6 +355,9 @@ _DEFAULT_BAUD_BY_MODEL = {
     #   ts450: Hamlib ts450s.c serial_rate_max=4800 (1200/2400/4800 8N2 RTS/CTS)
     "ts590": 115200,
     "ts450": 4800,
+    # RTL-SDR (design 2026-12-26): USB SDR, no serial port.  The value is inert;
+    # the entry exists because this table is registry-derived.
+    "rtlsdr": 115200,
 }
 DEFAULT_BAUD_RATE = _DEFAULT_BAUD_BY_MODEL.get(RADIO_MODEL, 38400)
 
@@ -475,6 +478,30 @@ FLEX_SPECTRUM_FPS = _env_choice("MRRC_FLEX_SPECTRUM_FPS", 15, (5, 10, 15, 20, 30
 # The radio's own TX timeout is the only release path left when the network
 # dies; warn when it is longer than this (design §7.5).
 FLEX_TX_TIMEOUT_WARN_S = _env_int("MRRC_FLEX_TX_TIMEOUT_WARN_S", 60)
+
+# ── RTL-SDR radio backend (design 2026-12-26) ─────────────────────────
+#: Device selector for librtlsdr: "" = first device, a number = index, else
+#: a serial number (rtlsdr_get_device_usb_strings).
+RTLSDR_DEVICE = (_env("MRRC_RTLSDR_DEVICE", "") or "").strip()
+#: Initial sample rate = SPAN.  Must be one of the ladder rungs: every rung
+#: satisfies librtlsdr's valid range AND sdr_dsp_create's integer decimation
+#: (fs/96000 and the WFM fs/480000 both integral).
+RTLSDR_SAMPLE_RATE = _env_choice(
+    "MRRC_RTLSDR_SAMPLE_RATE", 2400000,
+    (960000, 1440000, 1920000, 2400000, 2880000))
+#: unset = automatic gain mode (rtlsdr_set_tuner_gain_mode(0)); a number =
+#: manual mode at the nearest valid step from rtlsdr_get_tuner_gains().
+RTLSDR_GAIN_DB = None
+_rtlsdr_gain_raw = (_env("MRRC_RTLSDR_GAIN_DB", "") or "").strip()
+if _rtlsdr_gain_raw:
+    try:
+        RTLSDR_GAIN_DB = float(_rtlsdr_gain_raw)
+    except ValueError:
+        _warn("Warning: MRRC_RTLSDR_GAIN_DB is not a number — using auto gain")
+RTLSDR_PPM = _env_int("MRRC_RTLSDR_PPM", 0)
+#: auto / off / i / q (auto = switch to Q branch when the tuner PLL refuses)
+RTLSDR_DIRECT_SAMPLING = (
+    (_env("MRRC_RTLSDR_DIRECT_SAMPLING", "auto") or "auto").strip().lower())
 
 
 # ── Plausibility window for a frequency read back from the radio ─────

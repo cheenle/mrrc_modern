@@ -17,20 +17,20 @@
     "size": 105382383
   },
   "boxLine": {
-    "version": "1.29.39",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.39.tar.gz",
-    "sha256": "75edcdc8d93eec29f763f8a2557d11848670dcc244325a7bf70db185cd519c45",
-    "size": 8898739,
-    "fixpack": "FP124",
-    "notes": "Instrument Blue 配色统一：PTT 蓝色主按钮、TUNE/CQ/REC 深色描边键、滑块蓝填充+白拇指、PWR/ALC/Id/Vd 蓝系、SWR 按 2/3 阈值变色。",
+    "version": "1.29.40",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.40.tar.gz",
+    "sha256": "ed2c7101d9017ea6a8d663befc023d6b0a212c7e5f6be891578b52b9d9127d85",
+    "size": 8918120,
+    "fixpack": "FP125",
+    "notes": "RTL-SDR 只收电台后端（rtlsdr，AD-047）：850 bin 瀑布 + S 表 + 调谐 + RX 音频；只收，PTT/TUNE 永久拒绝；新增 usb transport 与 librtlsdr0/udev 打包。",
     "patch": {
-      "version": "1.29.39",
-      "fixpack": "FP124",
-      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.39.tar.gz",
-      "sha256": "2d79be870c2d8612886a93517e4b68445aed04856012d1525230a96892a7831c",
-      "size": 57084,
-      "requires": "1.29.38",
-      "notes": "只在 1.29.38 及以上的 1.29.x 上用这个 ~56 KB 小包：static/{ft710.css,ft710_ui.js,index.html,sw.js} + static/modules/cloud_hub.js（Instrument Blue 配色统一）。更老版本走整包。"
+      "version": "1.29.40",
+      "fixpack": "FP125",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.40.tar.gz",
+      "sha256": "8d786f31deec2a4ad414774b6a57a4ca07759dba6dcda02c8f3ebcd919d186d7",
+      "size": 228171,
+      "requires": "1.29.39",
+      "notes": "只在 1.29.39 及以上的 1.29.x 上用这个 ~228 KB 小包：backends/rtlsdr/*、backends/__init__.py、config.py、server.py、_diag_rtlsdr.py、linux/mrrc_update.sh、packaging/common/profiles/rtlsdr.env、static/index.html、static/modules/connection_settings.js（RTL-SDR 只收后端 FP125）。更老版本走整包。"
     }
   }
 }

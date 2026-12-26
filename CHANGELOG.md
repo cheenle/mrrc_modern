@@ -1,4 +1,4 @@
-## [Unreleased] — 2026-12-26 — RTL-SDR 只收电台后端（`rtlsdr`，AD-047）
+## [镜像线 v1.29.40 · FP125] — 2026-12-26 — RTL-SDR 只收电台后端（`rtlsdr`，AD-047）
 
 - **新后端** `backends/rtlsdr/`：`MRRC_RADIO_MODEL=rtlsdr` 后，主控制页把插在盒子上的
   RTL-SDR（RTL2832U）当电台用 —— 瀑布（850 bin）、S 表、调谐、模式/带宽、RX 音频。
@@ -15,6 +15,12 @@
 - `_diag_rtlsdr.py` 只读体检；`docs/rtlsdr_backend.md` 操作手册；SDD AD-047 / V3.52。
 - 已知硬件限制（盒子 `w103d.vlsc.net` 的 FC0013）：增益不响应、tuner ≥13.5 MHz、
   direct sampling 未引出（160m–15m 只有噪底）。
+- **测试**：新增 10 个 `test_rtlsdr*` 模块 + `test_diag_rtlsdr`；套件 5086 项 / 237 模块。
+  硬件验收记录见 `docs/rtlsdr_backend.md` §9（W103D `MRRC-BG1SB`，RTL2832U + FC0013：连接/WS/1701 B 频谱/Opus RX、
+  PTT 被拒、106.04 MHz 有台、<13.5 MHz 无 RF 通路；两处真机才暴露的缺陷已修 `aa6ebf76`）。
+- **交付**：热修包 1.29.40（requires 1.29.39，含 `backends/rtlsdr/*`、`backends/__init__.py`、`config.py`、
+  `server.py`、`_diag_rtlsdr.py`、`linux/mrrc_update.sh`、`packaging/common/profiles/rtlsdr.env`、
+  `static/index.html`、`static/modules/connection_settings.js`）与整包。
 
 ## [镜像线 v1.29.39 · FP124] — 2026-12-25 — Instrument Blue 配色统一：底栏按键 / 滑块 / 仪表条全部跟主题令牌
 

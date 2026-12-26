@@ -45,6 +45,16 @@ class ConnectionManager(
     private var atr: WebSocketConnection? = null
     private var heartbeat: Job? = null
 
+    /** 会话代际：stopAll/start 递增，旧 socket 的迟到回调一律忽略。 */
+    private var connectionEpoch = 0
+    @Volatile private var stopped = true
+
+    /** 每路当前 socket 的序号：重连后旧 socket 的 onFailure/onClosed 不得改动新状态。 */
+    private val channelSeq = mutableMapOf<String, Int>()
+    private val retryJobs = mutableMapOf<String, Job>()
+    private val retryAttempts = mutableMapOf<String, Int>()
+    private val coreChannels = setOf("/WSradio", "/WSaudioRX", "/WSaudioTX", "/WSspectrum")
+
     /** 服务端是否启用了 ATR-1000（来自 fullState.atr1000Enabled）。未启用就**不连** /WSatr1000。 */
     private var atrEnabled = false
     private val openedPathsLog = mutableListOf<String>()
@@ -66,6 +76,9 @@ class ConnectionManager(
 
     /** 控制通道在线（PTT 的唯一闸门：不需要等音频通道）。 */
     val isRadioConnected: Boolean get() = connectedFlags.has("/WSradio")
+
+    /** TX 上行的 `/WSaudioTX` 是否在线；没有它按键只会发出静默载波。 */
+    val isAudioTxConnected: Boolean get() = connectedFlags.has("/WSaudioTX")
 
     /** 通道状态摘要（诊断行用）：R=radio A=audioRX T=audioTX S=spectrum（`S(p)` = 后台主动暂停）。 */
     fun channelsSummary(): String {
@@ -161,30 +174,92 @@ class ConnectionManager(
     }
 
     fun start(baseUrl: String, token: String) {
-        _baseUrl = baseUrl; _token = token
         stopAll()
-        radio = connect(baseUrl, "/WSradio", token,
-            onText = { stats.onReceived(it.length); onRadioEvent(parseWsEvent(it)) }, onBinary = {})
-        audioRx = connect(baseUrl, "/WSaudioRX", token, onText = { stats.onReceived(it.length) },
-            onBinary = { stats.onReceived(it.size); onAudioRx(it) })
-        audioTx = connect(baseUrl, "/WSaudioTX", token,
-            onText = { stats.onReceived(it.length); onAudioTxText(it) }, onBinary = {}, onClosedCode = ::handleCloseCode) // 上行二进制由 sendTxAudioBinary 发送
+        stopped = false
+        _baseUrl = baseUrl; _token = token
+        val epoch = ++connectionEpoch
+        // order matters for tests / diagnostics: radio -> audioRX -> audioTX -> spectrum
+        openCore("/WSradio", epoch, baseUrl, token)
+        openCore("/WSaudioRX", epoch, baseUrl, token)
+        openCore("/WSaudioTX", epoch, baseUrl, token)
         // 后台状态下重连（网络切换等）不要把频谱又拉起来
-        if (!spectrumPaused) connectSpectrum()
+        if (!spectrumPaused) openCore("/WSspectrum", epoch, baseUrl, token)
         // ATR-1000 是**可选选件**：只有服务端 fullState 说启用了才连（见 setAtrEnabled）。
         // 这里仅在重连且上一次已知启用时立即补连，冷启动时等 fullState。
-        if (atrEnabled) connectAtr()
+        if (atrEnabled) connectAtr(epoch)
         heartbeat?.cancel()
         heartbeat = scope.launch { while (isActive) { sendPing(); delay(2000) } }
     }
 
     fun stopAll() {
-        heartbeat?.cancel()
+        stopped = true
+        connectionEpoch++
+        heartbeat?.cancel(); heartbeat = null
+        retryJobs.values.forEach { it.cancel() }
+        retryJobs.clear(); retryAttempts.clear(); channelSeq.clear()
         listOfNotNull(radio, audioRx, audioTx, spectrum, atr).forEach { it.close() }
         radio = null; audioRx = null; audioTx = null; spectrum = null; atr = null
         connectedFlags.clear(); updateConnected(); listenOnly = false
         atrEnabled = false
         synchronized(openedPathsLog) { openedPathsLog.clear() }
+    }
+
+    /**
+     * 打开（或重连）一路核心 WebSocket。
+     *
+     * 四个通道是四条独立 TCP；固定 IP 的端口转发/弱网经常只让其中一条新建超时
+     * （尤其 `/WSaudioTX`）。旧实现失败后没有重试，PTT 却能仅凭 `/WSradio` 键控 →
+     * 电台发射但零调制 / 零功率；网页版有逐路 fallback + 重连，所以网页正常。
+     * 这里给核心通道加独立退避重连；每条 socket 用 channelSeq 防止旧回调污染新连接。
+     */
+    private fun openCore(path: String, epoch: Int, baseUrl: String, token: String) {
+        when (path) {
+            "/WSradio" -> radio = connect(
+                epoch, baseUrl, path, token,
+                onText = { stats.onReceived(it.length); onRadioEvent(parseWsEvent(it)) }, onBinary = {},
+            )
+            "/WSaudioRX" -> audioRx = connect(
+                epoch, baseUrl, path, token,
+                onText = { stats.onReceived(it.length) },
+                onBinary = { stats.onReceived(it.size); onAudioRx(it) },
+            )
+            "/WSaudioTX" -> audioTx = connect(
+                epoch, baseUrl, path, token,
+                onText = { stats.onReceived(it.length); onAudioTxText(it) },
+                onBinary = {},
+                onClosedCode = ::handleCloseCode,
+            )
+            "/WSspectrum" -> {
+                spectrum = connect(
+                    epoch, baseUrl, path, token,
+                    onText = { stats.onReceived(it.length) },
+                    onBinary = { stats.onReceived(it.size); onSpectrum(it) },
+                )
+                // 连接后立即声明档位。OkHttp 会把 onOpen 之前 send() 的消息排队。
+                sendSpectrumText(SpectrumTiers.capsJson(spectrumProfile))
+            }
+        }
+    }
+
+    private fun scheduleRetry(path: String, epoch: Int) {
+        if (stopped || epoch != connectionEpoch || path !in coreChannels) return
+        if (path == "/WSaudioTX" && listenOnly) return
+        if (path == "/WSspectrum" && spectrumPaused) return
+        if (retryJobs[path]?.isActive == true) return
+        val attempt = retryAttempts[path] ?: 0
+        retryAttempts[path] = attempt + 1
+        val waitMs = minOf(500L shl minOf(attempt, 4), 5000L)
+        retryJobs[path] = scope.launch {
+            delay(waitMs)
+            if (stopped || epoch != connectionEpoch) return@launch
+            if (path == "/WSaudioTX" && listenOnly) return@launch
+            if (path == "/WSspectrum" && spectrumPaused) return@launch
+            retryJobs.remove(path)
+            val b = _baseUrl ?: return@launch
+            val t = _token ?: return@launch
+            if (b.isEmpty() || t.isEmpty()) return@launch
+            openCore(path, epoch, b, t)
+        }
     }
 
     /**
@@ -208,11 +283,11 @@ class ConnectionManager(
     /** ATR 是否已启用（fullState 给的，不是"是否连上"）。 */
     val isAtrEnabled: Boolean get() = synchronized(this) { atrEnabled }
 
-    private fun connectAtr() {
+    private fun connectAtr(epoch: Int = connectionEpoch) {
         val b = _baseUrl ?: return
         val t = _token ?: return
         if (b.isEmpty() || t.isEmpty()) return
-        atr = connect(b, "/WSatr1000", t, onText = {
+        atr = connect(epoch, b, "/WSatr1000", t, onText = {
             stats.onReceived(it.length)
             parseAtrEvent(it)?.let(onAtrEvent)
         }, onBinary = {}, onClosedCode = ::handleCloseCode)
@@ -263,6 +338,7 @@ class ConnectionManager(
     }
 
     private fun connect(
+        epoch: Int,
         baseUrl: String,
         path: String,
         token: String,
@@ -273,18 +349,30 @@ class ConnectionManager(
         // 记录"本次会话请求打开过哪些通道"：诊断与测试都靠它
         // （ATR 是可选选件，未启用时这里不该出现 /WSatr1000）
         synchronized(openedPathsLog) { openedPathsLog.add(path) }
+        val seq = (channelSeq[path] ?: 0) + 1
+        channelSeq[path] = seq
         val entry = _entryBase
         val isDirect = entry != null && baseUrl.trimEnd('/') != entry.trimEnd('/')
         val url = if (isDirect) wsUrlDirect(baseUrl, path) else wsUrl(baseUrl, path, token)
         val conn = WebSocketConnection(
             client, url, onText, onBinary,
             onStateChange = { state ->
-                if (state == WebSocketConnection.State.Connected) connectedFlags.add(path)
-                else connectedFlags.remove(path)
-                if (path == "/WSaudioRX") onAudioRxChange(connectedFlags.has(path))
-                updateConnected()
+                if (!stopped && epoch == connectionEpoch && channelSeq[path] == seq) {
+                    if (state == WebSocketConnection.State.Connected) {
+                        connectedFlags.add(path)
+                        retryAttempts.remove(path)
+                        retryJobs.remove(path)?.cancel()
+                    } else {
+                        connectedFlags.remove(path)
+                        if (state == WebSocketConnection.State.Failed) scheduleRetry(path, epoch)
+                    }
+                    if (path == "/WSaudioRX") onAudioRxChange(connectedFlags.has(path))
+                    updateConnected()
+                }
             },
-            onClosedCode = onClosedCode,
+            onClosedCode = { code ->
+                if (!stopped && epoch == connectionEpoch && channelSeq[path] == seq) onClosedCode(code)
+            },
             headers = if (isDirect) mapOf("Authorization" to "Bearer $token") else emptyMap(),
         )
         conn.connect()
@@ -343,13 +431,7 @@ class ConnectionManager(
         val b = _baseUrl ?: return
         val t = _token ?: return
         if (b.isEmpty() || t.isEmpty()) return
-        spectrum = connect(b, "/WSspectrum", t, onText = { stats.onReceived(it.length) },
-            onBinary = { stats.onReceived(it.size); onSpectrum(it) })
-        // 连接后立即声明档位。OkHttp 会把 onOpen 之前 send() 的消息排队，所以这里不需
-        // 等 Connected 状态；而服务端在收到 caps 之前一直发 high（1701B 满帧），
-        // 因此晚到不会丢帧，只是前几帧贵一点。不声明就永远拿 high：手机侧一点流量也省不下来
-        // （OkHttp 4.12 不提供 permessage-deflate，1701B 真的逐个走出电台）。
-        sendSpectrumText(SpectrumTiers.capsJson(spectrumProfile))
+        openCore("/WSspectrum", connectionEpoch, b, t)
     }
 
     /** 往频谱通道发一条文本；测试可以用 [spectrumSendOverride] 拦下（同 [dispatch]）。 */

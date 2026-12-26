@@ -2,6 +2,28 @@
 
 App 版本独立于服务端版本；全功能需服务端 ≥ v1.22（txhb 闸门），更低版本自动降级。
 
+## [1.1.49] — 2026-12-26
+
+### 🔧 修安卓/车机版「能按 PTT、无功率」：`/WSaudioTX` 掉线自动重连 + 缺通道拒绝静默载波
+
+**症状（BG2HCO，Android 680 + 荣耀手机，手机版与车机版）**
+- 按 PTT 电台能键控（TX 状态亮），但没有功率；同一时间网页版发射正常。
+- 盒子日志（2026-12-26 09:01–09:06）显示 `TX session: frames=0 fed=0 written=0 peak=0%`，且这些 PTT 期间 `/WSradio`、`/WSaudioRX` 已连接、**`/WSaudioTX` 没有连接**；另一次音频电平调整期间（10:45）出现两路 Audio TX 都在线但按键仍 0 帧。
+
+**根因**
+1. 固定 IP/弱网下四路独立 WebSocket 的新建 TCP 很容易单路超时（实测 30–80% 新连接超时）；网页版 `MRRCP2P` 有逐路 fallback + 重连，Android `ConnectionManager` 失败后不重试，`/WSaudioTX` 一旦没连上就永久缺失。
+2. `PTTManager` 只要求 `/WSradio` 在线就受理按键，缺 `/WSaudioTX` 时仍会键控出静默载波 → SSB 无功率 / FM 静默载波。
+3. `TxAudioCapture.probe()` 用阻塞 `AudioRecord.read()`；设备上音频源打开却不吐数据时会卡死协程、绕过 700ms 探测超时，同样表现为一帧不发且没有错误提示。
+
+**修复**
+- `ConnectionManager`：核心四路（`/WSradio` `/WSaudioRX` `/WSaudioTX` `/WSspectrum`）各自失败后按 500ms→1s→2s→4s→5s 退避重连；新增连接代际 `connectionEpoch` 与每路 `channelSeq`，旧 socket 的迟到回调不会污染新连接；主动 `close()`（`WebSocketConnection.closedByUs`）不再触发失败回调；只读 4003、后台频谱暂停、可选 ATR 不参与重连。
+- `PTTManager`：按键前检查 `isAudioTxConnected`；缺失时通过 `onRejected` 在界面提示「语音上行通道未连接，正在重连…」并拒绝键控（`ServiceLocator` 接到 `vm.showError`），不再发射静默载波。新增 `ConnectionManager.isAudioTxConnected`。
+- `TxAudioCapture.probe()`：改用 `AudioRecord.READ_NON_BLOCKING`，让 700ms 候选探测和错误回调真正生效。
+
+**验证**
+- 新增 `ConnectionManagerReconnectTest`：MockWebServer 让 `/WSaudioTX` 首次升级返回 503，断言自动重试后四路齐全；新增 `PTTManagerTest` 无语音通道拒绝按键并给出提示。
+- `./gradlew test lintDebug lintCar assembleRelease assembleCar` 全绿（手机版与车机版同版本号 1.1.49 / versionCode 52）。
+
 ## [1.1.48] — 2026-12-25
 
 ### 🎛 Instrument Blue：S 表双刻度 + 频谱 panadapter（借鉴 710 Console）

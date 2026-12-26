@@ -20,25 +20,33 @@ class WebSocketConnection(
     enum class State { Idle, Connecting, Connected, Failed }
 
     @Volatile private var socket: WebSocket? = null
+    @Volatile private var closedByUs = false
 
     fun connect() {
+        closedByUs = false
         onStateChange(State.Connecting)
         val builder = Request.Builder().url(url)
         headers.forEach { (k, v) -> builder.header(k, v) }
         val request = builder.build()
         socket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (closedByUs) {
+                    webSocket.close(1000, "")
+                    return
+                }
                 onStateChange(State.Connected)
             }
             override fun onMessage(webSocket: WebSocket, text: String) { onText(text) }
             override fun onMessage(webSocket: WebSocket, bytes: okio.ByteString) { onBinary(bytes.toByteArray()) }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (closedByUs) return
                 onStateChange(State.Failed)
             }
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 webSocket.close(code, reason)   // 完成关闭握手，确保 onClosed 到达
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (closedByUs) return
                 onClosedCode(code)
                 onStateChange(State.Failed)
             }
@@ -48,6 +56,7 @@ class WebSocketConnection(
     fun sendText(text: String): Boolean = socket?.send(text) ?: false
     fun sendBinary(data: ByteArray): Boolean = socket?.send(data.toByteString()) ?: false
     fun close(code: Int = 1000, reason: String = "") {
+        closedByUs = true
         socket?.close(code, reason)
         socket = null
     }

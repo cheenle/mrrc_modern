@@ -42,6 +42,26 @@ class PTTManagerTest {
         assertEquals(0, h.txAudioStartCalls)
     }
 
+    @Test fun `press without audio tx channel is rejected visibly`() = runTest {
+        var rejected: String? = null
+        var keyed = 0
+        var started = 0
+        val m = PTTManager(
+            sendPTT = { if (it) keyed++ },
+            sendTXAudioStop = {}, sendHeartbeat = {},
+            startTxAudio = { started++ }, stopTxAudio = {},
+            serverTXStatus = { 0 }, isCtrlConnected = { true }, onStuckTX = {},
+            dispatcher = StandardTestDispatcher(testScheduler),
+            isAudioTxConnected = { false },
+            onRejected = { rejected = it },
+        )
+        m.press()
+        assertEquals(PTTManager.Phase.Idle, m.phase)
+        assertEquals(0, keyed)
+        assertEquals(0, started)
+        assertTrue(rejected?.contains("语音") == true)
+    }
+
     @Test fun `press then release always sends ptt false`() = runTest {
         val h = Harness(StandardTestDispatcher(testScheduler))
         h.manager.press()

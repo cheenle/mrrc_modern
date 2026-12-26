@@ -83,6 +83,8 @@ object ServiceLocator {
                         serverTXStatus = { vm.state.txStatus },
                         isCtrlConnected = { cm.isRadioConnected },
                         onStuckTX = {},
+                        isAudioTxConnected = { cm.isAudioTxConnected },
+                        onRejected = { msg -> vm.showError(msg) },
                     ),
                 scope = scope,
             )

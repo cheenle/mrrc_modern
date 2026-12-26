@@ -179,7 +179,11 @@ class TxAudioCapture(
         val deadline = System.currentTimeMillis() + PROBE_MS
         var sawData = false
         while (currentCoroutineContext().isActive && System.currentTimeMillis() < deadline) {
-            val n = runCatching { rec.read(buf, 0, buf.size) }.getOrDefault(-1)
+            // 非阻塞读：如果 AudioRecord 打开了却永远不吐数据（车机/被占用），阻塞 read 会
+            // 卡死协程、绕过 700ms 截止时间 → 按键后一帧都不发、也没错误提示（0 功率）。
+            val n = runCatching {
+                rec.read(buf, 0, buf.size, AudioRecord.READ_NON_BLOCKING)
+            }.getOrDefault(-1)
             if (n > 0) {
                 sawData = true
                 for (i in 0 until n) {

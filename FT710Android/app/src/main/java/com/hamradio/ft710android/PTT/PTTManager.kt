@@ -27,6 +27,10 @@ open class PTTManager(
     val isCtrlConnected: () -> Boolean,
     val onStuckTX: () -> Unit,
     private val dispatcher: CoroutineDispatcher? = null,
+    /** TX 上行通道（/WSaudioTX）是否在线；没有它按键只会发出静默载波。默认 true 兼容旧调用/纯单测。 */
+    val isAudioTxConnected: () -> Boolean = { true },
+    /** 被拒绝按键时给用户的可见原因（不再静默吞掉按键）。 */
+    val onRejected: (String) -> Unit = {},
 ) {
     enum class Phase { Idle, Keying, Keyed, Releasing }
 
@@ -45,7 +49,14 @@ open class PTTManager(
     fun press() {
         // Idle 正常受理；Releasing（看门狗重试中）视为合法再发射——取消看门狗回 Keyed。
         if (phase != Phase.Idle && phase != Phase.Releasing) return
-        if (!isCtrlConnected()) return // 不产生任何命令
+        if (!isCtrlConnected()) {
+            onRejected("控制通道未连接")
+            return // 不产生任何命令
+        }
+        if (!isAudioTxConnected()) {
+            onRejected("语音上行通道未连接，正在重连…")
+            return
+        }
         sendPTT(true)
         startTxAudio()
         startHeartbeat()

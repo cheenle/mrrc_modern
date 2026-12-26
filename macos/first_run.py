@@ -72,12 +72,16 @@ def registered_models() -> frozenset[str]:
 VALID_MODELS = registered_models()
 
 
-def _uses_network(env: dict[str, str]) -> bool:
+def _transport(env: dict[str, str]) -> str:
     try:
         from backends import model_connection
-        return model_connection(env.get("MRRC_RADIO_MODEL", ""))["transport"] == "network"
+        return model_connection(env.get("MRRC_RADIO_MODEL", ""))["transport"]
     except (ImportError, ValueError):
-        return False
+        return "serial"
+
+
+def _uses_network(env: dict[str, str]) -> bool:
+    return _transport(env) == "network"
 
 
 def needs_first_run(env: dict[str, str]) -> bool:
@@ -91,8 +95,12 @@ def needs_first_run(env: dict[str, str]) -> bool:
     pwd = env.get("MRRC_WEB_PASSWORD", "")
     port = env.get("MRRC_SERIAL_PORT", "").strip()
     model = env.get("MRRC_RADIO_MODEL", "").strip().lower()
-    if _uses_network(env):
+    transport = _transport(env)
+    if transport == "network":
         link_ready = bool(env.get("MRRC_SUNSDR_HOST", "").strip())
+    elif transport == "usb":
+        # RTL-SDR: a USB dongle — no serial port or host to wait for.
+        link_ready = True
     else:
         link_ready = (env.get("MRRC_PORT_CONFIRMED") == "1"
                       or (port and port not in DEFAULT_SERIAL_PORTS))
@@ -307,8 +315,11 @@ def apply_first_run(
     port_unset = not port or port in DEFAULT_SERIAL_PORTS
     model_unset = model not in VALID_MODELS
 
-    if _uses_network(env):
+    transport = _transport(env)
+    if transport == "network":
         port = ""                      # network backends have no serial probe
+    elif transport == "usb":
+        pass                           # RTL-SDR has no serial port; keep the stored value
     elif port_unset or model_unset:
         ports = detect_serial_ports()
         # 探测之前先出声：这个循环要花几秒到几十秒，而 launcher 里其他 print 全在它后面，

@@ -10,11 +10,15 @@
     }
 
     function update(dlg) {
-        var network = descriptor(dlg).transport === 'network';
+        var transport = descriptor(dlg).transport;
+        var network = transport === 'network';
+        // RTL-SDR ("usb" transport): no serial port, no host, no sound card —
+        // hide both field groups instead of asking for something it cannot use.
+        var usb = transport === 'usb';
         var flex = isFlex(dlg);
         resyncHost(dlg);
-        dlg.querySelector('#cs-serial-fields').hidden = network;
-        dlg.querySelector('#cs-audio-fields').hidden = network;
+        dlg.querySelector('#cs-serial-fields').hidden = network || usb;
+        dlg.querySelector('#cs-audio-fields').hidden = network || usb;
         dlg.querySelector('#cs-network-fields').hidden = !network;
         // A FlexRadio needs no address at all in the normal case; saying so
         // here is cheaper than a support call about a blank required field.

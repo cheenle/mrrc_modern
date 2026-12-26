@@ -5489,6 +5489,8 @@ def diag_tool_for(caps) -> str:
         return "_diag_sunsdr.py"
     if model == "flex":
         return "_diag_flex.py"
+    if model == "rtlsdr":
+        return "_diag_rtlsdr.py"
     if model in ("ts590", "ts450"):
         return "_diag_kenwood.py"
     if getattr(caps, "scope_type", "") in ("civ27", "lan_iq"):
@@ -5575,6 +5577,9 @@ async def lifespan(app: FastAPI):
         _local = getattr(config, _local_attr, "") if _local_attr else ""
         logger.info("Radio model: %s, network host: %s (local bind: %s)",
                     RADIO_MODEL, _host or "not configured", _local or "auto")
+    elif model_connection(RADIO_MODEL)["transport"] == "usb":
+        logger.info("Radio model: %s, USB SDR device: %s (no serial port)",
+                    RADIO_MODEL, getattr(config, "RTLSDR_DEVICE", "") or "first device")
     else:
         logger.info("Radio model: %s, serial port: %s @ %d baud",
                     RADIO_MODEL, SERIAL_PORT, BAUD_RATE)
@@ -5621,6 +5626,10 @@ async def lifespan(app: FastAPI):
                     "and that the radio is on the same subnet")
             else:
                 logger.warning("Check MRRC_SUNSDR_HOST and exclusive UDP 50001/50002 access")
+        elif _meta["transport"] == "usb":
+            logger.warning(
+                "Check that the RTL-SDR dongle is plugged in, that librtlsdr0 is "
+                "installed and that no other process (e.g. OpenWebRX) holds the device")
         else:
             logger.warning("Check serial port: %s", SERIAL_PORT)
 
@@ -6273,7 +6282,7 @@ def _config_file_path() -> Path:
 
 def _serial_port_problem() -> str:
     """One sentence when a serial backend has no configured port."""
-    if (model_connection(RADIO_MODEL)["transport"] == "network"
+    if (model_connection(RADIO_MODEL)["transport"] != "serial"
             or str(SERIAL_PORT or "").strip()):
         return ""
     return ("MRRC_SERIAL_PORT is empty — no serial port is configured, so the radio "
@@ -6451,6 +6460,7 @@ async def api_setup_save(request: Request):
     # serial/audio settings they would need again after switching back.
     scu_lan = bool(meta.get("scu_lan"))
     network = meta["transport"] == "network" and not scu_lan
+    usb = meta["transport"] == "usb"
     host_optional = bool(meta.get("host_optional"))
     if network and not host_optional:
         if not sunsdr_host or any(c.isspace() for c in sunsdr_host):
@@ -6469,9 +6479,10 @@ async def api_setup_save(request: Request):
         serial_port = ""
         audio_rx = ""
         audio_tx = ""
-    elif scu_lan:
-        # The dialog has no fields for this wiring, so "leave it alone" is the
-        # only honest action: the values come back if the switch is turned off.
+    elif scu_lan or usb:
+        # The dialog has no fields for this wiring (SCU-LAN10, USB SDR), so
+        # "leave it alone" is the only honest action: the values come back if
+        # the switch is turned off.
         serial_port = stored_env.get("MRRC_SERIAL_PORT", "")
         audio_rx = stored_env.get("MRRC_AUDIO_RX_DEVICE", "")
         audio_tx = stored_env.get("MRRC_AUDIO_TX_DEVICE", "")
@@ -6508,6 +6519,8 @@ async def api_setup_save(request: Request):
     if network:
         logger.info("Saving network connection: model=%s radio=%s local=%s",
                     radio_model, sunsdr_host, sunsdr_local_host or "auto")
+    elif usb:
+        logger.info("Saving USB SDR connection: model=%s", radio_model)
     else:
         logger.info("Saving serial connection: model=%s port=%s baud=%s",
                     radio_model, serial_port, updates["MRRC_BAUD_RATE"])

@@ -511,11 +511,11 @@ class WebClientCapsTests(unittest.TestCase):
     def test_asset_versions_were_bumped(self):
         html = Path("static/index.html").read_text(encoding="utf-8")
         self.assertIn("ft710_main.js?v=50", html)
-        self.assertIn("ft710_ui.js?v=62", html)
+        self.assertIn("ft710_ui.js?v=63", html)
         sw = Path("static/sw.js").read_text(encoding="utf-8")
-        self.assertIn("const CACHE = 'mrrc-v76';", sw)
+        self.assertIn("const CACHE = 'mrrc-v77';", sw)
         self.assertIn("'/ft710_main.js?v=50'", sw)
-        self.assertIn("'/ft710_ui.js?v=62'", sw)
+        self.assertIn("'/ft710_ui.js?v=63'", sw)
 
     def test_no_stale_cache_pins_anywhere(self):
         """A missed pin is how a user keeps running yesterday's bundle."""

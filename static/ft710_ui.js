@@ -239,6 +239,11 @@ function renderMeters() {
     const swrVal = radioState.swr_ratio || 1.0;
     const swrPct = Math.min(100, (swrVal - 1) / 4 * 100);  // 1.0->0%, 5.0->100%
     setMeterBar('meter-swr-bar', swrPct);
+    const swrBar = document.getElementById('meter-swr-bar');
+    if (swrBar) {
+        swrBar.style.background =
+            swrVal > 3 ? 'var(--danger)' : swrVal >= 2 ? 'var(--warning)' : 'var(--success)';
+    }
     setText('meter-swr-val', swrVal.toFixed(1));
 
     // Id (drain current) — amps (calibrated from RM7 raw).
@@ -267,6 +272,29 @@ function setMeterBar(barId, pct) {
     if (bar) {
         bar.style.width = Math.min(100, Math.max(0, pct)) + '%';
     }
+}
+
+// ── Instrument sliders: the accent fill tracks the thumb ────────────
+// CSS draws the filled part with a gradient driven by --fill (%); these
+// helpers keep it in step with the value (user drag *and* server echo).
+function _syncRangeFill(el) {
+    if (!el || el.type !== 'range') return;
+    const min = parseFloat(el.min || '0');
+    const max = parseFloat(el.max || '100');
+    const val = parseFloat(el.value || '0');
+    const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+    el.style.setProperty('--fill', Math.max(0, Math.min(100, pct)).toFixed(1) + '%');
+}
+function _bindRangeFill(el) {
+    if (!el) return;
+    _syncRangeFill(el);
+    if (el.dataset.fillBound === '1') return;
+    el.dataset.fillBound = '1';
+    el.addEventListener('input', () => _syncRangeFill(el));
+    el.addEventListener('change', () => _syncRangeFill(el));
+}
+function _syncAllRangeFills() {
+    document.querySelectorAll('input[type="range"]').forEach(_bindRangeFill);
 }
 
 // ── Status Bar ──────────────────────────────────────────────────────
@@ -520,6 +548,7 @@ function renderSliders() {
     const pSlider = document.getElementById('slider-rfpower-p');
     if (pSlider && pSlider.dataset.dragging !== '1') {
         pSlider.value = radioState.rf_power;
+        _syncRangeFill(pSlider);
         setText('val-rfpower-p', radioState.rf_power);
     }
     // RF Gain (RG 0-255) shown as 0-100% on the slider.
@@ -543,6 +572,7 @@ function setSlider(sliderId, valId, value) {
     const slider = document.getElementById(sliderId);
     const val = document.getElementById(valId);
     if (slider) slider.value = value;
+    if (slider) _syncRangeFill(slider);
     if (val) val.textContent = value;
 }
 
@@ -1055,7 +1085,7 @@ function renderWaterfallRow(wf1) {
         console.warn('[spectrum] radio WS up but serial_connected=false',
             JSON.stringify({ ws: radioState.ws_connected, serial: radioState.serial_connected }));
         ctx.clearRect(0, 0, w, h);
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.85)';
+        ctx.fillStyle = 'rgba(232, 57, 46, 0.85)';
         ctx.font = 'bold 13px monospace';
         ctx.textAlign = 'center';
         ctx.fillText('电台未连接 — 检查 USB / 电源', w / 2, h / 2 + 4);
@@ -1070,7 +1100,7 @@ function renderWaterfallRow(wf1) {
     // an error banner — the spectrum WS often connects before fullState.
     if (!radioState.ws_connected) {
         ctx.clearRect(0, 0, w, h);
-        ctx.fillStyle = 'rgba(148, 163, 184, 0.7)';
+        ctx.fillStyle = 'rgba(154, 160, 170, 0.7)';
         ctx.font = 'bold 13px monospace';
         ctx.textAlign = 'center';
         ctx.fillText('频谱连接中…', w / 2, h / 2 + 4);
@@ -1082,7 +1112,7 @@ function renderWaterfallRow(wf1) {
     // CI-V 0x27 scopes (IC-7300) keep streaming through TX — no pause.
     if (radioState.tx_status !== 0 && _scopePausesOnTx()) {
         ctx.clearRect(0, 0, w, h);
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.85)';
+        ctx.fillStyle = 'rgba(232, 57, 46, 0.85)';
         ctx.font = 'bold 13px monospace';
         ctx.textAlign = 'center';
         ctx.fillText('TX 发射中 — 频谱暂停', w / 2, h / 2 + 4);
@@ -1136,7 +1166,7 @@ function renderWaterfallRow(wf1) {
         const vx = Math.round(vfoX) + 0.5;
         // 0.2 是亚像素：Retina 上也只画出 ~40% 透明度的发丝线，几乎看不见。
         // 1.0（CSS px）才是一条清晰的线；要更粗就继续往上加。
-        ctx.strokeStyle = 'rgba(239, 68, 68, 0.6)';
+        ctx.strokeStyle = 'rgba(232, 57, 46, 0.6)';
         ctx.lineWidth = 1.0;
         ctx.beginPath();
         ctx.moveTo(vx, 0);
@@ -1320,6 +1350,7 @@ function renderScopeSettings() {
         // on FlexRadio the pan can sit anywhere inside/outside the VFO).
         renderFreqScale(canvas.width, _computeFreqRange());
     }
+    _syncAllRangeFills();
 }
 
 // ── Box-level audio levels (AD-032) ────────────────────────────────
@@ -1340,6 +1371,8 @@ function renderAudioLevels() {
     const rxSlider = document.getElementById('slider-rxdb');
     if (rxSlider) rxSlider.value = levels.rx_db;
     setText('val-rxdb', _formatDb(levels.rx_db));
+    _syncRangeFill(txSlider);
+    _syncRangeFill(rxSlider);
 }
 
 function initAudioLevelSliders() {
@@ -2964,6 +2997,7 @@ function showSettingsPanel() {
         slider.min = String(min);
         slider.max = String(max);
         slider.value = String(value);
+        _bindRangeFill(slider);
         const val = document.createElement('span');
         val.className = 'slider-val';
         val.id = valId;
@@ -3174,4 +3208,5 @@ document.addEventListener('DOMContentLoaded', () => {
     initFt8EngineSwitch();
     initUI();
     initFreqInput();
+    _syncAllRangeFills();
 });

@@ -1,3 +1,23 @@
+## [镜像线 v1.29.39 · FP124] — 2026-12-25 — Instrument Blue 配色统一：底栏按键 / 滑块 / 仪表条全部跟主题令牌
+
+- **改动**（默认 Instrument Blue；Amber（旧）主题经令牌覆盖保持原配色）：
+  - **底栏四键统一为仪表键风格**：PTT = 蓝色主按钮（`--ptt-bg` 渐变 + `--ptt-border` 描边，按下/发射时切红
+    `--ptt-active-bg` + 红辉光）；TUNE / CQ / REC 共用「深色面 + 1px 描边 + 语义色标签」形态
+    （TUNE 琥珀描边、CQ 绿描边、REC 中性灰，仅在激活时填充语义色），不再是大块红/绿/黄实心色块。
+  - **滑块**：`.ft-slider` / `.menu-slider` 改为细轨（4px）+ **蓝色已填充段**（`--fill` 百分比，JS
+    `_syncRangeFill` 跟随用户拖动与服务端回显）+ 白色圆形拇指（`--slider-thumb`、蓝色描边与辉光），
+    对齐 710 Console 的滑块观感；动态生成的高级设置滑块也自动绑定。
+  - **仪表条**：PWR/ALC/Id/Vd 改蓝系（`--meter-pwr/alc/id/vd`）；**SWR 条按阈值变色**
+    （<2 绿 / 2–3 黄 / >3 红，与 S 表 SWR 读数同阈值）；`.meter-item` / `.slider-row` 加 1px 细边。
+  - 其它清理：`#btn-split.split-on` 用 `--danger-dim`；CW 面板/Scope 面板的 slate 灰改为令牌色
+    （`--text-secondary`）；FT8 横幅用 `--accent` / `--on-accent`；云接入弹窗（`cloud_hub.js`）与
+    瀑布画布里的旧红/灰 rgba 对齐新色值。
+  - 缓存戳：`ft710.css?v=32`、`ft710_ui.js?v=63`、`modules/cloud_hub.js?v=5`、`sw.js mrrc-v77`。
+- **测试**：`UiThemeSwitchTests` 新增「底栏/滑块/仪表走主题令牌」断言（+1）；6 个相关模块 380 项通过；
+  套件 4999 项 / 227 模块。
+- **交付**：热修包 1.29.39（requires **1.29.38**，含 `static/{ft710.css,ft710_ui.js,index.html,sw.js}` +
+  `static/modules/cloud_hub.js`）与整包。
+
 ## [镜像线 v1.29.38 · FP123] — 2026-12-25 — 修「升级后浏览器偶尔报 Radio not connected」：保存的 mic gain 等串口连上再回放
 
 - **现场**：升级到 1.29.36/1.29.37（盒子重启服务）后，**部分浏览器**一打开主控制页就弹

@@ -1,16 +1,16 @@
 // MRRC Service Worker — basic offline cache (multi-radio)
-const CACHE = 'mrrc-v76';
+const CACHE = 'mrrc-v77';
 const ASSETS = [
     '/',
     '/index.html',
-    '/ft710.css?v=31',
+    '/ft710.css?v=32',
     '/ft710_main.js?v=50',
-    '/ft710_ui.js?v=62',
+    '/ft710_ui.js?v=63',
     '/modules/ptt_manager.js?v=17',
     '/modules/settings_manager.js?v=16',
     '/modules/atr1000.js?v=6',
     '/modules/p2p_transport.js?v=2',
-    '/modules/cloud_hub.js?v=4',
+    '/modules/cloud_hub.js?v=5',
     '/modules/power_switch.js?v=1',
     '/modules/connection_settings.js?v=20261116',
     '/modules/first_run_banner.js?v=20261108',

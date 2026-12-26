@@ -352,14 +352,14 @@ class StateBroadcastLogicTests(unittest.TestCase):
 
     def test_static_assets_are_cache_busted_after_ui_changes(self):
         index_source = Path("static/index.html").read_text(encoding="utf-8")
-        self.assertIn('ft710.css?v=31', index_source)
+        self.assertIn('ft710.css?v=32', index_source)
         self.assertIn('ft710_main.js?v=50', index_source)
-        self.assertIn('ft710_ui.js?v=62', index_source)
+        self.assertIn('ft710_ui.js?v=63', index_source)
 
         sw_source = Path("static/sw.js").read_text(encoding="utf-8")
-        self.assertIn("const CACHE = 'mrrc-v76'", sw_source)
+        self.assertIn("const CACHE = 'mrrc-v77'", sw_source)
         self.assertIn("'/ft710_main.js?v=50'", sw_source)
-        self.assertIn("'/ft710_ui.js?v=62'", sw_source)
+        self.assertIn("'/ft710_ui.js?v=63'", sw_source)
 
 
 class FrontendNewModelContractTests(unittest.TestCase):
@@ -1855,13 +1855,13 @@ class RecordingsPanelContractTests(unittest.TestCase):
     #: Every asset the service worker precaches, pinned by **content**: a version
     #: is only a cache key if it changes when the file does.
     CACHED_ASSETS = {
-    "ft710.css": (31, "dbd3ad18ecc3"),
+    "ft710.css": (32, "371c8a69961d"),
     "ft710_main.js": (50, "4a49dfe29a6b"),
-    "ft710_ui.js": (62, "9803a6cdaa3b"),
+    "ft710_ui.js": (63, "93b26ae61fab"),
     "modules/ptt_manager.js": (17, "b9724baf1479"),
     "modules/settings_manager.js": (16, "49b5ad76278f"),
     "modules/atr1000.js": (6, "ec26975ae8fb"),
-    "modules/cloud_hub.js": (4, "1b1daa6e9972"),
+    "modules/cloud_hub.js": (5, "d95fa4a036ba"),
     "modules/power_switch.js": (1, "604d8b78a743"),
     "modules/p2p_transport.js": (2, "5467ed023cf6"),
     }
@@ -1913,6 +1913,28 @@ class UiThemeSwitchTests(unittest.TestCase):
         self.assertIn("function applyUiTheme(", js)
         self.assertIn("UI_THEME_PALETTES", js)
         self.assertIn("data-theme", js)
+
+    def test_instrument_theme_unifies_footer_sliders_and_meters(self):
+        """PTT/CQ/TUNE/REC, sliders and the meter bars all draw from the theme tokens.
+
+        The first Instrument Blue pass left the footer keys as flat legacy
+        fills (red PTT / green CQ / amber TUNE) and the meter bars in
+        indigo/cyan/purple; the unified palette lives in CSS custom
+        properties so the Amber theme gets its legacy colours back.
+        """
+        css = Path("static/ft710.css").read_text(encoding="utf-8")
+        js = Path("static/ft710_ui.js").read_text(encoding="utf-8")
+        for token in ("--ptt-bg", "--slider-thumb", "--meter-pwr", "--meter-alc",
+                      "--meter-id", "--meter-vd", "--danger-dim"):
+            self.assertIn(token, css)
+        self.assertIn("background: var(--ptt-bg);", css)
+        self.assertIn("background: var(--meter-pwr);", css)
+        self.assertIn("var(--fill, 50%)", css)
+        self.assertIn("function _syncRangeFill(", js)
+        self.assertIn("function _syncAllRangeFills(", js)
+        # SWR bar follows the same 2.0 / 3.0 thresholds as the S-meter readout
+        self.assertIn(
+            "swrVal > 3 ? 'var(--danger)' : swrVal >= 2 ? 'var(--warning)' : 'var(--success)'", js)
 
     def test_amber_restores_the_legacy_accent(self):
         css = Path("static/ft710.css").read_text(encoding="utf-8")

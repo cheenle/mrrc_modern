@@ -44,7 +44,7 @@
         var box = el('cloud-msg');
         if (!box) return;
         box.textContent = msg || '';
-        box.style.color = kind === 'error' ? '#ff6b6b' : kind === 'ok' ? '#4ade80' : '#9ca3af';
+        box.style.color = kind === 'error' ? 'var(--danger)' : kind === 'ok' ? 'var(--success)' : 'var(--text-secondary)';
     }
 
     var lastState = null;
@@ -80,14 +80,14 @@
             var s = extra[node] || {};
             var entry = s.entry || '';
             var label = entry
-                ? '<a href="' + entry + '" target="_blank" rel="noopener" style="color:#f59e0b">'
+                ? '<a href="' + entry + '" target="_blank" rel="noopener" style="color:var(--accent)">'
                     + entry + '</a>'
                 : '<code>' + node + '</code>';
             var running = s.state === 'running';
             var text = running
                 ? '已连接'
                 : (s.detail || s.state || '未运行');
-            var color = running ? '#4ade80' : '#fbbf24';
+            var color = running ? 'var(--success)' : 'var(--warning)';
             lines.push('<div style="margin:2px 0">' + label
                        + ' <span style="color:' + color + '">' + text + '</span></div>');
         });
@@ -127,7 +127,7 @@
             el('cloud-tunnel').textContent = state.tunnel_running
                 ? '已连接'
                 : state.tunnel_error || '未运行（稍候会自动重试）';
-            el('cloud-tunnel').style.color = state.tunnel_running ? '#4ade80' : '#fbbf24';
+            el('cloud-tunnel').style.color = state.tunnel_running ? 'var(--success)' : 'var(--warning)';
         }
         renderNodes(state);
         if (state.connected && state.cert_reload_required) {

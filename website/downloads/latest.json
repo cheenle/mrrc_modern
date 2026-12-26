@@ -17,20 +17,20 @@
     "size": 105382383
   },
   "boxLine": {
-    "version": "1.29.40",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.40.tar.gz",
-    "sha256": "ed2c7101d9017ea6a8d663befc023d6b0a212c7e5f6be891578b52b9d9127d85",
-    "size": 8918120,
-    "fixpack": "FP125",
-    "notes": "RTL-SDR 只收电台后端（rtlsdr，AD-047）：850 bin 瀑布 + S 表 + 调谐 + RX 音频；只收，PTT/TUNE 永久拒绝；新增 usb transport 与 librtlsdr0/udev 打包。",
+    "version": "1.29.41",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.41.tar.gz",
+    "sha256": "49cf98a4a9ad06558898060320f1cf9f83ec09014fca8ddfdbe77d9f3e7b717b",
+    "size": 8921143,
+    "fixpack": "FP126",
+    "notes": "修 RTL-SDR 没有声音：librtlsdr 是无符号 8bit I/Q（2 B/复样本），按 int16 解码只有 0.45× 实时；改 uint8 + rtlsdr_read_async 异步读线程，实测 20 ms/tick 实时。",
     "patch": {
-      "version": "1.29.40",
-      "fixpack": "FP125",
-      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.40.tar.gz",
-      "sha256": "8d786f31deec2a4ad414774b6a57a4ca07759dba6dcda02c8f3ebcd919d186d7",
-      "size": 228171,
+      "version": "1.29.41",
+      "fixpack": "FP126",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.41.tar.gz",
+      "sha256": "93a1c43911ee3a052df860e875d20924e5ffdabfa35f8365c4dddcde40df34e3",
+      "size": 230429,
       "requires": "1.29.39",
-      "notes": "只在 1.29.39 及以上的 1.29.x 上用这个 ~228 KB 小包：backends/rtlsdr/*、backends/__init__.py、config.py、server.py、_diag_rtlsdr.py、linux/mrrc_update.sh、packaging/common/profiles/rtlsdr.env、static/index.html、static/modules/connection_settings.js（RTL-SDR 只收后端 FP125）。更老版本走整包。"
+      "notes": "1.29.39 及以上可用这个 ~230 KB 小包（含 rtlsdr 后端全部文件与 uint8/异步读修复）：backends/rtlsdr/*、backends/__init__.py、config.py、server.py、_diag_rtlsdr.py、linux/mrrc_update.sh、packaging/common/profiles/rtlsdr.env、static/index.html、static/modules/connection_settings.js。"
     }
   }
 }

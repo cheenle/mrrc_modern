@@ -25,6 +25,10 @@ DEFAULT_SPAN_INDEX = 3                      # 2.4 MHz
 TUNER_NAMES = {0: "unknown", 1: "E4000", 2: "FC0012", 3: "FC0013",
                4: "FC0016", 5: "FC2580", 6: "R820T", 7: "R828D"}
 
+#: rtlsdr_read_async callback: void (*)(unsigned char *buf, uint32_t len, void *ctx)
+READ_ASYNC_CB = ctypes.CFUNCTYPE(None, ctypes.POINTER(ctypes.c_ubyte),
+                                 ctypes.c_uint32, ctypes.c_void_p)
+
 DS_OFF, DS_I, DS_Q = 0, 1, 2
 _DIRECT_SETTINGS = ("auto", "off", "i", "q")
 
@@ -144,6 +148,7 @@ class RTLDevice:
         self._index = int(index)
         self._name = name
         self._dev = ctypes.c_void_p()
+        self._async_cb = None
         self._bind(lib)
 
     # ── 加载 / 打开 ──────────────────────────────────────────────
@@ -238,6 +243,10 @@ class RTLDevice:
         lib.rtlsdr_read_sync.argtypes = [ctypes.c_void_p, ctypes.c_void_p,
                                          ctypes.c_int, ctypes.POINTER(ctypes.c_int)]
         lib.rtlsdr_read_sync.restype = ctypes.c_int
+        lib.rtlsdr_read_async.argtypes = [ctypes.c_void_p, READ_ASYNC_CB,
+                                          ctypes.c_void_p, ctypes.c_uint32,
+                                          ctypes.c_uint32]
+        lib.rtlsdr_read_async.restype = ctypes.c_int
         lib.rtlsdr_cancel_async.argtypes = [ctypes.c_void_p]
         lib.rtlsdr_cancel_async.restype = ctypes.c_int
 
@@ -304,6 +313,33 @@ class RTLDevice:
         if rc != 0:
             return -1
         return int(n_read.value)
+
+    def read_async(self, callback, ctx=None, buf_num: int = 0,
+                   buf_len: int = 0) -> int:
+        """Start librtlsdr's own async reader (libusb thread); blocks until cancel.
+
+        Why async: a Python thread around read_sync loses ~25 % of the stream to
+        GIL handoff (measured W103D 2026-12-26: 33.5 reads/s with a 10 ms gap
+        between 19.6 ms reads).  With read_async the USB transfers run on
+        libusb's C thread and only one short Python callback per buffer runs.
+        buf_len is in bytes of the uint8 I/Q stream (2 B per complex sample).
+        Returns 0 on cancel, a negative error code otherwise.
+        """
+        cb = callback if isinstance(callback, READ_ASYNC_CB) else READ_ASYNC_CB(callback)
+        self._async_cb = cb                  # keep the thunk alive while reading
+        rc = int(self._lib.rtlsdr_read_async(
+            self._dev, cb, ctx, ctypes.c_uint32(int(buf_num)),
+            ctypes.c_uint32(int(buf_len))))
+        return rc
+
+    def cancel_async(self) -> int:
+        """Stop a running read_async (call from another thread)."""
+        if not (self._dev and self._dev.value):
+            return 0
+        try:
+            return int(self._lib.rtlsdr_cancel_async(self._dev))
+        except Exception:                    # noqa: BLE001
+            return -1
 
     def close(self) -> None:
         if self._dev and self._dev.value:

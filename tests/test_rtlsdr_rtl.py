@@ -135,6 +135,7 @@ class _FakeLib:
         self.rtlsdr_set_direct_sampling = lambda dev, mode: 0
         self.rtlsdr_reset_buffer = lambda dev: 0
         self.rtlsdr_read_sync = lambda dev, buf, n, n_read: 0
+        self.rtlsdr_read_async = lambda dev, cb, ctx, n, ln: 0
         self.rtlsdr_cancel_async = lambda dev: 0
 
     @staticmethod

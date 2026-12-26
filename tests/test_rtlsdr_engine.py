@@ -5,7 +5,7 @@ import unittest
 from backends.rtlsdr import rtl
 from backends.rtlsdr.engine import (
     Config, RTLSDRService, RX_RATE, SPEC_BINS, DEFAULT_CENTER_HZ,
-    S_METER_DBFS_OFFSET, S_METER_MIN_DBM, S_METER_MAX_DBM,
+    S_METER_DBFS_OFFSET, S_METER_MIN_DBM, S_METER_MAX_DBM, IQ_XFER_BYTES,
 )
 from sdr_dsp_binding import MODE_AM, MODE_USB
 from tests.rtlsdr_fakes import FakeDevice, wait_for
@@ -85,23 +85,47 @@ class StreamingTests(EngineTestBase):
         self.assertGreater(max(snap.spectrum), 0)
         eng.stop()
 
+    def test_worker_reads_uint8_iq_two_bytes_per_sample(self):
+        """librtlsdr streams unsigned 8-bit I/Q pairs (2 B per complex sample).
+
+        2026-12-26: reading block_samples*4 bytes as int16 consumed 40 ms of
+        signal per loop but produced only 20 ms of garbled "samples", so the
+        RX loop emitted ~9 ms of audio per tick (~0.45x real time) and the
+        browser had no audible audio.  The read must ask for ~20 ms worth of
+        *2-byte* samples, rounded to read_sync's 512-byte rule.
+        """
+        eng, fake = self._engine()
+        self.assertTrue(eng.start())
+        self.assertTrue(wait_for(lambda: fake.reads >= 2))
+        eng.stop()
+        self.assertTrue(fake.read_sizes, "no device reads recorded")
+        self.assertTrue(all(n % 512 == 0 for n in fake.read_sizes), fake.read_sizes)
+        # librtlsdr async transfers are 64 KB = 32768 uint8 I/Q pairs (2 B per
+        # complex sample; 13.65 ms @ 2.4 MSPS).  Requesting 4 bytes/sample (int16)
+        # was the half-rate no-audio bug.
+        self.assertEqual(IQ_XFER_BYTES, 65536)
+        self.assertEqual(fake.read_sizes[0], IQ_XFER_BYTES)
+
     def test_worker_produces_48k_pcm_blocks(self):
         eng, fake = self._engine()
         self.assertTrue(eng.start())
         self.assertTrue(wait_for(lambda: eng.read_pcm() is not None), "no PCM")
         eng.stop()
 
-    def test_pcm_is_20ms_at_48k_after_warmup(self):
+    def test_pcm_is_48k_int16_at_the_block_rate_after_warmup(self):
         eng, fake = self._engine()
         self.assertTrue(eng.start())
         self.assertTrue(wait_for(lambda: fake.reads > 8))
         pcm = None
-        for _ in range(20):
+        for _ in range(40):
             pcm = eng.read_pcm()
-            if pcm and len(pcm) >= 1900:
+            if pcm and len(pcm) >= 1200:
                 break
         self.assertIsNotNone(pcm)
         self.assertEqual(len(pcm) % 2, 0)
+        # one 64 KB uint8 transfer = 32768 complex samples = 13.65 ms @ 2.4 MSPS
+        # -> ~654 samples (1308 B) of 48 kHz PCM
+        self.assertGreater(len(pcm), 1200)
         self.assertEqual(RX_RATE, 48000)
         eng.stop()
 

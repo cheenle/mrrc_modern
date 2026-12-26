@@ -24,19 +24,22 @@ from backends.rtlsdr import rtl
 
 
 def _rms_and_peak(dev, samples: int) -> tuple[float, int]:
-    # librtlsdr 的 read_sync 要求长度是 512 字节的倍数（否则当场返回 -1）：
-    # 72 000 样本 = 288 000 B 就落在非倍数上，2026-12-26 真机第一次跑撞到。
-    samples = max(128, int(samples) - (int(samples) % 128))
-    buf = (ctypes.c_short * (samples * 2))()
-    got = dev.read_sync(buf, samples * 4)
+    # librtlsdr 输出的是 **uint8** I/Q 对（每个复样本 2 字节），并且 read_sync
+    # 要求字节数是 512 的倍数（否则当场返回 -1）——所以把复样本数对齐到 256
+    # 的倍数。2026-12-26 曾按 int16（4 字节/样本）读，把 8bit 流误解成 int16，
+    # 报告里的 RMS/峰值全是假数（满幅噪声），据此写的"增益不响应"结论作废。
+    samples = max(256, int(samples) - (int(samples) % 256))
+    buf = (ctypes.c_ubyte * (samples * 2))()
+    got = dev.read_sync(buf, samples * 2)
     if got <= 0:
         return 0.0, 0
-    n = min(samples, got // 4) * 2
-    arr = np.frombuffer(buf, dtype=np.int16, count=n).astype(np.float64)
-    if arr.size == 0:
+    n = min(samples, got // 2) * 2
+    u8 = np.frombuffer(buf, dtype=np.uint8, count=n).astype(np.float64)
+    if u8.size == 0:
         return 0.0, 0
-    rms = float(np.sqrt(np.mean(arr * arr)) / 32768.0)
-    peak = int(np.max(np.abs(arr)))
+    v = (u8 - 127.5) / 127.5
+    rms = float(np.sqrt(np.mean(v * v)))
+    peak = int(round(float(np.max(np.abs(v))) * 32768.0))
     return rms, peak
 
 

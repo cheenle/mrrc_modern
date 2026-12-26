@@ -1,3 +1,24 @@
+## [镜像线 v1.29.41 · FP126] — 2026-12-26 — 修 RTL-SDR 没有声音：按无符号 8 bit I/Q 读取 + `rtlsdr_read_async` 异步读
+
+- **现场**：W103D 切到 `MRRC_RADIO_MODEL=rtlsdr` 后瀑布/调谐/S 表都动，但浏览器听不到声音。
+- **根因**：librtlsdr 输出 **无符号 8 bit I/Q 对**（每复样本 2 字节），而 `engine.py` 与
+  `_diag_rtlsdr.py` 按 int16（4 字节/样本）解码 → 每个 20 ms 读块实际是 40 ms 信号却只当
+  48k 复样本、且把 8bit 流硬当 int16（削顶噪声）→ RX 音频只有 ~0.45× 实时（日志
+  `RX loop shape: 9 ms of audio per tick`），浏览器抖动缓冲永远攒不够 → 无声。
+  次生问题：仅把 `read_sync` 放进 Python 读线程仍被 GIL 偷 ~25%（两次 20 ms 读之间 ~10 ms
+  空档 → 15 ms/tick）。
+- **修复**：`backends/rtlsdr/rtl.py` 绑定 `rtlsdr_read_async`/`rtlsdr_cancel_async`；
+  `engine.py` 读线程改用异步读（libusb C 线程，64 KB/块 = 13.65 ms @2.4 MSPS，回调入队），
+  DSP 线程消费；按 uint8 解码 `(u8 - 128) * 256` 喂 `Channelizer`；换频/换采样率清空 IQ 队列；
+  `_diag_rtlsdr.py` 改按 uint8 计算 RMS/峰值（并对齐 512 B 读长度）。
+- **验证（W103D，RTL2832U + FC0013）**：`RX loop shape: 50.0 ticks/s, 20 ms of audio per tick
+  (real-time)`；engine 单独实测 996 ms 音频/秒（73 块 × 13.7 ms）；`_diag_rtlsdr.py` 重跑
+  真实读数：14.27 MHz -20.5 dBFS / 7.074 MHz(direct sampling) -48.1 dBFS / 106.04 MHz -22.9 /
+  145.5 MHz -14.7（先前"接近满幅/恒定 DC"的结论作废，已在 `docs/rtlsdr_backend.md` §9.1
+  更正）。测试：`tests/rtlsdr_fakes.py` 改为真实 uint8 I/Q 流（旧 int16 假设备掩盖了 2 字节
+  格式），新增 "读块按 2 B/复样本" 与 "_diag_rtlsdr 按 uint8 解码" 回归。
+- **交付**：热修包 1.29.41（requires 1.29.39，含 rtlsdr 后端全部文件与 `_diag_rtlsdr.py`）与整包。
+
 ## [镜像线 v1.29.40 · FP125] — 2026-12-26 — RTL-SDR 只收电台后端（`rtlsdr`，AD-047）
 
 - **新后端** `backends/rtlsdr/`：`MRRC_RADIO_MODEL=rtlsdr` 后，主控制页把插在盒子上的

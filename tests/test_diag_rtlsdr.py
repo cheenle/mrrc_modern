@@ -54,6 +54,24 @@ class RmsReadTests(unittest.TestCase):
         self.assertEqual(dev.nbytes % 512, 0)
         self.assertGreater(dev.nbytes, 0)
 
+    def test_rms_decodes_unsigned_8bit_iq_not_int16(self):
+        import ctypes
+        class _Dev:
+            def __init__(self, fill):
+                self.fill = fill
+            def read_sync(self, buf, nbytes):
+                ctypes.memset(buf, self.fill, int(nbytes))
+                return int(nbytes)
+        # 128 = zero level in librtlsdr's uint8 I/Q stream -> silence, not a
+        # full-scale tone (the old int16 reading reported -4 dBFS here).
+        rms0, peak0 = diag._rms_and_peak(_Dev(128), 4800)
+        self.assertLess(rms0, 0.01)
+        self.assertLess(peak0, 1000)
+        # 255 = +full scale -> rms ~1.0, peak ~32768
+        rms1, peak1 = diag._rms_and_peak(_Dev(255), 4800)
+        self.assertGreater(rms1, 0.99)
+        self.assertGreater(peak1, 32000)
+
 
 class ProbeWithFakeLibTests(unittest.TestCase):
     def test_probe_binds_the_library_before_listing_devices(self):

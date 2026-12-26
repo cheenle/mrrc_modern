@@ -93,9 +93,9 @@
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.95rem">
 <i class="fas fa-box" style="color: var(--scope-primary)"></i>
-<strong>盒子线 1.29.40 · FP125</strong>：新增 <strong>RTL-SDR 只收电台后端</strong>（<code>rtlsdr</code>，AD-047）—— 插在盒子上的 RTL2832U 当电台用（<code>MRRC_RADIO_MODEL=rtlsdr</code>）：850 bin 瀑布、S 表、调谐、LSB/USB/CW-U/AM/FM/WFM、0.96–2.88 MHz 五档 SPAN、RX 音频；<strong>只收</strong>，发射永久拒绝（<code>tx_gated</code> 恒真、PTT/TUNE 被拒）。server/setup/首启/连接设置新增 <code>usb</code> transport；打包加 <code>librtlsdr0</code>、<code>66-rtlsdr.rules</code> 与 DVB 黑名单；<code>_diag_rtlsdr.py</code> 只读体检，手册 <code>docs/rtlsdr_backend.md</code>（含 W103D 硬件验收：FC0013、106.04 MHz 收 FM、低于 13.5 MHz 无 RF 通路）。1.29.39 · FP124 是 Instrument Blue 配色统一；1.29.37 · FP122 加 ☰ 菜单 Theme 主题切换（Instrument Blue ↔ Amber）。
-<a href="../downloads/mrrc-modern-src-1.29.40.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">盒子源码包 →</a>
-<a href="../downloads/mrrc-modern-patch-1.29.40.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">热修包 →</a>
+<strong>盒子线 1.29.41 · FP126</strong>：修 RTL-SDR 没有声音 —— librtlsdr 输出无符号 8 bit I/Q 对（每复样本 2 字节），引擎误按 int16（4 字节/样本）解码，只拿到一半样本且是削顶噪声（约 0.45× 实时，浏览器抖动缓冲一直空）；现在按 uint8 解码，并改用 <code>rtlsdr_read_async</code>（libusb 线程读）+ 独立 DSP 线程，实测跑满实时（<code>RX loop shape … 20 ms of audio per tick</code>）。1.29.40 · FP125 新增 <strong>RTL-SDR 只收电台后端</strong>（<code>rtlsdr</code>，AD-047：850 bin 瀑布、S 表、调谐、RX 音频；发射永久拒绝）；1.29.39 · FP124 是 Instrument Blue 配色统一。
+<a href="../downloads/mrrc-modern-src-1.29.41.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">盒子源码包 →</a>
+<a href="../downloads/mrrc-modern-patch-1.29.41.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">热修包 →</a>
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.98rem">
 <i class="fas fa-pen-nib" style="color: var(--scope-primary)"></i>

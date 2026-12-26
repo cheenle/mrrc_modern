@@ -134,3 +134,32 @@ sudo systemctl enable --now openwebrx     # 如果还要 OpenWebRX+
 - **两处真机才暴露的缺陷已修**（`aa6ebf76`）：`_diag_rtlsdr` 未先 `_bind` ctypes 原型
   （`rtlsdr_get_device_name` 返回 `c_int` → `AttributeError`）；`read_sync` 长度必须 512 B 倍数
   （72 000 样本 = 288 000 B 不是 → 全行 `-120 dBFS`）。
+
+### 9.1 更正：uint8 I/Q 读取 + 异步读（2026-12-26，1.29.41 · FP126）
+
+首轮验收后现场反馈"浏览器没有声音"。**根因**：librtlsdr 的 `read_sync`/`read_async` 输出的是
+**无符号 8 bit I/Q 对**（每个复样本 2 字节），当时 `engine.py` / `_diag_rtlsdr.py` 按 int16
+（4 字节/样本）解码 → 每个 20 ms 读块实际消费 40 ms 信号却只当 48k 复样本、把 8bit 流硬当
+int16（削顶噪声）→ RX 音频只有 ~0.45× 实时（日志 `RX loop shape: 9 ms of audio per tick`），
+浏览器抖动缓冲一直饿死 → 无声；上面的 `_diag_rtlsdr.py` RMS/峰值表也因此无效。
+
+**修复**（`backends/rtlsdr/{engine,rtl}.py`、`_diag_rtlsdr.py`）：
+- 按 uint8 I/Q 对读取（2 B/复样本，读长度向上对齐 512 B），转 int16：`(u8 - 128) * 256`；
+- 改用 `rtlsdr_read_async`（libusb C 线程传输，回调把 64 KB 块入队）+ DSP 工作线程消费。
+  只把 `read_sync` 放进 Python 线程仍会被 GIL 偷走 ~25%（两次读之间 ~10 ms 空档，实测只剩
+  15 ms/tick）；`rtlsdr_read_async` 才跑满实时。
+- 修复后实测（W103D，RTL2832U + FC0013）：日志
+  `RX loop shape: 50.0 ticks/s, 20 ms of audio per tick (real-time)`；engine 单独测量
+  **996 ms 音频 / 秒**（73 块 × 13.7 ms）。
+- `_diag_rtlsdr.py` 重跑（真实读数）：
+
+| 频率 Hz | 调谐 | direct sampling | RMS dBFS | peak |
+| --- | --- | --- | --- | --- |
+| 14270000 | ✓ | off | -20.5 | 21974 |
+| 7074000 | ✓ | on | -48.1 | 129 |
+| 106040000 | ✓ | off | -22.9 | 10923 |
+| 145500000 | ✓ | off | -14.7 | 25058 |
+
+- **更正首轮结论**：<13.5 MHz 时 FC0013 报 `no valid PLL combination found` 后切 direct
+  sampling，修复后读数是低电平（-48.1 dBFS），不是"近乎恒定 DC / 满幅"；"输入信号热到接近
+  满幅 / 增益不响应"的判据来自错误的 int16 解读，需另行复测后才能下结论。

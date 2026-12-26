@@ -37,6 +37,11 @@ DB_FLOOR, DB_CEIL = -100.0, -10.0
 S_METER_MIN_DBM, S_METER_MAX_DBM = -140.0, -20.0
 S_METER_DBFS_OFFSET = -20.0        # dBFS → dBm 的估计偏移（未校准）
 PCM_QUEUE_MAX = 12                 # ~240 ms；丢旧保新
+IQ_QUEUE_MAX = 32                  # reader→DSP 的 IQ 块队列（丢旧保新）
+# Async read_async transfers: 64 KB = 32768 uint8 I/Q pairs (13.65 ms @ 2.4 MSPS);
+# 4 URBs in flight bound the buffer latency at ~55 ms @ 2.4 MSPS.
+IQ_XFER_BUFS = 4
+IQ_XFER_BYTES = 65536
 DEFAULT_CENTER_HZ = 14_270_000     # 20m（FC0013 的 tuner 13.5 MHz 以上才锁得上）
 CMD_TIMEOUT_S = 1.5
 
@@ -74,6 +79,13 @@ class RTLSDRService:
         self._cmds: "queue.Queue[tuple[str, tuple, Optional[dict]]]" = queue.Queue()
         self._pcm: deque[bytes] = deque(maxlen=PCM_QUEUE_MAX)
         self._pcm_lock = threading.Lock()
+        # 设备读线程（只做阻塞的 read_sync）→ DSP 工作线程；读与解调必须分开：
+        # 同线程里 read(20 ms) + demod(6 ms) 会把 IQ 流偷走 ~25%（W103D 实测
+        # 15 ms 音频 / 20 ms tick，2026-12-26）。
+        self._iq: "queue.Queue[bytes]" = queue.Queue(maxsize=IQ_QUEUE_MAX)
+        self._reader: Optional[threading.Thread] = None
+        self._reader_running = False
+        self._reader_error = ""
         self._snap = Snapshot()
         self._snap_lock = threading.Lock()
         self._hz = DEFAULT_CENTER_HZ
@@ -171,6 +183,12 @@ class RTLSDRService:
         self._dev = dev
         self._connected = True
         self._running = True
+        self._reader_error = ""
+        self._drain_iq()
+        self._reader_running = True
+        self._reader = threading.Thread(target=self._reader_loop, name="rtlsdr-reader",
+                                        daemon=True)
+        self._reader.start()
         self._thread = threading.Thread(target=self._worker, name="rtlsdr-worker",
                                         daemon=True)
         self._thread.start()
@@ -218,8 +236,24 @@ class RTLSDRService:
             (f"{self._gain_tenths / 10:.1f} dB" if self._manual_gain else "auto"),
             self._hz, "on" if self._in_direct else "off")
 
+    def _stop_reader(self, timeout: float = 2.0) -> None:
+        """Stop the reader thread (cancel a blocking read_async first)."""
+        self._reader_running = False
+        r = self._reader
+        if r is None or not r.is_alive():
+            return
+        dev = self._dev
+        if dev is not None and hasattr(dev, "cancel_async"):
+            try:
+                dev.cancel_async()
+            except Exception:                    # noqa: BLE001
+                pass
+        r.join(timeout=timeout)
+
     def stop(self) -> None:
         self._running = False
+        self._stop_reader()
+        self._reader = None
         t = self._thread
         if t is not None and t.is_alive():
             t.join(timeout=3.0)
@@ -230,30 +264,113 @@ class RTLSDRService:
         self._connected = False
         self._publish_snapshot()
 
-    # ── 工作线程 ────────────────────────────────────────────────
+    # ── 线程：设备读线程 + DSP 工作线程 ─────────────────────────
+    @staticmethod
+    def _block_bytes(fs: int) -> int:
+        """一个 20 ms 读块的字节数。
+
+        librtlsdr 输出 **无符号 8 bit** I/Q 对：每个复样本 2 字节（不是 4）。
+        read_sync 还要求字节数是 512 的倍数（W103D 实测非倍数当场返回 -1），
+        所以向上取整：2.4 MSPS 的 20 ms = 96000 B → 96256 B（20.05 ms）。
+        """
+        samples = max(1, int(fs * BLOCK_MS / 1000))
+        nbytes = samples * 2
+        if nbytes % 512:
+            nbytes += 512 - (nbytes % 512)
+        return nbytes
+
+    def _drain_iq(self) -> None:
+        try:
+            while True:
+                self._iq.get_nowait()
+        except queue.Empty:
+            pass
+
+    def _enqueue_iq(self, data: bytes) -> None:
+        while self._reader_running:
+            try:
+                self._iq.put_nowait(data)
+                return
+            except queue.Full:
+                # consumer fell behind: drop the oldest block, keep fresh
+                try:
+                    self._iq.get_nowait()
+                except queue.Empty:
+                    pass
+
+    def _reader_loop(self) -> None:
+        """设备读取 → 有界 IQ 队列（绝不在这里跑 DSP）。
+
+        真设备走 librtlsdr 的 ``rtlsdr_read_async``：USB 传输在 libusb 的 C 线程
+        里跑，每块只回调一次 Python（~14 ms 一块）。2026-12-26 实测：用 Python
+        线程包 ``read_sync`` 会被 GIL 抢走 ~25%（两次读之间固定多出 ~10 ms），
+        音频只有 15 ms / 20 ms tick；即使修好 uint8 格式，浏览器仍听到断续/无声。
+        假设备（没有 read_async）退回同步读循环，测试仍可跑。
+        """
+        dev = self._dev
+        if hasattr(dev, "read_async") and hasattr(dev, "cancel_async"):
+            try:
+                def _cb(buf, length, _ctx):
+                    if not (self._running and self._reader_running):
+                        return
+                    self._enqueue_iq(ctypes.string_at(buf, int(length)))
+
+                rc = dev.read_async(_cb, None, IQ_XFER_BUFS, IQ_XFER_BYTES)
+                if rc != 0 and self._running and not self._reader_error:
+                    self._reader_error = "device read failed (unplugged?)"
+                    logger.warning("RTLSDR read_async ended with %s — marking disconnected", rc)
+            except Exception as exc:             # noqa: BLE001
+                self._reader_error = f"reader failed: {exc}"
+                logger.exception("RTLSDR reader failed")
+            finally:
+                self._reader_running = False
+            return
+        # fallback (fakes / devices without async): blocking read_sync loop
+        bufs: dict[int, object] = {}
+        try:
+            while self._running and self._reader_running:
+                nbytes = self._block_bytes(int(self._fs))
+                raw = bufs.get(nbytes)
+                if raw is None:
+                    raw = (ctypes.c_ubyte * nbytes)()
+                    bufs[nbytes] = raw
+                got = dev.read_sync(raw, nbytes)
+                if got < 0:
+                    self._reader_error = "device read failed (unplugged?)"
+                    logger.warning("RTLSDR read failed — marking disconnected")
+                    break
+                if got == 0:
+                    continue
+                self._enqueue_iq(bytes(raw[:got]))
+        except Exception as exc:                 # noqa: BLE001
+            self._reader_error = f"reader failed: {exc}"
+            logger.exception("RTLSDR reader failed")
+        finally:
+            self._reader_running = False
+
     def _worker(self) -> None:
         dev = self._dev
-        bufs: dict[int, object] = {}
         try:
             next_spec = 0.0
             while self._running:
                 self._drain_commands()
                 if not self._running:
                     break
-                block_samples = max(1, int(self._fs * BLOCK_MS / 1000))
-                raw = bufs.get(block_samples)
-                if raw is None:
-                    raw = (ctypes.c_short * (block_samples * 2))()
-                    bufs[block_samples] = raw
-                got = dev.read_sync(raw, block_samples * 4)
-                if got < 0:
-                    self._last_error = "device read failed (unplugged?)"
-                    logger.warning("RTLSDR read failed — marking disconnected")
-                    break
-                if got == 0:
+                try:
+                    data = self._iq.get(timeout=0.05)
+                except queue.Empty:
+                    if not self._reader_running:
+                        if self._reader_error:
+                            self._last_error = self._reader_error
+                        break
                     continue
-                nsamp = min(block_samples, got // 4)
-                iq = np.frombuffer(raw, dtype=np.int16, count=nsamp * 2).copy()
+                nsamp = len(data) // 2
+                if nsamp <= 0:
+                    continue
+                u8 = np.frombuffer(data, dtype=np.uint8, count=nsamp * 2)
+                # centre 128 -> 0, full scale 127 -> 32512 (fits int16);
+                # the shared Channelizer expects int16 interleaved I/Q /32768.
+                iq = (u8.astype(np.int16) - 128) * 256
                 now = time.monotonic()
                 if now >= next_spec:
                     next_spec = now + SPECTRUM_EVERY_S
@@ -263,6 +380,8 @@ class RTLSDRService:
             self._last_error = f"worker failed: {exc}"
             logger.exception("RTLSDR worker failed")
         finally:
+            if self._reader is not threading.current_thread():
+                self._stop_reader(timeout=1.5)
             try:
                 dev.close()
             except Exception:                    # noqa: BLE001
@@ -323,6 +442,7 @@ class RTLSDRService:
         self._hz = int(hz)
         if self._cz is not None:                 # 重设通道 = 复位滤波器历史
             self._cz.set_channel(0, 0.0, int(self._mode), float(self._bw))
+        self._drain_iq()
         self.clear_pcm()
         self._publish_snapshot()
         return True
@@ -379,6 +499,7 @@ class RTLSDRService:
             logger.warning("RTLSDR sample rate %s unusable: %s", fs, exc)
             return False
         self._fs = int(fs)
+        self._drain_iq()
         self.clear_pcm()
         self._publish_snapshot()
         return True

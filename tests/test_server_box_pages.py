@@ -365,7 +365,7 @@ class UnverifiedTxCardTests(unittest.TestCase):
         self.assertEqual(keys, {"ic705", "ic7610", "ic7760", "ftdx10",
                                 "ftdx101d", "ftdx101mp", "ftx1", "ft891",
                                 "g7250", "g90", "sunsdr2dx", "flex",
-                                "ts590", "ts450"})
+                                "ts590", "ts450", "rtlsdr"})
         self.assertNotIn("ft710", keys)
         self.assertNotIn("ft991a", keys)
 

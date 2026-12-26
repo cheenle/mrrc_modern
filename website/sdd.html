@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">Overview</a></li>
-          <li><a href="#updates">V3.51</a></li>
+          <li><a href="#updates">V3.52</a></li>
           <li><a href="#chapters">Chapters</a></li>
           <li><a href="#decisions">AD Index</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.51 · 2026-12-22</span>
+          <span>SDD V3.52 · 2026-12-26</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient"
@@ -113,11 +113,11 @@
             </tr>
             <tr>
               <td>Version</td>
-              <td>V3.51</td>
+              <td>V3.52</td>
             </tr>
             <tr>
               <td>Baseline Date</td>
-              <td>2026-12-22</td>
+              <td>2026-12-26</td>
             </tr>
             <tr>
               <td>Runtime</td>
@@ -146,6 +146,19 @@
           <h2 class="section-title">What's New</h2>
         </div>
         <div class="features-grid">
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
+            <h3>RTL-SDR Receive-only Radio Backend <small>(V3.52)</small></h3>
+            <p>
+              An RTL-SDR dongle on the box becomes a receive-only MRRC radio
+              backend (<code>rtlsdr</code>): waterfall, S-meter, tuning, modes
+              and RX audio in the main control page and the mobile apps, with
+              transmit permanently gated. The device runs through
+              <code>librtlsdr</code> via ctypes and the shared <code>sdr_dsp</code>
+              channelizer; <code>transport "usb"</code> needs no serial port.
+            </p>
+            <p class="feature-metric">AD-047 · offline implementation · W103D acceptance pending</p>
+          </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-box-open"></i></div>
             <h3>Desktop Installers and Box Images Catch Up <small>(V3.51)</small></h3>
@@ -573,7 +586,7 @@
       <div class="container">
         <div class="section-header">
           <span class="section-label">Architecture Decisions</span>
-          <h2 class="section-title">AD-001 ... AD-046</h2>
+          <h2 class="section-title">AD-001 ... AD-047</h2>
         </div>
         <div class="tech-stack">
           <span class="tech-tag">AD-001 FastAPI/Uvicorn</span>
@@ -630,6 +643,7 @@
           <span class="tech-tag">AD-044 Box-Side Watch Flashing</span>
           <span class="tech-tag">AD-045 Kenwood ASCII-CAT Family</span>
           <span class="tech-tag">AD-046 P2P Direct Link</span>
+          <span class="tech-tag">AD-047 RTL-SDR Receive-only Backend</span>
         </div>
       </div>
     </section>

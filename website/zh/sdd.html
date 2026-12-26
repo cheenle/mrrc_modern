@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">总览</a></li>
-          <li><a href="#updates">V3.51 更新</a></li>
+          <li><a href="#updates">V3.52 更新</a></li>
           <li><a href="#chapters">章节目录</a></li>
           <li><a href="#decisions">AD 索引</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.51 · 2026-12-22</span>
+          <span>SDD V3.52 · 2026-12-26</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient">软件设计说明书</span>
@@ -110,11 +110,11 @@
             </tr>
             <tr>
               <td>版本</td>
-              <td>V3.51</td>
+              <td>V3.52</td>
             </tr>
             <tr>
               <td>基线日期</td>
-              <td>2026-12-22</td>
+              <td>2026-12-26</td>
             </tr>
             <tr>
               <td>后端运行时</td>
@@ -143,6 +143,17 @@
           <h2 class="section-title">最新更新</h2>
         </div>
         <div class="features-grid">
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
+            <h3>RTL-SDR 只收电台后端 <small>（V3.52）</small></h3>
+            <p>
+              插在盒子上的 RTL-SDR 变成一台只收的 MRRC 电台后端（<code>rtlsdr</code>）：
+              主控制页与手机端照常有瀑布、S 表、调谐、模式/带宽与 RX 音频，发射永久关闭。
+              设备经 ctypes 驱动 <code>librtlsdr</code>，解调复用 <code>sdr_dsp</code>；
+              <code>transport "usb"</code> 既不要串口也不要 host。
+            </p>
+            <p class="feature-metric">AD-047 · 离线实现 · W103D 硬件验收待做</p>
+          </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-box-open"></i></div>
             <h3>桌面安装包与盒子镜像全面追平 <small>（V3.51）</small></h3>
@@ -511,7 +522,7 @@
       <div class="container">
         <div class="section-header">
           <span class="section-label">架构决策</span>
-          <h2 class="section-title">AD-001 ... AD-046</h2>
+          <h2 class="section-title">AD-001 ... AD-047</h2>
         </div>
         <div class="tech-stack">
           <span class="tech-tag">AD-001 FastAPI/Uvicorn</span>
@@ -560,6 +571,7 @@
           <span class="tech-tag">AD-044 盒子代刷 Watch</span>
           <span class="tech-tag">AD-045 Kenwood ASCII-CAT 家族</span>
           <span class="tech-tag">AD-046 盒子侧 P2P 直连</span>
+          <span class="tech-tag">AD-047 RTL-SDR 只收电台后端</span>
         </div>
       </div>
     </section>

@@ -123,6 +123,12 @@
 </thead>
 <tbody>
 <tr>
+<td>SDD V3.52</td>
+<td>2026-12-26</td>
+<td>pi</td>
+<td><strong>新增 RTL-SDR 只收电台后端（<code class="scope-code">rtlsdr</code>，AD-047）—— 离线实现，W103D 硬件验收待做，发射永久关（<code class="scope-code">tx_gated=True</code> 无条件）。</strong> 新包 <code class="scope-code">backends/rtlsdr/</code>：<code class="scope-code">rtl.py</code>（ctypes→<code class="scope-code">librtlsdr.so.0</code>，无 C shim；增益档、SPAN 阶梯 0.96/1.44/1.92/2.4/2.88 MHz、<code class="scope-code">tune_center</code> 直采时序）、<code class="scope-code">engine.py</code>（单工作线程：<code class="scope-code">read_sync</code> → 8192 点 FFT 850-bin 快照 + <code class="scope-code">sdr_dsp</code> 单通道解调 → 48 kHz PCM 队列；pre-AGC 通带功率做 S 表/静噪）、<code class="scope-code">audio.py</code>（AudioHandler 同形，<code class="scope-code">tx_audio_available=False</code>）、<code class="scope-code">scope.py</code>（<code class="scope-code">keeps_running()→True</code>）、<code class="scope-code">backend.py</code>（<code class="scope-code">RTLSDRController</code>+<code class="scope-code">RTLSDRBackend</code>，模式 LSB/USB/CW-U/AM/FM/WFM、AM/FM/WFM 固定带宽、波段 160m…70cm+FM 广播+航空+1090、<code class="scope-code">unverified_meters=("s_meter",)</code>）。<code class="scope-code">model_connection("rtlsdr")={"transport":"usb"}</code> —— server/setup/first_run/连接设置把 usb 当「无串口无 host」。打包：<code class="scope-code">librtlsdr0</code>、<code class="scope-code">66-rtlsdr.rules</code>、<code class="scope-code">mrrc-rtlsdr.conf</code>（blacklist DVB）、<code class="scope-code">libsdr_dsp.so</code> 移出 <code class="scope-code">MRRC_SDR</code> 门。测试：<code class="scope-code">test_rtlsdr_rtl</code> 13、<code class="scope-code">test_rtlsdr_engine</code> 18、<code class="scope-code">test_rtlsdr_audio</code> 8、<code class="scope-code">test_rtlsdr_scope</code> 8、<code class="scope-code">test_rtlsdr_config</code> 4、<code class="scope-code">test_rtlsdr_backend</code> 16、<code class="scope-code">test_rtlsdr_registration</code> 4、<code class="scope-code">test_rtlsdr_transport</code> 8、<code class="scope-code">test_rtlsdr_packaging</code> 4、<code class="scope-code">test_diag_rtlsdr</code> 3；<code class="scope-code">_diag_rtlsdr.py</code> 只读体检。设计 spec 2026-12-26-rtlsdr-backend-design.md；计划 2026-12-26-rtlsdr-backend.md。</td>
+</tr>
+<tr>
 <td>SDD V3.51</td>
 <td>2026-12-22</td>
 <td>pi</td>
@@ -1391,6 +1397,10 @@ SDD V2.15 | 2026-07-31 | Codex | <strong>Windows TX end-to-end audit and diagnos
 <td>P2P direct link (UPnP IPv4 / public IPv6, per-instance certificate, instant relay fallback)</td>
 </tr>
 <tr>
+<td>AD-047</td>
+<td>RTL-SDR receive-only radio backend (<code class="scope-code">rtlsdr</code>, usb transport, RX-only hard semantic)</td>
+</tr>
+<tr>
 <td>AD-034</td>
 <td>G7250 over the LAN (Icom RS-BA1): three UDP streams on three sockets (control 50001 / CI-V 50002 / audio 50003) with the local ports announced before the stream request; <code class="scope-code">transport.py</code> wraps the tunnel as a serial-port lookalike so <code class="scope-code">CivController</code> is unchanged; <code class="scope-code">MRRC_G7250_NET=1</code> moves CAT + spectrum + audio together, falling back to serial with the reason in the log. Five byte-level facts measured on the field unit (type byte 0x00, 16-bit big-endian status ports, token at 0x1C little-endian, per-stream sessions, repeated tunnel-open)</td>
 </tr>
@@ -1411,7 +1421,7 @@ SDD V2.15 | 2026-07-31 | Codex | <strong>Windows TX end-to-end audit and diagnos
 <footer class="scope-footer" style="margin-top: 0;">
     <div class="container">
         <div class="footer-bottom">
-            <p>&copy; 2026 MRRC Modern Project · V3.51 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
+            <p>&copy; 2026 MRRC Modern Project · V3.52 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
         </div>
     </div>
 </footer>

@@ -198,6 +198,13 @@ a = Analysis(
         "backends.kenwood.backend",
         "backends.kenwood.cat_core",
         "backends.kenwood.kenwood_profiles",
+        # RTL-SDR receive-only radio backend (design 2026-12-26).
+        "backends.rtlsdr",
+        "backends.rtlsdr.audio",
+        "backends.rtlsdr.backend",
+        "backends.rtlsdr.engine",
+        "backends.rtlsdr.rtl",
+        "backends.rtlsdr.scope",
         "backends.yaesu",
         "backends.yaesu.backend",
         "backends.yaesu.cat_core",

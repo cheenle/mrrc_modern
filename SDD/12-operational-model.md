@@ -36,6 +36,7 @@ The application process orchestrates these workers but does not share their devi
 | `g7250` | USB CI-V with address discovery; `MRRC_G7250_NET=1` selects RS-BA1 control/CI-V/scope | USB or 16 kHz network RX→48 kHz; network CAT still delegates TX to sound card | Unverified, TX-gated; old raw-IQ path removed |
 | `sunsdr2dx` | Native UDP 50001/50002, IQ FFT and telemetry | Native DSP 48 kHz RX/TX | Basic field evidence but `VERIFIED=False`, TX-gated |
 | `flex` | SmartSDR TCP 4992 + VITA UDP, discovery or `MRRC_FLEX_HOST`, owned pan/slice FFT | 24 kHz float stereo network RX→48 kHz; 24 kHz Opus TX adapter | FLEX-6600 RX field evidence; `VERIFIED=False`, TX-gated |
+| `rtlsdr` | RTL2832U via `librtlsdr.so.0` (ctypes); demod + 850-bin FFT from the shared `sdr_dsp` in one worker thread; SPAN ladder = sample rate | 48 kHz int16 RX from the engine's PCM queue; TX refused (`tx_audio_available=False`) | `transport="usb"` (no serial port, no host); `VERIFIED=False`, `tx_gated=True` permanently (no transmitter); S-meter unverified |
 
 `backends.known_models()` is the validation source for server, launcher and box profiles. `model_connection()` chooses serial versus host fields and supplies the correct host attribute for setup/startup logs. Saving a different model writes the selected model's own host value, clears inappropriate serial state and performs read-back before restart.
 
@@ -71,6 +72,11 @@ The application process orchestrates these workers but does not share their devi
 | `MRRC_FLEX_HOST` | Empty = UDP discovery | SmartSDR radio address |
 | `MRRC_FLEX_RX_ANT` | Empty | Reapply operator RX antenna after radio reconnect/session reset |
 | `MRRC_FLEX_SPECTRUM_FPS` | `15` | Allowed 5/10/15/20/30 emit rate |
+| `MRRC_RTLSDR_SAMPLE_RATE` | `2400000` | Initial sample rate = SPAN; must be one of 960000/1440000/1920000/2400000/2880000 |
+| `MRRC_RTLSDR_GAIN_DB` | Empty = auto gain | Manual tuner gain at the nearest valid step from `rtlsdr_get_tuner_gains` |
+| `MRRC_RTLSDR_PPM` | `0` | Frequency correction (`rtlsdr_set_freq_correction`) |
+| `MRRC_RTLSDR_DIRECT_SAMPLING` | `auto` | `auto` (switch to Q branch when the tuner PLL refuses) / `off` / `i` / `q` |
+| `MRRC_RTLSDR_DEVICE` | Empty = first device | Index or serial number (`rtlsdr_get_device_usb_strings`) |
 | `MRRC_ALLOW_UNVERIFIED_TX` | Off | Global opt-in for eligible unverified backends; backend-specific prohibitions still win |
 | `MRRC_REMOTE_SESSION_TX_HEARTBEAT_S` | `0` = off | TX-phase liveness gate for heartbeat-capable sessions |
 | `MRRC_PTT_MAX_TX_SECONDS` | `0` = off | Independent maximum continuous TX watchdog |
@@ -88,6 +94,7 @@ Applicable legacy `FT710_*` aliases remain supported with `MRRC_*` taking preced
 | Icom serial | `MRRC_RADIO_MODEL=ic7300 MRRC_SERIAL_PORT=/dev/... MRRC_BAUD_RATE=115200 python server.py` |
 | SunSDR | `MRRC_RADIO_MODEL=sunsdr2dx MRRC_SUNSDR_HOST=radio.local python server.py` |
 | Flex | `MRRC_RADIO_MODEL=flex MRRC_FLEX_HOST=radio.local python server.py` (host may be omitted for discovery) |
+| RTL-SDR | `MRRC_RADIO_MODEL=rtlsdr python server.py` (requires `librtlsdr0`; device 0 unless `MRRC_RTLSDR_DEVICE`) |
 | Script service | `./start.sh`, `./stop.sh` where the source deployment uses PID-based management |
 | Installed service | Platform launcher or systemd unit; do not start a second copy against exclusive devices |
 | Change backend | Use connection settings or `mrrc-radio use <model>` on the box; verify saved endpoint and restart |

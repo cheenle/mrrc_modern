@@ -1,3 +1,21 @@
+## [Unreleased] — 2026-12-26 — RTL-SDR 只收电台后端（`rtlsdr`，AD-047）
+
+- **新后端** `backends/rtlsdr/`：`MRRC_RADIO_MODEL=rtlsdr` 后，主控制页把插在盒子上的
+  RTL-SDR（RTL2832U）当电台用 —— 瀑布（850 bin）、S 表、调谐、模式/带宽、RX 音频。
+  **只收**：`tx_gated` 恒真、PTT/TUNE 永远拒绝、`tx_audio_available=False`。
+- `rtl.py`（ctypes → `librtlsdr.so.0`，十来个扁平函数，无 C shim）、`engine.py`（一个工作
+  线程：`read_sync` → 8192 点 FFT → `sdr_dsp` 单通道解调 → 48 kHz PCM 队列；pre-AGC 通带
+  功率做 S 表/静噪）、`audio.py`、`scope.py`（`keeps_running()→True`）、`backend.py`。
+  SPAN = 采样率阶梯 0.96/1.44/1.92/2.4/2.88 MHz。模式 LSB/USB/CW-U/AM/FM/WFM。
+- `model_connection("rtlsdr") = {"transport": "usb"}`：server / `/api/setup` / first_run /
+  连接设置对话框把 usb 当「无串口无 host」；连接设置机型下拉新增 RTL-SDR。
+- 打包：`librtlsdr0` 进 `packages.txt`；服务层与 `mrrc_update.sh` 写 `66-rtlsdr.rules`
+  （0bda:2832/2838 0666）与 `mrrc-rtlsdr.conf`（blacklist DVB）；`libsdr_dsp.so` 的构建
+  移出 `MRRC_SDR` 门（SDRplay 厂商栈仍被 `MRRC_SDR=off` 挡住）。
+- `_diag_rtlsdr.py` 只读体检；`docs/rtlsdr_backend.md` 操作手册；SDD AD-047 / V3.52。
+- 已知硬件限制（盒子 `w103d.vlsc.net` 的 FC0013）：增益不响应、tuner ≥13.5 MHz、
+  direct sampling 未引出（160m–15m 只有噪底）。
+
 ## [镜像线 v1.29.39 · FP124] — 2026-12-25 — Instrument Blue 配色统一：底栏按键 / 滑块 / 仪表条全部跟主题令牌
 
 - **改动**（默认 Instrument Blue；Amber（旧）主题经令牌覆盖保持原配色）：

@@ -190,6 +190,12 @@ Exclusive workers (only when their feature is active)
 <td>24 kHz float stereo network RX→48 kHz; 24 kHz Opus TX adapter</td>
 <td>FLEX-6600 RX field evidence; <code class="scope-code">VERIFIED=False</code>, TX-gated</td>
 </tr>
+<tr>
+<td><code class="scope-code">rtlsdr</code></td>
+<td>RTL2832U via <code class="scope-code">librtlsdr.so.0</code> (ctypes); demod + 850-bin FFT from the shared <code class="scope-code">sdr_dsp</code> in one worker thread; SPAN ladder = sample rate</td>
+<td>48 kHz int16 RX from the engine’s PCM queue; TX refused (<code class="scope-code">tx_audio_available=False</code>)</td>
+<td><code class="scope-code">transport="usb"</code> (no serial port, no host); <code class="scope-code">VERIFIED=False</code>, <code class="scope-code">tx_gated=True</code> permanently (no transmitter); S-meter unverified</td>
+</tr>
 </tbody>
 </table>
 <p><code class="scope-code">backends.known_models()</code> is the validation source for server, launcher and box profiles. <code class="scope-code">model_connection()</code> chooses serial versus host fields and supplies the correct host attribute for setup/startup logs. Saving a different model writes the selected model’s own host value, clears inappropriate serial state and performs read-back before restart.</p>
@@ -349,6 +355,31 @@ Exclusive workers (only when their feature is active)
 <td>Allowed 5/10/15/20/30 emit rate</td>
 </tr>
 <tr>
+<td><code class="scope-code">MRRC_RTLSDR_SAMPLE_RATE</code></td>
+<td><code class="scope-code">2400000</code></td>
+<td>Initial sample rate = SPAN; must be one of 960000/1440000/1920000/2400000/2880000</td>
+</tr>
+<tr>
+<td><code class="scope-code">MRRC_RTLSDR_GAIN_DB</code></td>
+<td>Empty = auto gain</td>
+<td>Manual tuner gain at the nearest valid step from <code class="scope-code">rtlsdr_get_tuner_gains</code></td>
+</tr>
+<tr>
+<td><code class="scope-code">MRRC_RTLSDR_PPM</code></td>
+<td><code class="scope-code">0</code></td>
+<td>Frequency correction (<code class="scope-code">rtlsdr_set_freq_correction</code>)</td>
+</tr>
+<tr>
+<td><code class="scope-code">MRRC_RTLSDR_DIRECT_SAMPLING</code></td>
+<td><code class="scope-code">auto</code></td>
+<td><code class="scope-code">auto</code> (switch to Q branch when the tuner PLL refuses) / <code class="scope-code">off</code> / <code class="scope-code">i</code> / <code class="scope-code">q</code></td>
+</tr>
+<tr>
+<td><code class="scope-code">MRRC_RTLSDR_DEVICE</code></td>
+<td>Empty = first device</td>
+<td>Index or serial number (<code class="scope-code">rtlsdr_get_device_usb_strings</code>)</td>
+</tr>
+<tr>
 <td><code class="scope-code">MRRC_ALLOW_UNVERIFIED_TX</code></td>
 <td>Off</td>
 <td>Global opt-in for eligible unverified backends; backend-specific prohibitions still win</td>
@@ -409,6 +440,10 @@ Exclusive workers (only when their feature is active)
 <tr>
 <td>Flex</td>
 <td><code class="scope-code">MRRC_RADIO_MODEL=flex MRRC_FLEX_HOST=radio.local python server.py</code> (host may be omitted for discovery)</td>
+</tr>
+<tr>
+<td>RTL-SDR</td>
+<td><code class="scope-code">MRRC_RADIO_MODEL=rtlsdr python server.py</code> (requires <code class="scope-code">librtlsdr0</code>; device 0 unless <code class="scope-code">MRRC_RTLSDR_DEVICE</code>)</td>
 </tr>
 <tr>
 <td>Script service</td>
@@ -573,7 +608,7 @@ Exclusive workers (only when their feature is active)
 <footer class="scope-footer" style="margin-top: 0;">
     <div class="container">
         <div class="footer-bottom">
-            <p>&copy; 2026 MRRC Modern Project · V3.51 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
+            <p>&copy; 2026 MRRC Modern Project · V3.52 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
         </div>
     </div>
 </footer>

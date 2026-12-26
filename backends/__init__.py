@@ -9,7 +9,8 @@ family "ftdx10", "ftdx101d", "ftdx101mp", "ftx1", "ft891" and "ft991a",
 and the Xiegu CI-V family "g7250" (G7250 — same CI-V core as the Icom
 family, own profile + LAN IQ scope) and "g90" (G90 — serial only, 19200,
 attenuator switch + 0x26 data mode), and "sunsdr2dx" (Expert Electronics
-SunSDR2 DX — native UDP backend, LAN audio + LAN IQ scope).
+SunSDR2 DX — native UDP backend, LAN audio + LAN IQ scope),
+and "rtlsdr" (RTL-SDR RTL2832U — receive-only USB SDR backend, transport "usb").
 """
 from __future__ import annotations
 
@@ -63,6 +64,10 @@ _BACKENDS = {
     # Unverified: TX gated behind MRRC_ALLOW_UNVERIFIED_TX.
     "ts590": ("backends.kenwood.backend", "TS590Backend"),
     "ts450": ("backends.kenwood.backend", "TS450Backend"),
+    # RTL-SDR (design 2026-12-26): a receive-only USB SDR radio (RTL2832U).
+    # No serial port, no network host — ``model_connection`` answers
+    # transport="usb".  Transmit is permanently gated (the device has none).
+    "rtlsdr": ("backends.rtlsdr.backend", "RTLSDRBackend"),
 }
 
 
@@ -109,6 +114,10 @@ def model_connection(model: str) -> dict:
         # radio is discovered from its UDP 4992 broadcast (design §8.2).
         return {"transport": "network", "host_required": True,
                 "host_optional": True, "host_attr": "FLEX_HOST"}
+    if key == "rtlsdr":
+        # USB SDR: no serial port and no host — the "usb" transport tells the
+        # server, the setup dialog and first_run not to ask for either.
+        return {"transport": "usb", "host_required": False}
     if key in SCU_LAN_MODELS:
         import config
         if bool(getattr(config, "SCU_LAN", False)):
@@ -141,7 +150,8 @@ def model_verification() -> dict:
             profile = xiegu_profile(key)
         elif module == "backends.kenwood.backend":
             profile = kenwood_profile(key)
-        elif module in ("backends.sunsdr.backend", "backends.flex.backend"):
+        elif module in ("backends.sunsdr.backend", "backends.flex.backend",
+                        "backends.rtlsdr.backend"):
             # No profile module on the native backends — the module itself
             # carries the display name and the verification flag.
             import importlib

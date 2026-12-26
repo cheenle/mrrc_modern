@@ -41,6 +41,7 @@ CONTROLLERS = (
     ("backends.kenwood.cat_core", "KenwoodCatController"),
     ("backends.flex.backend", "FlexController"),
     ("backends.sunsdr.backend", "SunSDR2DXController"),
+    ("backends.rtlsdr.backend", "RTLSDRController"),
 )
 
 #: Members used on paths that run for every model: connection state (health

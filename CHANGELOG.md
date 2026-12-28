@@ -1,4 +1,4 @@
-## [未发布] — 2026-12-28 — IC-705 现场反馈：WFM/DV 模式、遥控器 UV 调频与小米键位、S905X2 平台备忘
+## [镜像线 v1.29.43 · FP128] — 2026-12-28 — IC-705 现场反馈：WFM/DV 模式、遥控器 UV 调频与小米键位、S905X2 平台备忘
 
 - **现场**（反馈 PDF，IC-705 + MECOOL KM9 Pro S905X2 + 小米蓝牙语音遥控器，1.29.42）：
   1. IC-705 页面的模式循环里没有 WFM；刷 BI1BIF 增强固件后 DV 模式状态不同步；
@@ -20,12 +20,18 @@
   `docs/W103D_REMOTE_GUIDE.md` 同步按键表。
 - **打包/文档**：`mrrc-service-layer.sh` 加 `/etc/modules-load.d/mrrc-hid.conf`
   （`uhid`/`hidp`，早于 bluetoothd 加载，避免 `input-hog profile accept failed`）；
+  `stage-tree.sh` 排除仓库根的 `/*.mov`（`/*.mp4`、`/*.mkv`）—— 源码包不再把个人录屏带进去；
   新增 `docs/s905x2_boxes.md`（S905X2 KM9 Pro/X96-Max-2G 启动、DTB、MT7663S Wi-Fi 限制、
   小米 HOGP 前置条件），并登记到 `docs/DOCUMENT_INDEX.md` 与 `docs/hardware-matrix.md`。
 - **另**：反馈里「多台终端共用呼号需要后缀（BD1TX-1 / BD1TX-ICOM705）」属 Hub 侧呼号/
   入口设计，不在本仓本轮改动内。
 - **测试**：`test_local_ctl` +4、`test_icom_controls` +2；套件 5096 项 / 237 模块
   （仅 1 项既有失败：website `cloud-first-mile.html` 锚点，与本次无关）。
+- **交付**：整包 `mrrc-modern-src-1.29.43.tar.gz` **8,923,391 B** / SHA-256
+  `86bc2ba84678360f9f29655cf0012262afdbf59db397eeaca5ac9a2bc860b395`；热修
+  `mrrc-modern-patch-1.29.43.tar.gz` **49,284 B** / SHA-256
+  `8a5d8d25af88df555c909ee259ca7aef7784b0f8d39a07573ce921d1bb48818e`（requires 1.29.42；
+  `local_ctl.py`、`backends/ic7300/{backend,civ_profiles}.py`、`config.py`）。
 
 ## [镜像线 v1.29.42 · FP127] — 2026-12-26 — 修 RTL-SDR 瀑布/频谱「没有图」：FFT 按 dBFS 归一化 + 自适应噪声底
 

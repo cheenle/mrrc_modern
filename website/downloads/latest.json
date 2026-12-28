@@ -17,20 +17,20 @@
     "size": 105382383
   },
   "boxLine": {
-    "version": "1.29.42",
-    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.42.tar.gz",
-    "sha256": "6284c1aceaccc69d0f306c17be78290e40aa6848d0b100f272267b8c2fa04707",
-    "size": 8921819,
-    "fixpack": "FP127",
-    "notes": "修 RTL-SDR 瀑布/频谱没有图：FFT 归一化到 dBFS + 850 bin 功率平均 + 自适应噪声底（此前全 255）。",
+    "version": "1.29.43",
+    "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-src-1.29.43.tar.gz",
+    "sha256": "86bc2ba84678360f9f29655cf0012262afdbf59db397eeaca5ac9a2bc860b395",
+    "size": 8923391,
+    "fixpack": "FP128",
+    "notes": "IC-705 现场反馈：网页模式循环加 WFM/DV（CI-V DV 0x17）；遥控器 UV 波段内步进（不再跳 60 MHz/0.03 MHz）；小米键位表（▲▼ 调频、◀▶ 换波段、菜单切模式）。",
     "patch": {
-      "version": "1.29.42",
-      "fixpack": "FP127",
-      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.42.tar.gz",
-      "sha256": "6a4793f0c38d59fd36d5062aa58205f8117f4d083dd0c8cc22e15c8879045dd7",
-      "size": 8026,
-      "requires": "1.29.41",
-      "notes": "1.29.41 及以上可用这个 ~8 KB 小包：backends/rtlsdr/engine.py（FFT 归一化 + 自适应噪声底）。"
+      "version": "1.29.43",
+      "fixpack": "FP128",
+      "url": "https://www.vlsc.net/mrrc_modern/downloads/mrrc-modern-patch-1.29.43.tar.gz",
+      "sha256": "8a5d8d25af88df555c909ee259ca7aef7784b0f8d39a07573ce921d1bb48818e",
+      "size": 49284,
+      "requires": "1.29.42",
+      "notes": "1.29.42 及以上可用这个 ~49 KB 小包（local_ctl.py、backends/ic7300/{backend,civ_profiles}.py、config.py）：IC-705 WFM/DV 模式与 CI-V DV 0x17；遥控器 UV 波段内步进 + 小米键位（▲▼ 调频、◀▶ 换波段、菜单切模式）。"
     }
   }
 }

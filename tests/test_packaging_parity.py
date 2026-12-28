@@ -221,7 +221,11 @@ class ExclusionListTests(unittest.TestCase):
         (2026-11-25) holds the Passport firmware the box fetches from the site at
         flash time (AD-043): staging it would bake a 1.7 MB copy into every image
         that can only go stale, since the page downloads and SHA-verifies the
-        current one."""
+        current one.  ``/*.mov`` / ``/*.mp4`` / ``/*.mkv`` (2026-12-28): two
+        untracked screen recordings at the repo root (``13782.mov`` /
+        ``13804.mov``, 25 MB) inflated the FP128 source package from 8.9 MB to
+        34.5 MB — same class as ``/bp/``, and the rule is root-anchored so a
+        real video asset inside a package is unaffected."""
         expected = [
             ".git/", "venv/", ".venv*/", "dist/", "build/", "logs/", "certs/",
             "promo/", "FT710Mobile/", "FT710Android/", "website/", "tests/",
@@ -238,7 +242,8 @@ class ExclusionListTests(unittest.TestCase):
             "vendor/ftdi/*.zip", "/.ruff_cache/", "/dev_tools/", "/tools/",
             "/sunsdr/",
             "/support-out/", "/lib/", "/biome.json", "/build_mrrc_v1101.ps1",
-            "/*.md", "/*.pdf", "/*.jpg", "/*.JPG", "/*.PNG", "/*.m4a",
+            "/*.md", "/*.pdf", "/*.mov", "/*.mp4", "/*.mkv",
+            "/*.jpg", "/*.JPG", "/*.PNG", "/*.m4a",
             "/bp/", "/patches/",
             "/downloads/",
             "backends/sunsdr/vendor/*.dylib",

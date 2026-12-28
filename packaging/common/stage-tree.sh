@@ -96,6 +96,7 @@ rsync -a "$SRC/" "$DST/" \
 	--exclude "/sunsdr/" \
 	--exclude "/support-out/" --exclude "/lib/" --exclude "/biome.json" \
 	--exclude "/build_mrrc_v1101.ps1" --exclude "/*.md" --exclude "/*.pdf" \
+	--exclude "/*.mov" --exclude "/*.mp4" --exclude "/*.mkv" \
 	--exclude "/*.jpg" --exclude "/*.JPG" --exclude "/*.PNG" --exclude "/*.m4a" \
 	--exclude "/bp/" --exclude "/patches/" \
 	--exclude "/downloads/" \

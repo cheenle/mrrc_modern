@@ -103,9 +103,9 @@ succeeded — get this version. Details: <a href="guide.html#macos-安装与初�
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.95rem">
 <i class="fas fa-box" style="color: var(--scope-primary)"></i>
-<strong>Box line 1.29.42 · FP127</strong>: fixes the missing RTL-SDR spectrum and waterfall — the engine fed raw int16 counts to the FFT (power ~90 dB above dBFS, so every one of the 850 bins clamped to 255 and the S-meter sat at 255 too). It now normalizes to dBFS, averages power per display bin, and maps with an adaptive noise floor (20th percentile + 30 dB span). Measured on the W103D at 14.074 MHz USB: bytes 0 … ~15 mean … up to 195, S-meter 173. v1.29.41 · FP126 fixed silent RTL-SDR audio (uint8 I/Q + <code>rtlsdr_read_async</code>); v1.29.40 · FP125 added the receive-only RTL-SDR backend (<code>rtlsdr</code>, AD-047).
-<a href="downloads/mrrc-modern-src-1.29.42.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">box source package →</a>
-<a href="downloads/mrrc-modern-patch-1.29.42.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">hotfix patch →</a>
+<strong>Box line 1.29.43 · FP128</strong>: IC-705 field feedback — the web mode cycle now offers <code>WFM</code> and <code>DV</code> (CI-V mode bytes are hex: DV is 0x17, not 0x11; IC-7610 PSK is 0x12/0x13), and the Bluetooth remote steps inside the 4 m / 2 m / 70 cm bands instead of snapping to 60 MHz / 0.03 MHz (band edges + 500 MHz cap). The Xiaomi 2717:32b8 layout maps ▲▼ to tuning, ◀▶ to band switching and the menu key to mode. v1.29.42 · FP127 fixed the missing RTL-SDR spectrum (dBFS normalization + adaptive noise floor); v1.29.41 · FP126 fixed silent RTL-SDR audio.
+<a href="downloads/mrrc-modern-src-1.29.43.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">box source package →</a>
+<a href="downloads/mrrc-modern-patch-1.29.43.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">hotfix patch →</a>
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.98rem">
 <i class="fas fa-pen-nib" style="color: var(--scope-primary)"></i>

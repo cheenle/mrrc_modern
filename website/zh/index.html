@@ -93,9 +93,9 @@
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.95rem">
 <i class="fas fa-box" style="color: var(--scope-primary)"></i>
-<strong>盒子线 1.29.42 · FP127</strong>：修 RTL-SDR 频谱和瀑布「没有图」—— 引擎把 int16 原值直接做 FFT（功率比 dBFS 高约 90 dB，850 个 bin 全被钳成 255，S 表也恒 255）；现在归一到 dBFS、按组求平均功率，并用自适应噪声底（第 20 百分位 + 30 dB 窗）。W103D 14.074 MHz USB 实测：字节 0 … 均值 ~15 … 最高 195，S 表 173。1.29.41 · FP126 修了 RTL-SDR 无声（uint8 I/Q + <code>rtlsdr_read_async</code>）；1.29.40 · FP125 新增 <strong>RTL-SDR 只收电台后端</strong>（<code>rtlsdr</code>，AD-047）。
-<a href="../downloads/mrrc-modern-src-1.29.42.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">盒子源码包 →</a>
-<a href="../downloads/mrrc-modern-patch-1.29.42.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">热修包 →</a>
+<strong>盒子线 1.29.43 · FP128</strong>：IC-705 现场反馈修复 —— 网页模式循环加入 <code>WFM</code> 与 <code>DV</code>（CI-V 模式字节是十六进制：DV 是 0x17 不是 0x11；IC-7610 PSK 0x12/0x13）；蓝牙遥控器在 4 m / 2 m / 70 cm 波段内步进，不再被钳到 60 MHz / 0.03 MHz（补波段边缘 + 500 MHz 上限），小米 2717:32b8 键位表改为 ▲▼ 调频、◀▶ 换波段、菜单切模式。1.29.42 · FP127 修 RTL-SDR 瀑布没有图（dBFS 归一化 + 自适应噪声底）；1.29.41 · FP126 修 RTL-SDR 无声。
+<a href="../downloads/mrrc-modern-src-1.29.43.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">盒子源码包 →</a>
+<a href="../downloads/mrrc-modern-patch-1.29.43.tar.gz" style="font-size: 0.8rem; color: var(--scope-primary)">热修包 →</a>
 </p>
 <p style="margin: 0 0 0.6rem; font-size: 0.98rem">
 <i class="fas fa-pen-nib" style="color: var(--scope-primary)"></i>

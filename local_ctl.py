@@ -59,7 +59,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable, Iterator, Optional
+from typing import Any, Iterable, Iterator, Optional
 
 log = logging.getLogger("mrrc.localctl")
 
@@ -127,6 +127,19 @@ DEFAULT_KEYMAP: dict[str, str] = {
 #: 而小米那支的主页键是操作员 2026-11-14 亲自指定的 CQ。两支共用一个动作只能
 #: 牺牲一支，所以从 2026-12-11 起按型号各管各的。
 PROFILE_KEYMAPS: dict[str, dict[str, str]] = {
+    # 小米蓝牙语音遥控器 2 / 2 Pro（实测 2026-11-10，盒子 217）。
+    # 2026-12-28 按 IC-705 用户的现场反馈改键：上下调频、**左右换波段**、
+    # **菜单键切模式**；音量 ± 不动。此前左右是换步进档（没有屏幕、看不出
+    # 档位），菜单键切 VFO↔频道；而 UV 模式下上下键“换波段”不是本表的问题，
+    # 是 `band_span`/钳位只认识短波（见 `BAND_EDGES_HZ` 注释）。
+    "2717:32b8": {
+        "u:0x70050": "band_prev",  # ◀ 上一个波段（替代电视键的换波段）
+        "u:0x7004f": "band_next",  # ▶ 下一个波段
+        "k:105": "band_prev",      # ◀ 的键码回退（自动重复只带键码）
+        "k:106": "band_next",
+        "u:0x70065": "mode_next",  # 菜单 → 模式循环（MODE）
+        "k:127": "mode_next",      # 菜单键的键码回退（KEY_COMPOSE）
+    },
     # Chromecast with Google TV remote (实测 2026-12-11，盒子 217）。它的方向键与
     # 语音在**消费页**（`0xc004x`），默认表里的键盘页箭头对它一条都不生效。
     "18d1:9450": {
@@ -221,7 +234,20 @@ BAND_EDGES_HZ = (
     (24_890_000, 24_990_000),    # 12 m
     (28_000_000, 29_700_000),    # 10 m
     (50_000_000, 54_000_000),    # 6 m
+    # 这张表是**电台的调谐范围**，不是“短波表”：IC-705 的 4 m / 2 m / 70 cm
+    # 就在这些频率上。少了它们，145.500 MHz 按上下键会落进“不在任何波段”的
+    # 兜底分支，被 30 kHz–60 MHz 的钳位直接扔到 60 MHz 或 0.03 MHz
+    # （2026-12-28 现场：UV 模式方向键“直接换波段”）。
+    (70_000_000, 70_500_000),    # 4 m
+    (144_000_000, 148_000_000),  # 2 m
+    (430_000_000, 440_000_000),  # 70 cm
 )
+
+#: 遥控器的调谐范围（数字输入的上限与不在任何波段时的步进钳位）。60 MHz
+#: 只够 HF+6 m；IC-705 的 2 m/70 cm 在 144/430 MHz（整机接收上限 470 MHz）。
+#: 数字键最多 6 位 kHz（999.999 MHz），钳位留在 500 MHz —— 再往上电台也不收。
+TUNING_MIN_HZ = 30_000
+TUNING_MAX_HZ = 500_000_000
 
 #: Where 频道 +/− lands.  Fixed spots, not "the same relative offset in the next
 #: band": the remote has no display, so a landing point that depends on where
@@ -411,7 +437,7 @@ class NumericEntry:
             hz = int(digits) * 1000          # kHz on the remote, Hz on the wire
         except ValueError:                   # the buffer only ever holds 0-9
             return None
-        if hz < 100_000 or hz > 60_000_000:
+        if hz < 100_000 or hz > TUNING_MAX_HZ:
             return None
         return hz
 
@@ -421,7 +447,7 @@ def band_span(freq_hz: int) -> tuple[int, int]:
     for low, high in BAND_EDGES_HZ:
         if low <= freq_hz <= high:
             return low, high
-    return 30_000, 60_000_000
+    return TUNING_MIN_HZ, TUNING_MAX_HZ
 
 
 def clamp_step(index: int) -> int:
@@ -438,7 +464,7 @@ def step_freq(freq_hz: int, step_hz: int, up: bool) -> int:
         if target < low:
             return high
         return target
-    return max(30_000, min(60_000_000, target))
+    return max(TUNING_MIN_HZ, min(TUNING_MAX_HZ, target))
 
 
 def next_channel(freq_hz: int, up: bool, presets=None):
@@ -660,9 +686,12 @@ class Controller:
         # 两次 set 之间的中间态会被轮询抓走，把模式改回波段栈里的旧值。
         return [{"type": "set", "field": "mem", "value": slot}]
 
-    def _cycle_band(self) -> list[dict]:
-        """TV 键：换到下一个波段（用服务端下发的真实波段表，含默认频点）。"""
-        name, freq = self.bands[(self.band_index() + 1) % len(self.bands)]
+    def _cycle_band(self, step: int = 1) -> list[dict]:
+        """换到下一个 / 上一个波段（服务端下发的真实波段表，含默认频点）。
+
+        TV 键走 ``band_next``；小米遥控器的 ◀ ▶ 分别是 ``band_prev`` / ``band_next``。
+        """
+        name, freq = self.bands[(self.band_index() + step) % len(self.bands)]
         self.numeric.clear()
         self.freq_hz = freq
         return [{"type": "set", "field": "band", "value": name}]
@@ -764,10 +793,10 @@ class Controller:
             self.cq_at = now
             return [{"type": "set", "field": "cq", "value": True}]
 
-        if action == "band_next":
+        if action in ("band_next", "band_prev"):
             if not self.bands:
                 return []
-            return self._cycle_band()
+            return self._cycle_band(1 if action == "band_next" else -1)
 
         if action == "cancel":
             self.numeric.clear()
@@ -1015,8 +1044,10 @@ class LocalCtl:
         self.proc_path = proc_path or "/proc/bus/input/devices"
         self.socket_path = socket_path or os.environ.get(
             "MRRC_LOCALCTL_SOCKET", "/run/mrrc/localctl.sock")
-        self._reader: Optional[asyncio.StreamReader] = None
-        self._writer: Optional[asyncio.StreamWriter] = None
+        # 真实类型是 asyncio 的 StreamReader/StreamWriter；测试用假对象替换它们
+        # （鸭子类型），所以注解写 Any —— 写死 StreamReader 会报“假对象不可赋值”。
+        self._reader: Any = None
+        self._writer: Any = None
         self._stop = asyncio.Event()
 
     @property

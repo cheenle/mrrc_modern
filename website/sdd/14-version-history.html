@@ -123,6 +123,12 @@
 </thead>
 <tbody>
 <tr>
+<td>SDD V3.53</td>
+<td>2026-12-28</td>
+<td>pi</td>
+<td><strong>IC-705 现场反馈（WFM/DV 模式、遥控器 UV 调频与小米键位、S905X2 备忘）</strong>。① CI-V mode 字节按十六进制修表：<code class="scope-code">_IC705_MODES</code> 的 DV 由十进制 <code class="scope-code">17</code>(=0x11) 改为 <strong>0x17</strong>，<code class="scope-code">_7610_MODES</code> 的 PSK 由 <code class="scope-code">12/13</code> 改为 <strong>0x12/0x13</strong>——电台拨 DV 时回 0x17，旧表查不到（<code class="scope-code">M17</code>）。② <code class="scope-code">CivModelProfile</code> 新增 <code class="scope-code">ui_modes</code>（空=legacy IC-7300 表），IC-705 的网页模式循环加入 WFM/DV（<code class="scope-code">IC7300Backend.ui_modes</code> 读 profile）；<code class="scope-code">MODE_DISPLAY_NAMES</code> 补 WFM/DV。BI1BIF 增强固件的 DMR/YSF/P25 接收在电台侧就是 FM（源码 <code class="scope-code">dmr_mode_text</code>/<code class="scope-code">plain_fm</code>），CI-V 回 0x05，CAT 无从区分。③ <code class="scope-code">local_ctl.py</code>：<code class="scope-code">BAND_EDGES_HZ</code> 补 4 m/2 m/70 cm、<code class="scope-code">TUNING_MAX_HZ</code>=500 MHz（UV ▲▼ 不再被 30 k–60 M 钳位砸到 60 MHz/0.03 MHz，数字输入可敲 145.500）；新增 <code class="scope-code">band_prev</code>；小米 <code class="scope-code">2717:32b8</code> 独立表（▲▼ 调频、◀▶ 换波段、菜单切模式、音量不变）。④ 打包：<code class="scope-code">mrrc-service-layer.sh</code> 写 <code class="scope-code">/etc/modules-load.d/mrrc-hid.conf</code>（uhid/hidp）；文档新增 <code class="scope-code">docs/s905x2_boxes.md</code>（S905X2 启动/DTB/MT7663S Wi-Fi/HOGP 前置），更新遥控器指南与文档索引。⑤ 测试 5090→5096（<code class="scope-code">test_local_ctl</code> +4、<code class="scope-code">test_icom_controls</code> +2；其余既有、1 项 website 锚点失败与本轮无关）。⑥ Hub 的多终端呼号后缀建议未在本仓实施。</td>
+</tr>
+<tr>
 <td>SDD V3.52</td>
 <td>2026-12-26</td>
 <td>pi</td>
@@ -1421,7 +1427,7 @@ SDD V2.15 | 2026-07-31 | Codex | <strong>Windows TX end-to-end audit and diagnos
 <footer class="scope-footer" style="margin-top: 0;">
     <div class="container">
         <div class="footer-bottom">
-            <p>&copy; 2026 MRRC Modern Project · V3.52 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
+            <p>&copy; 2026 MRRC Modern Project · V3.53 · <a href="https://github.com/cheenle/mrrc_modern">GitHub</a></p>
         </div>
     </div>
 </footer>

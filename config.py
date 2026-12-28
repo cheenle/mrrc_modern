@@ -653,7 +653,7 @@ MODE_DISPLAY_NAMES: dict[str, str] = {
     "LSB": "LSB", "USB": "USB",
     "CW-U": "CW", "CW-L": "CWR",
     "AM": "AM", "AM-N": "AM-N",
-    "FM": "FM", "FM-N": "FM-N",
+    "FM": "FM", "FM-N": "FM-N", "WFM": "WFM", "DV": "DV",
     "RTTY-L": "RTTY", "RTTY-U": "RTTY-R",
     "DATA-L": "DATA", "DATA-U": "DATA-R",
     "DATA-FM": "D-FM", "DATA-FM-N": "D-FMN",

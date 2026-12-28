@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">总览</a></li>
-          <li><a href="#updates">V3.52 更新</a></li>
+          <li><a href="#updates">V3.53 更新</a></li>
           <li><a href="#chapters">章节目录</a></li>
           <li><a href="#decisions">AD 索引</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.52 · 2026-12-26</span>
+          <span>SDD V3.53 · 2026-12-28</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient">软件设计说明书</span>
@@ -110,11 +110,11 @@
             </tr>
             <tr>
               <td>版本</td>
-              <td>V3.52</td>
+              <td>V3.53</td>
             </tr>
             <tr>
               <td>基线日期</td>
-              <td>2026-12-26</td>
+              <td>2026-12-28</td>
             </tr>
             <tr>
               <td>后端运行时</td>
@@ -143,6 +143,19 @@
           <h2 class="section-title">最新更新</h2>
         </div>
         <div class="features-grid">
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-satellite-dish"></i></div>
+            <h3>IC-705 模式表与蓝牙遥控器修复 <small>（V3.53）</small></h3>
+            <p>
+              IC-705 的 CI-V 模式字节按十六进制修表：DV 是 0x17（不是 0x11）、
+              IC-7610 PSK 是 0x12/0x13；按型号下发的 <code>ui_modes</code> 把 WFM / DV
+              放进 IC-705 的网页模式循环。蓝牙遥控器补 4 m/2 m/70 cm 波段与 500 MHz
+              调谐上限（UV 方向键在波段内步进，不再跳到 60 MHz / 0.03 MHz），
+              小米 2717:32b8 独立键位：▲▼ 调频、◀▶ 换波段、菜单切模式。镜像预加载
+              uhid/hidp，并补 S905X2 盒子安装备忘。
+            </p>
+            <p class="feature-metric">IC-705 现场反馈 · 5096 项测试</p>
+          </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
             <h3>RTL-SDR 只收电台后端 <small>（V3.52）</small></h3>

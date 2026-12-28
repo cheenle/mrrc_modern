@@ -87,6 +87,22 @@ class IcomLevelReadbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["mode"], 1)
 
 
+class IcomModeTableTests(unittest.TestCase):
+    """IC-705 的 WFM / DV（2026-12-28 现场反馈）：网页模式循环必须能选到它们，
+    并且把正确的 CI-V mode 字节交给电台。"""
+
+    def test_ic705_ui_modes_offer_wfm_and_dv(self):
+        b = IC705Backend(port="/dev/null")
+        self.assertIn("WFM", b.ui_modes)
+        self.assertIn("DV", b.ui_modes)
+        self.assertEqual(b.mode_name_to_num["WFM"], 0x06)
+        self.assertEqual(b.mode_name_to_num["DV"], 0x17)
+
+    def test_ic7300_ui_modes_are_unchanged(self):
+        self.assertEqual(IC7300Backend(port="/dev/null").ui_modes,
+                         ["LSB", "USB", "CW-U", "AM", "FM", "RTTY-L"])
+
+
 class AgcThresholdCapabilityTests(unittest.TestCase):
     def test_capability_defaults_off_for_serial_radios(self):
         self.assertFalse(RadioCapabilities(

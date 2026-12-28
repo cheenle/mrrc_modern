@@ -1,6 +1,6 @@
 # MRRC Web Control — 完整文档索引
 
-**最后更新**: 2026-12-19（登记安卓 v1.1.37 频谱/瀑布对齐 esp32-watch 布局设计；以及 2026-11-15 SCU-LAN10 网络传输）  
+**最后更新**: 2026-12-28（登记 Amlogic S905X2 盒子自建备忘；2026-12-19 登记安卓 v1.1.37 频谱/瀑布对齐 esp32-watch 布局设计；以及 2026-11-15 SCU-LAN10 网络传输）  
 **版本权威**: `CHANGELOG.md` 首条 —— 本索引**不再复述版本号**：
 复述过的那一行曾停在 v1.16.0，跨了十来个发布而无人察觉。  
 **入口**: 想知道「改了这个要同步哪些文档」→ 直接看 [PROJECT_MAP.md](PROJECT_MAP.md)
@@ -60,6 +60,8 @@
 | [docs/MACOS_INSTALLER_GUIDE.md](docs/MACOS_INSTALLER_GUIDE.md) | macOS 安装与使用指南：两种 Gatekeeper 弹窗、麦克风权限（RX 无声）、数据位置、升级/卸载、故障排查表 | 用户 |
 | [docs/W103D_USER_GUIDE.md](docs/W103D_USER_GUIDE.md) | 发货版 W103D 用户指南：出厂口令、Wi-Fi、接电台、五分钟验收与排障 | 用户 |
 | [docs/W103D_REMOTE_GUIDE.md](docs/W103D_REMOTE_GUIDE.md) | 蓝牙遥控器指南：配对（pty + agent）、按键表、kHz 输入、排障 | 用户 |
+| [docs/ic705_modes.md](docs/ic705_modes.md) | **IC-705 模式说明**：CI-V mode 字节（WFM `0x06`、DV `0x17`）与 2026-12-28 的十六进制修表；网页模式循环加 WFM/DV；第三方 BI1BIF 固件的 DMR/YSF/P25 接收走 FM（CI-V 只回 `0x05`，无法区分） | 用户/支持 |
+| [docs/s905x2_boxes.md](docs/s905x2_boxes.md) | **Amlogic S905X2 盒子（MECOOL KM9 Pro / X96-Max-2G）自建 Armbian 备忘**：免 initrd 启动、boot.scr 8 字节头、extlinux.conf 抢占、DTB/USB2 口、armbian-install 后置步骤、MT7663S 板载 Wi-Fi 已知不可用、小米 HOGP 遥控器 uhid/hidp 预加载与 input 组 | 用户/运维 |
 | [docs/passport_flash.md](docs/passport_flash.md) / [docs/passport_flash.zh_CN.md](docs/passport_flash.zh_CN.md) | **在盒子网页上刷 Passport（AD-043）**：插 USB → `/passport` → 选固件、选设备、填四个值、点一次，固件与配网一起写进 NVS。含五步刷写契约（芯片识别 / 合并镜像@0x0 / NVS@0x9000 / **回读比对** / 复位）、真机验收清单、排障表（501 无 esptool、409 单槽锁、400 端口/版本、502 目录/下载）与四条安全边界（口令不进页面与日志、电台串口永久排除、错芯片先停、listen/sdr 403） | 用户/发布/客服 |
 | [docs/superpowers/specs/2026-11-12-icom-network-audio-design.md](docs/superpowers/specs/2026-11-12-icom-network-audio-design.md) | **G7250 网口音频（Icom RS-BA1）设计记录**：三条 UDP 流的包结构表（控制/ping/登录/token/能力/连接状态/请求串流/状态应答/音频，逐字段标注大端小端）、握手状态机、`passcode` 置换表、最小实现范围（只做 RX）、配置项、风险与分层验收、许可说明 | 技术 |
 | [docs/g7250-wfview-analysis.md](docs/g7250-wfview-analysis.md) | **G7250 的网口到底是什么（2026-11-12 现场分析）**：wfview 2.24 在这台机上工作正常，日志与厂商 rig 文件证明网口是 **Icom 网络电台协议**（50001 控制 / 50002 CI-V 隧道 / 50003 音频 16 kHz，电台自称 IC-7300、CIV 0xA0），不是此前第三方逆向描述的裸 IQ 流；厂商 rig 文件（`docs/wfview-g7250.rig`）给出 0x27 频谱几何 475/11/160 与逐条 CI-V 命令表，据此修正了 profile 的六处假设；含从客户机实测得到的排除项（防火墙、抓包、帧变体）与三条后续方案（civ27 / Icom 网络音频 / 完整 RS-BA1） | 技术 |

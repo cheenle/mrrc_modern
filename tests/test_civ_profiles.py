@@ -104,8 +104,14 @@ class NewModelProfileTests(unittest.TestCase):
                          (475, 160, 11))
         self.assertEqual(p.att_steps, (0, 20))
         self.assertEqual(p.meter_cal.rated_power_w, 10.0)
-        self.assertEqual(p.mode_num_to_name[6], "WFM")
-        self.assertEqual(p.mode_num_to_name[17], "DV")
+        self.assertEqual(p.mode_num_to_name[0x06], "WFM")
+        # CI-V mode bytes are hexadecimal: DV is 0x17 (23), not 0x11 (17) —
+        # the old decimal 17 made a radio in DV read back as the unknown "M17".
+        self.assertEqual(p.mode_num_to_name[0x17], "DV")
+        self.assertNotIn(0x11, p.mode_num_to_name)
+        self.assertEqual(p.mode_name_to_num["DV"], 0x17)
+        self.assertEqual(p.ui_modes,
+                         ("LSB", "USB", "CW-U", "AM", "FM", "WFM", "RTTY-L", "DV"))
         names = [b["name"] for b in p.bands]
         self.assertIn("2m", names)
         self.assertIn("70cm", names)
@@ -125,8 +131,9 @@ class NewModelProfileTests(unittest.TestCase):
         self.assertEqual(p.meter_cal.rated_power_w, 100.0)
         self.assertTrue(p.dual_rx)
         self.assertTrue(p.mainsub_vfo)
-        self.assertEqual(p.mode_num_to_name[12], "PSK-U")
-        self.assertEqual(p.mode_num_to_name[13], "PSK-L")
+        # IC-7610 CI-V reference command 06: 0x12 = PSK, 0x13 = PSK-R.
+        self.assertEqual(p.mode_num_to_name[0x12], "PSK-U")
+        self.assertEqual(p.mode_num_to_name[0x13], "PSK-L")
 
     def test_ic7760(self):
         p = PROFILES["ic7760"]

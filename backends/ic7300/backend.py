@@ -32,8 +32,9 @@ logger = logging.getLogger("ic7300.backend")
 
 # Primary modes exposed in the UI cycle button (in order): the shared
 # config.UI_MODES list minus DATA-L, which the IC-7300 family does not
-# have (IC-705 DV/WFM and IC-7610/IC-7760 PSK stay reachable on the radio
-# and are decodable by name, but are deliberately absent from the cycle).
+# have.  Models with modes of their own (IC-705 WFM/DV) override this via
+# ``profile.ui_modes`` — 2026-12-28 field feedback: the IC-705 radio offers
+# WFM and DV, so the web mode button must be able to reach them too.
 UI_MODES_IC7300 = ["LSB", "USB", "CW-U", "AM", "FM", "RTTY-L"]
 
 # Default scope span index (±100 kHz — see SCOPE_SPAN_HZ).
@@ -88,7 +89,7 @@ class IC7300Backend(RadioBackend):
             audio_rx_rate=p.audio_rx_rate,
             audio_tx_rate=p.audio_tx_rate,
             audio_name_hints=p.audio_name_hints,
-            power_max_w=int(round(p.meter_cal.rated_power_w)),
+            power_max_w=round(p.meter_cal.rated_power_w),
             has_atu=p.has_atu,
             has_auto_notch=False,
             has_vd_id_meters=False,
@@ -132,7 +133,7 @@ class IC7300Backend(RadioBackend):
 
     @property
     def ui_modes(self) -> list:
-        return UI_MODES_IC7300
+        return list(self._profile.ui_modes) or list(UI_MODES_IC7300)
 
     @property
     def mode_name_to_num(self) -> dict:

@@ -38,7 +38,7 @@
         </a>
         <ul class="nav-links">
           <li><a href="#overview">Overview</a></li>
-          <li><a href="#updates">V3.52</a></li>
+          <li><a href="#updates">V3.53</a></li>
           <li><a href="#chapters">Chapters</a></li>
           <li><a href="#decisions">AD Index</a></li>
           <li>
@@ -63,7 +63,7 @@
       <div class="hero-content">
         <div class="hero-badge">
           <i class="fas fa-book"></i>
-          <span>SDD V3.52 · 2026-12-26</span>
+          <span>SDD V3.53 · 2026-12-28</span>
         </div>
         <h1 class="hero-title">
           MRRC Modern<br /><span class="gradient"
@@ -113,11 +113,11 @@
             </tr>
             <tr>
               <td>Version</td>
-              <td>V3.52</td>
+              <td>V3.53</td>
             </tr>
             <tr>
               <td>Baseline Date</td>
-              <td>2026-12-26</td>
+              <td>2026-12-28</td>
             </tr>
             <tr>
               <td>Runtime</td>
@@ -146,6 +146,20 @@
           <h2 class="section-title">What's New</h2>
         </div>
         <div class="features-grid">
+          <div class="feature-card">
+            <div class="icon"><i class="fas fa-satellite-dish"></i></div>
+            <h3>IC-705 Mode Table and Bluetooth Remote Fixes <small>(V3.53)</small></h3>
+            <p>
+              IC-705 CI-V mode bytes corrected to hex: DV is 0x17 (not 0x11) and
+              IC-7610 PSK is 0x12/0x13; a per-model <code>ui_modes</code> puts
+              WFM and DV into the IC-705 web mode cycle. The Bluetooth remote
+              gains 4 m/2 m/70 cm band edges and a 500 MHz tuning cap so UV keys
+              step instead of snapping to 60 MHz / 0.03 MHz, and the Xiaomi
+              2717:32b8 layout maps arrows to tune/band and menu to mode. The
+              image ships uhid/hidp preload plus notes for S905X2 boxes.
+            </p>
+            <p class="feature-metric">IC-705 field feedback · 5096 tests</p>
+          </div>
           <div class="feature-card">
             <div class="icon"><i class="fas fa-tower-broadcast"></i></div>
             <h3>RTL-SDR Receive-only Radio Backend <small>(V3.52)</small></h3>

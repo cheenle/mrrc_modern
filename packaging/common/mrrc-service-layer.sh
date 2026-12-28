@@ -473,6 +473,17 @@ SyslogIdentifier=mrrc-wifi-preseed
 WantedBy=multi-user.target
 UNIT
 
+# HOGP 遥控器（小米蓝牙语音遥控器）靠 uhid + hidp 两个模块建出输入节点。
+# 它们必须在 bluetoothd 之前就绪：若 bluetoothd 先起，bluez 注册 HOG profile
+# 时会得到 `input-hog profile accept failed`，遥控器显示已连接却一个按键事件
+# 都没有（2026-12-28 现场，Amlogic S905X2 / MECOOL KM9 Pro）。
+# systemd-modules-load.service 在 sysinit 阶段就加载本目录，早于 bluetooth.service。
+install -d -m 0755 /etc/modules-load.d
+cat >/etc/modules-load.d/mrrc-hid.conf <<'MODULES'
+uhid
+hidp
+MODULES
+
 mkdir -p "$MRRC_HOME/linux" "$MRRC_HOME/logs" /var/lib/mrrc/certs
 install -m 0755 "$MRRC_ASSETS/firstboot_wrapper.py" \
 	"$MRRC_HOME/linux/firstboot_wrapper.py"

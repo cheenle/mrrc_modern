@@ -75,7 +75,7 @@ class MeterCal:
         if db < 0:
             unit = max(0, min(9, round((db + 54.0) / 6.0)))
             return f"S{unit}"
-        over = int(round(min(60.0, db) / 10.0) * 10)
+        over = round(min(60.0, db) / 10.0) * 10
         return f"+{over}" if over else "S9"
 
     def raw_to_power(self, raw: int) -> float:
@@ -116,6 +116,9 @@ class CivModelProfile:
     bands: tuple = ()
     mode_num_to_name: dict = field(default_factory=dict)
     mode_name_to_num: dict = field(default_factory=dict)
+    #: 网页“模式”按钮的循环表（server 放进 fullState.modes）。空 = 用 legacy 的
+    #: IC-7300 表。按型号写而不是全局一张表：IC-705 有 WFM / DV，IC-7300 没有。
+    ui_modes: tuple = ()
     fil_default_widths_hz: dict = field(default_factory=dict)
     fil_width_range_hz: dict = field(default_factory=dict)
     preamp_labels: dict = field(default_factory=lambda: dict(PREAMP_LABELS))
@@ -242,8 +245,12 @@ _2M_70CM = (
      "default_freq": 433_500_000},
 )
 
-_IC705_MODES = _modes((6, "WFM"), (17, "DV"))
-_7610_MODES = _modes((12, "PSK-U"), (13, "PSK-L"))
+# Icom CI-V 0x06 的 mode 字节是 **十六进制**：0x17 才是 DV（0x11 不是），
+# 0x12/0x13 才是 PSK / PSK-R。写成十进制 17 会变成 0x11 —— 电台面板拨到 DV
+# 时 CI-V 回 0x17，对方表里没有这个键，状态就永远是 `M17`（2026-12-28 现场：
+# IC-705 刷 BI1BIF 增强固件后 “DV 模式状态不同步”）。
+_IC705_MODES = _modes((0x06, "WFM"), (0x17, "DV"))
+_7610_MODES = _modes((0x12, "PSK-U"), (0x13, "PSK-L"))
 
 _ATT_3DB_STEPS = tuple(range(0, 46, 3))     # 0,3,...,45 — 16 steps
 
@@ -296,6 +303,9 @@ PROFILES: dict[str, CivModelProfile] = {
         bands=_bands(*_2M_70CM),
         mode_num_to_name=_IC705_MODES[0],
         mode_name_to_num=_IC705_MODES[1],
+        # 网页模式循环：WFM（接收）和 DV 在 IC-705 上是真模式，IC-7300 的
+        # 旧表里没有它们，于是下拉里永远选不到（2026-12-28 现场反馈）。
+        ui_modes=("LSB", "USB", "CW-U", "AM", "FM", "WFM", "RTTY-L", "DV"),
         fil_default_widths_hz=dict(FIL_DEFAULT_WIDTHS_HZ),
         fil_width_range_hz=dict(FIL_WIDTH_RANGE_HZ),
         att_steps=(0, 20),

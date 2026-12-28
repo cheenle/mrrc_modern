@@ -140,6 +140,21 @@ class TestPerModelKeymap(unittest.TestCase):
         self.assertEqual(km.action_for(("u:0x7004a", "k:102")), "home")   # CQ
         self.assertEqual(km.action_for(("u:0x7003e", "k:63")), "ptt")
 
+    def test_xiaomi_remote_has_the_operators_layout(self):
+        """小米遥控器（2717:32b8，2026-12-28 现场指定）：上下调频、左右换波段（替代
+        电视键）、菜单键切模式（MODE）；音量 ± 保持默认表的 vol_up/vol_down。"""
+        km = lc.KeyMaps().for_model("2717:32b8")
+        self.assertEqual(km.action_for(("u:0x70052", "k:103")), "freq_up")
+        self.assertEqual(km.action_for(("u:0x70051", "k:108")), "freq_down")
+        self.assertEqual(km.action_for(("u:0x70050", "k:105")), "band_prev")
+        self.assertEqual(km.action_for(("u:0x7004f", "k:106")), "band_next")
+        self.assertEqual(km.action_for(("u:0x70065", "k:127")), "mode_next")
+        self.assertEqual(km.action_for(("u:0x70080", "k:115")), "vol_up")
+        self.assertEqual(km.action_for(("u:0x70081", "k:114")), "vol_down")
+        # 别的遥控器（CMCC / 谷歌）不受影响：默认表里 ◀ ▶ 仍是步进档、菜单仍切 VFO↔频道
+        self.assertEqual(lc.KeyMap().action_for(("u:0x70050",)), "step_down")
+        self.assertEqual(lc.KeyMap().action_for(("u:0x70065",)), "menu")
+
     def test_an_unknown_remote_falls_back_to_the_shared_table(self):
         self.assertEqual(lc.KeyMaps().for_model("").action_for(("u:0xc0223", "k:172")),
                          "home")
@@ -235,6 +250,13 @@ class TestNumericEntry(unittest.TestCase):
             ne.push(d, now=1.0)
         self.assertIsNone(ne.commit(now=1.1))
 
+    def test_typed_uv_frequency_commits(self):
+        # 60 MHz 上限会把 145.500 判成非法 —— IC-705 的 2 m 必须能输入。
+        ne = lc.NumericEntry()
+        for d in "145500":
+            ne.push(d, now=1.0)
+        self.assertEqual(ne.commit(now=1.1), 145_500_000)
+
     def test_max_digits_enforced(self):
         ne = lc.NumericEntry()
         for d in "1234567890":
@@ -253,6 +275,17 @@ class TestTuning(unittest.TestCase):
 
     def test_step_outside_any_band_still_moves(self):
         self.assertEqual(lc.step_freq(60_000_000, 1000, False), 59_999_000)
+
+    def test_uv_bands_step_inside_the_band(self):
+        """IC-705 UV 模式（2026-12-28 现场反馈）：145.500 按上下键要按步进走，
+        不能直接跳到 60 MHz / 0.03 MHz —— 旧表只有短波，2 m/70 cm “不在任何波段”
+        就被 30 kHz–60 MHz 的钳位砸到边界。"""
+        self.assertEqual(lc.step_freq(145_500_000, 1000, True), 145_501_000)
+        self.assertEqual(lc.step_freq(145_500_000, 1000, False), 145_499_000)
+        self.assertEqual(lc.step_freq(433_500_000, 5000, True), 433_505_000)
+        # 回绕只在 2 m 波段内
+        self.assertEqual(lc.step_freq(148_000_000, 1000, True), 144_000_000)
+        self.assertEqual(lc.step_freq(144_000_000, 1000, False), 148_000_000)
 
     def test_channel_keys_walk_the_fixed_presets(self):
         # 频道 +/− 的落点是固定的（现场约定 2026-10-18）：遥控器没有显示屏，
@@ -348,6 +381,22 @@ class TestController(unittest.TestCase):
         self.assertEqual(ctl.on_key(("u:0x7004a",), True,
                                     now=103.0 + lc.CQ_ABORT_WINDOW_S + 1),
                          [{"type": "set", "field": "cq", "value": True}])
+
+    def test_xiaomi_left_right_switch_bands_in_uv_mode(self):
+        """小米遥控器的 ◀ ▶ 换波段；回到 2 m 之后 ▲▼ 仍是步进（不再“换波段”）。"""
+        ctl = self._ctl(freq_hz=145_500_000, mode="FM",
+                        bands=(("2m", 145_500_000), ("70cm", 433_500_000)))
+        km = lc.KeyMaps().for_model("2717:32b8")
+        self.assertEqual(ctl.on_key(("u:0x7004f",), True, now=1.0, keymap=km),
+                         [{"type": "set", "field": "band", "value": "70cm"}])
+        self.assertEqual(ctl.freq_hz, 433_500_000)
+        ctl.on_key(("u:0x7004f",), False, now=1.05, keymap=km)
+        self.assertEqual(ctl.on_key(("u:0x70050",), True, now=1.10, keymap=km),
+                         [{"type": "set", "field": "band", "value": "2m"}])
+        self.assertEqual(ctl.freq_hz, 145_500_000)
+        ctl.on_key(("u:0x70050",), False, now=1.15, keymap=km)
+        self.assertEqual(ctl.on_key(("u:0x70052",), True, now=1.20, keymap=km),
+                         [{"type": "set", "field": "freq", "value": 145_501_000}])
 
     def test_band_key_cycles_the_radios_own_band_table(self):
         """TV 键换波段：用服务端下发的 `backend.bands`，不是写死的一张表。
@@ -547,6 +596,7 @@ class TestController(unittest.TestCase):
         self.assertEqual(ctl.rx_db, lc.RX_DB_LIMITS[1])
         self.assertEqual(ctl.on_key(("u:0xffff", "k:115"), True),
                          [{"type": "set", "field": "rx_db", "value": 30.0}])
+        last: list = []
         for _ in range(30):
             last = ctl.on_key(("u:0xffff", "k:114"), True)
         self.assertEqual(last,

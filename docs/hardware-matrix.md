@@ -73,6 +73,10 @@
 ⚠️ **"有 DTB" ≠ "能开你的机"**：同一型号不同批次、eMMC 型号、u-boot 版本都可能不同。
 真机面前**先 U 盘启动**，别先动 eMMC。
 
+> **MECOOL KM9 Pro / X96-Max-2G（S905X2）自建 Amlogic 镜像**：启动、DTB、
+> MT7663S 板载 Wi-Fi（已知不可用，先用有线 / USB 网卡）与小米 HOGP 遥控器前置条件
+> 见 [`s905x2_boxes.md`](s905x2_boxes.md)。
+
 ---
 
 ## 3. 非中兴 ARM：斐讯 N1 与外贸盒（GXL / GXM / GXBB 家族）

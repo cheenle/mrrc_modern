@@ -1,3 +1,32 @@
+## [未发布] — 2026-12-28 — IC-705 现场反馈：WFM/DV 模式、遥控器 UV 调频与小米键位、S905X2 平台备忘
+
+- **现场**（反馈 PDF，IC-705 + MECOOL KM9 Pro S905X2 + 小米蓝牙语音遥控器，1.29.42）：
+  1. IC-705 页面的模式循环里没有 WFM；刷 BI1BIF 增强固件后 DV 模式状态不同步；
+  2. 遥控器在 UV（2 m/70 cm）模式下 ▲▼ 不调频，直接跳到 60 MHz / 0.03 MHz；要求
+     ▲▼ 调频、◀▶ 换波段、菜单键切模式；
+  3. 平台启动/Wi-Fi/HOGP 遥控器的踩坑需要文档。
+- **IC-705 模式表**（`backends/ic7300/civ_profiles.py`）：CI-V mode 字节是十六进制，旧表
+  把 DV 写成十进制 `17`（= 0x11）而不是 **0x17**，IC-7610 的 PSK 也写成 `12/13`
+  （应 0x12/0x13）——电台拨到 DV 时回 0x17，对方表里没有这个键，状态显示 `M17`。
+  新增 `CivModelProfile.ui_modes`（按型号给），IC-705 的网页模式循环加入 **WFM / DV**
+  （IC-7300 保持原表）；`IC7300Backend.ui_modes` 读 profile。`config.MODE_DISPLAY_NAMES`
+  补 `WFM`/`DV`。注：BI1BIF 增强固件的 DMR/YSF/P25 接收在电台上走 FM（其源码
+  `dmr_mode_text`/`plain_fm`，CI-V 只回 0x05），CAT 无从区分三者，MRRC 显示 FM；
+  切到 DV（0x17）可显示 DV。
+- **遥控器**（`local_ctl.py`）：`BAND_EDGES_HZ` 补 4 m / 2 m / 70 cm，`step_freq` 与数字
+  输入的上限从 60 MHz 提到 500 MHz（`TUNING_MAX_HZ`）——UV 模式下 ▲▼ 在 144–148 /
+  430–440 MHz 内正常步进与回绕；新增 `band_prev` 动作；小米 `2717:32b8` 独立键位表：
+  ▲▼ 调频、◀▶ `band_prev/band_next` 换波段、菜单键 `mode_next`、音量 ± 不变；
+  `docs/W103D_REMOTE_GUIDE.md` 同步按键表。
+- **打包/文档**：`mrrc-service-layer.sh` 加 `/etc/modules-load.d/mrrc-hid.conf`
+  （`uhid`/`hidp`，早于 bluetoothd 加载，避免 `input-hog profile accept failed`）；
+  新增 `docs/s905x2_boxes.md`（S905X2 KM9 Pro/X96-Max-2G 启动、DTB、MT7663S Wi-Fi 限制、
+  小米 HOGP 前置条件），并登记到 `docs/DOCUMENT_INDEX.md` 与 `docs/hardware-matrix.md`。
+- **另**：反馈里「多台终端共用呼号需要后缀（BD1TX-1 / BD1TX-ICOM705）」属 Hub 侧呼号/
+  入口设计，不在本仓本轮改动内。
+- **测试**：`test_local_ctl` +4、`test_icom_controls` +2；套件 5096 项 / 237 模块
+  （仅 1 项既有失败：website `cloud-first-mile.html` 锚点，与本次无关）。
+
 ## [镜像线 v1.29.42 · FP127] — 2026-12-26 — 修 RTL-SDR 瀑布/频谱「没有图」：FFT 按 dBFS 归一化 + 自适应噪声底
 
 - **现场**：1.29.41 之后浏览器里没有频谱和瀑布 —— FFT 线贴在顶边、瀑布一色。

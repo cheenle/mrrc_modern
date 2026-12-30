@@ -159,6 +159,44 @@
       <p class="muted">相关代码：<code>macos/launcher.py:load_env（相对 FTDI 目录经 runtime_path 解析）</code></p>
     </article>
   <h2>按编号的答复</h2>
+    <article class="card" id="20261230-081825-90d7">
+      <header>
+        <span class="id">20261230-081825-90d7</span>
+        <span class="badge ok">已答复</span>
+        <span class="muted">网络 · 2026-12-30 08:20</span>
+      </header>
+      <h3>盒子后台录制CQ语音无法保存，显示http413</h3>
+      <p class="verdict">HTTP 413 不是服务端代码抛出的：盒子侧 `POST /api/cq` 从未收到请求（stdout.log 里只有 `GET /api/cq/audio` 的 206，一条 `POST /api/cq` 都没有），请求是被 Hub 边缘 nginx 按默认 `client_max_body_size 1m` 拦下的，录满 30 秒的 WAV 约 2.9 MB 必然超限。</p>
+      <h4>诊断</h4>
+      <ul>
+        <li>上传路径是裸二进制 WAV：`server.py` 的 `api_cq_upload`（@app.post(&quot;/api/cq&quot;)）`blob = await request.body()` 直接收整段 WAV，服务端自身不设任何体积上限，也未返回 413（413 只在 tools/support_receiver/server.py 与 http_server.py 里出现）。</li>
+        <li>证据：`logs/stdout.log` 08:17:00–08:17:03 只有三条 `GET /api/cq/audio?t=… 206 Partial Content`（试听正常），全文件无一条 `POST /api/cq` —— 说明请求在到达 FastAPI 之前就被代理拒了，这也解释了为什么 `logs/server.log` 里没有任何 `CQ asset replaced` / `CQ asset write failed` 记录。</li>
+        <li>客户端来自公网 IPv6（`2409:895e:…`）经 `www.vlsc.net/mrrc_modern/` 通道进入；Hub 的『hub → 实例』代理片段 `../mrrc_hub/deploy/nginx/mrrc-hub-upstream.conf` 里没有 `client_max_body_size`（全仓只有 `deploy_support_receiver.sh` 设了 25m、`deploy_assistant_gateway.sh` 设了 32k），因此走 nginx 默认值 1 MB。</li>
+        <li>体积量级：`cq_player.py` 的 `CQ_MAX_SECONDS = 30.0`，48 kHz / 16-bit 单声道 WAV ≈ 96 KB/s，录音约 11 秒（≈1.05 MB）即越过 1 MB 默认上限；盒子自己在 `/settings` 里是能录满 30 秒的，于是『越正常录完越长 → 越必定 413』。</li>
+        <li>历史检索：`CHANGELOG.md` 与全仓 `client_max_body_size` 搜索均无『CQ 上传 413』的同签名记录（v1.29.43 前无相关修复），故判为代理侧配置缺口而非本仓回归。</li>
+        <li>包内其它信号与本问题无关：`No audio input device found`/`Available serial ports: [已隐去]…`（12-28/12-29 的旧启动记录，当前 env.json 显示 rx/tx 已识别 `USB Audio Device (hw:1,0)`、serial_connected=true）；`libs_warning:libftd2xx.so is a COPY of libftd2xx.so…` 只是告警，末尾已有 `first frame received — spectrum active`。</li>
+      </ul>
+      <h4>你要做的</h4>
+      <ul>
+        <li>立即可用：在设置页录一段**短于约 10 秒**的 CQ（1 MB 以内），保存就不会被 413 拦下；呼号 + 「CQ CQ」两遍 8–10 秒通常够用。</li>
+        <li>或者绕开 Hub 中转：登录后用 `&lt;呼号&gt;-p2p.mrrc.vlsc.net:8888`（`GET /api/p2p` 给出的直连地址）或局域网地址直接打开盒子，再在设置页录 30 秒版本保存。</li>
+        <li>或者让 Hub 侧修配置（一次即可，永久生效）：在代理实例的 vhost 里加一行 `client_max_body_size 4m;`（30 秒 WAV 约 2.9 MB），`nginx -t &amp;&amp; systemctl reload nginx`；改的是 ../mrrc_hub 部署侧，不需要动盒子。</li>
+        <li>改完后自检：录完点保存，`logs/stdout.log` 应出现 `POST /api/cq … 200 OK`，`server.log` 出现 `CQ asset replaced: … s, peak … → … dBFS`。</li>
+      </ul>
+      <details><summary>原始证据</summary>
+      <ul>
+        <li class="ev">problem.txt: 盒子后台录制CQ语音无法保存，显示http413</li>
+        <li class="ev">logs/stdout.log: INFO:     2409:895e:98c4:8d0:7c62:c654:c427:e34:0 - &quot;GET /api/cq/audio?t=1798589821662 HTTP/1.1&quot; 206 Partial Content</li>
+        <li class="ev">logs/stdout.log（全文无）: &quot;POST /api/cq&quot; 行</li>
+        <li class="ev">server.py:6814-6833: @app.post(&quot;/api/cq&quot;) … blob = await request.body() … cq_asset.normalize_wav(blob)（无体积上限、无 413 分支）</li>
+        <li class="ev">cq_player.py:26: CQ_MAX_SECONDS = 30.0</li>
+        <li class="ev">../mrrc_hub/deploy/nginx/mrrc-hub-upstream.conf: proxy_pass https://127.0.0.1:$mrrc_port;（无 client_max_body_size）</li>
+        <li class="ev">deploy_support_receiver.sh:58 client_max_body_size 25m; / deploy_assistant_gateway.sh:120 client_max_body_size 32k;（本仓别处有显式设置，实例路由没有）</li>
+        <li class="ev">diagnostics/env.json: version 1.29.43 / recording.dir /opt/mrrc_modern/recordings active=true</li>
+      </ul>
+      </details>
+      <p class="muted">相关代码：<code>../mrrc_hub/deploy/nginx/mrrc-hub-upstream.conf（实例代理片段缺 client_max_body_size，默认 1 MB 拦掉 &gt;1 MB 的 POST /api/cq）；本仓侧 server.py:api_cq_upload 无问题</code></p>
+    </article>
     <article class="card" id="20261217-195609-5607">
       <header>
         <span class="id">20261217-195609-5607</span>
@@ -645,7 +683,7 @@
       <h4>诊断</h4>
       <ul>
         <li>这是『什么时候加』的问题，答案是不用等：CHANGELOG v1.28.62 写明『设置页新增「SCU-LAN10 网络接入」卡片：开关 + 地址/账号/口令 + 只握手不落盘的「测试连接」』，并写明『不再需要串口与声卡，MRRC_SCU_LAN=1 一个开关同时点亮四台』。该诊断包 env.json 的 version=1.28.95，server.log 有『update: applying 1.28.95』，说明这条能力已在用户手上的版本里。</li>
-        <li>这条卡片不是盒子专属：server.py 里 GET/POST /api/box/scu-lan、/api/box/scu-lan/test、/api/box/scu-lan/rx-source 只做 _verify_auth，没有任何『必须是盒子』的判定；static/settings.html 的卡片加载时直接调 /api/box/scu-lan。所以桌面版打开 https://127.0.0.1:8888/settings 就是同一页。</li>
+        <li>这条卡片不是盒子专属：server.py 里 GET/POST /api/box/scu-lan、/api/box/scu-lan/test、/api/box/scu-lan/rx-source 只做 _verify_auth，没有任何『必须是盒子』的判定；static/settings.html 的卡片加载时直接调 /api/box/scu-lan。所以桌面版打开 http://127.0.0.1:8888/settings 就是同一页。</li>
         <li>但官方文档把桌面版记成 env 入口：docs/scu_lan.md §4.2 标题是『env 文件（无设置页的环境，例如桌面版）』，CHANGELOG v1.28.63（FP50）也写着『主界面仍不显示这条链路状态（只在盒子设置页的卡片上），桌面版仍只有 env 入口』——文档与页面代码对桌面版的说法不一致，属于文档滞后，不是功能缺失（这一点不作为用户要等的理由）。</li>
         <li>支持范围只有四台：server.py 的 SCU_LAN_MODELS = (&quot;ft710&quot;, &quot;ftdx10&quot;, &quot;ftdx101d&quot;, &quot;ftdx101mp&quot;)；其它机型卡片会提示『这台盒子选的机型不支持 SCU-LAN10 接入』。</li>
         <li>顺带一个更该先解决的问题（同一份日志里 35573 条 ERROR 的来源）：server-prev.log 有『yaesu.scu_lan: SCU-LAN10 auth failed on [已隐去]:50000 — no auth answer within 5.0s (user &#x27;king7565&#x27;; the unit answers nothing on bad credentials)』，紧接着全是『Serial write error for &#x27;FA&#x27;/&#x27;MD0&#x27;/&#x27;SM0&#x27;: SCU-LAN10 session is down』。docs/scu_lan.md §7 第一条：单位对错口令不回应任何包，静默就是全部证据，出厂是 defaultuser/defaultuser。</li>
@@ -655,7 +693,7 @@
       <h4>你要做的</h4>
       <ul>
         <li>确认版本 ≥ 1.28.62（这台已是 1.28.95，够了）；桌面版直接装同一版本号的新包即可，不需要等新功能。</li>
-        <li>桌面版入口：浏览器打开 https://127.0.0.1:8888/settings（就是盒子的同一个设置页），找「SCU-LAN10 网络接入」卡片：勾上开关 → 填单位地址(IPv4) / 用户名 / 口令（出厂 defaultuser/defaultuser，留空表示不改动已存口令）→ 先点「测试连接」（只握手、不落盘，会回报会话号、CAT 回话、频谱/音频包数）→ 再点「保存」→ 按提示重启服务。</li>
+        <li>桌面版入口：浏览器打开 http://127.0.0.1:8888/settings（就是盒子的同一个设置页），找「SCU-LAN10 网络接入」卡片：勾上开关 → 填单位地址(IPv4) / 用户名 / 口令（出厂 defaultuser/defaultuser，留空表示不改动已存口令）→ 先点「测试连接」（只握手、不落盘，会回报会话号、CAT 回话、频谱/音频包数）→ 再点「保存」→ 按提示重启服务。</li>
         <li>如果页面上没有这张卡（旧版本，或提示机型不支持）：改桌面版用户数据目录里的 mrrc_modern.env，写入四行后重启服务：MRRC_SCU_LAN=1、MRRC_SCU_LAN_HOST=&lt;单位IPv4&gt;、MRRC_SCU_LAN_USER=defaultuser、MRRC_SCU_LAN_PASS=&lt;口令&gt;（如需改基址再加 MRRC_SCU_LAN_PORT=50000）。启动日志出现『CAT/scope/audio over the SCU-LAN10 at x.x.x.x:50000 (no serial port, no sound card)』即为生效；三个键缺任何一个会回落串口并在日志点名缺哪个。</li>
         <li>先修掉手上那台的登录失败：把你填的账号 king7565 换回单位真实账号（出厂 defaultuser/defaultuser，或雅司 FT-Control 里登录成功的那组）；单位端口 50000 起（+0..+3 由程序自己加），必须是 IPv4、同一网段、UDP 不被防火墙拦。</li>
         <li>电台侧菜单三件套（缺一条单位就不通）：CAT RATE=38400、CAT TIMEOUT=10 ms、CAT RTS=ON；并把电台的 scope display 打开，否则有 CAT 没瀑布。</li>
@@ -744,7 +782,7 @@
       </ul>
       <h4>你要做的</h4>
       <ul>
-        <li>先别在「连接设置」里找：用浏览器打开本机 `https://127.0.0.1:8888/settings`（局域网另一台机器用 `http://&lt;这台电脑IP&gt;:8888/settings`），滚到接近底部找「SCU-LAN10 网络接入」卡（顺序约为 音频电平 → CQ 录音 → 电台 → 实验机型的发射 → SCU-LAN10 网络接入 → 安全门禁）。</li>
+        <li>先别在「连接设置」里找：用浏览器打开本机 `http://127.0.0.1:8888/settings`（局域网另一台机器用 `http://&lt;这台电脑IP&gt;:8888/settings`），滚到接近底部找「SCU-LAN10 网络接入」卡（顺序约为 音频电平 → CQ 录音 → 电台 → 实验机型的发射 → SCU-LAN10 网络接入 → 安全门禁）。</li>
         <li>在卡片里勾上「用 SCU-LAN10 代替串口与声卡」，填单位的 IPv4 地址、用户名、口令、端口 50000（只填这一个，程序按 +1..+3 自己加），先点「测试连接」看是否回报会话号 / CAT 回话 / 频谱与音频包数，成功后再「保存」并等它自动重启。</li>
         <li>若卡片显示「这台盒子选的机型不支持 SCU-LAN10 接入」：去「连接设置」把机型选成 Yaesu FTDX101MP（实验性、仅接收）后再回来；若整页打不开或没有该卡，桌面版可退到 env：在 `%LOCALAPPDATA%\MRRC-Modern\mrrc_modern.env` 里加 `MRRC_SCU_LAN=1`、`MRRC_SCU_LAN_HOST`、`MRRC_SCU_LAN_USER`、`MRRC_SCU_LAN_PASS`、`MRRC_SCU_LAN_PORT=50000`，保存后重启程序（每个键在文件里只能出现一次）。</li>
         <li>同一时刻只能有一个客户端连单位：用我们的软件时先退出雅司官方 SCU-LAN10 软件（反之亦然），否则会互相顶掉会话；串口可以留空/留旧值（走 SCU-LAN 时被忽略）。</li>
@@ -2968,7 +3006,7 @@
     </article>
   <p class="muted">工作流看板：<a href="../board/">FDE 看板</a>（bug/需求分类 · 排期 · 后台实施结果）</p>
 
-  <p class="muted">最后更新：2026-12-17 20:01（自动生成，勿手改）</p>
+  <p class="muted">最后更新：2026-12-30 08:20（自动生成，勿手改）</p>
 
 <script>
   var cards = Array.prototype.slice.call(document.querySelectorAll('.card'));

@@ -237,7 +237,7 @@
 <div class="sl-tldr">
   <div class="sl-tldr-row"><span class="n">1</span><span><strong>设备</strong>：<code>jz02-v10</code>（<code>thwc,jz02v10</code>），MSM8916 4×A53 / 512 MB RAM / 3.6 GiB eMMC。选 MSM8916 是因为 OpenStick 主线支持最成熟（lk2nd/lk1st、mainline 内核、Debian 镜像）。</span></div>
   <div class="sl-tldr-row"><span class="n">2</span><span><strong>性能</strong>：多速率抽取（96k–768k → 48k）+ DSP 子进程 worker 后，384k 从「单核打满 105 %」变成 主 80 % + worker 63 %（两个核），768k 也不再卡死事件循环。</span></div>
-  <div class="sl-tldr-row"><span class="n">3</span><span><strong>刷机</strong>：整盘镜像 <a href="downloads/jz02v10-mrrc-full.img.zst">jz02v10-mrrc-full.img.zst</a>（368 MB / 解压 3.9 GB）走 EDL (9008) <code>edl.py wf</code> 一把写；工具包 <a href="downloads/jz02v10-mrrc-flash-tools.tar.zst">jz02v10-mrrc-flash-tools.tar.zst</a>。</span></div>
+  <div class="sl-tldr-row"><span class="n">3</span><span><strong>刷机</strong>：整盘镜像 <a href="downloads/jz02v10-mrrc-full.img.zst">jz02v10-mrrc-full.img.zst</a>（415 MB / 解压 3.9 GB）走 EDL (9008) <code>edl.py wf</code> 一把写；工具包 <a href="downloads/jz02v10-mrrc-flash-tools.tar.zst">jz02v10-mrrc-flash-tools.tar.zst</a>。</span></div>
   <div class="sl-tldr-row"><span class="n">4</span><span><strong>4G</strong>：<strong>待完成</strong> —— 原厂基带分区与固件都在，但 MSS remoteproc 没被拉起、rmtfs 的 <code>modem</code> 分区条件不满足。现在这台只是 WiFi 上的 SunSDR 小盒子。</span></div>
 </div><nav class="sl-toc">
   <a href="#s1">1 设备选择</a><a href="#s2">2 系统与分区</a><a href="#s3">3 性能</a>
@@ -344,7 +344,7 @@ WFM（±100 kHz）保持原率；抽取后 work_rate == audio_rate，跳过原�
 
 <h2 id="s4"><span class="num">4</span>刷机（EDL / 9008）</h2>
 <div class="sl-table"><table class="kv"><thead><tr><th>文件</th><th>说明</th></tr></thead><tbody>
-<tr><td><a href="downloads/jz02v10-mrrc-full.img.zst"><code>jz02v10-mrrc-full.img.zst</code></a></td><td data-label="说明"><strong>整盘镜像</strong>：解压 3,909,091,328 B（全盘 raw），zstd 压缩 <strong>368 MB</strong>；sha256 <code>2d8f440e…6d6b16</code>（<a href="downloads/jz02v10-mrrc-full.img.zst.sha256">.sha256</a>）。rootfs 已精简（去掉 docker/containerd、LLVM/Mesa、gcc/g++/binutils、git、pip 缓存、开发头文件与 venv 的 pip/tests）—— 使用量 ~900 MB（原 1.9 GB），空闲块已清零</td></tr>
+<tr><td><a href="downloads/jz02v10-mrrc-full.img.zst"><code>jz02v10-mrrc-full.img.zst</code></a></td><td data-label="说明"><strong>整盘镜像</strong>：解压 3,909,091,328 B（全盘 raw），zstd 压缩 <strong>415 MB</strong>（435,446,313 B）；sha256 <code>0210ee6b…fe8bfa32</code>（<a href="downloads/jz02v10-mrrc-full.img.zst.sha256">.sha256</a>）。内含：Debian 13 + MRRC Modern + SunSDR 优化；<strong>重编内核</strong>（<code>CONFIG_SND_USB_AUDIO</code>/<code>CONFIG_USB_SERIAL_CP210X</code> 内置 → FT-710 USB 可用）、Ninethree 补丁 wcn36xx 模块、FT4222 udev 规则、mrrc 在 dialout/audio/plugdev、<code>RuntimeWatchdogSec=30s</code>、<code>libsdr_dsp.so</code>、librtlsdr0；env 默认 FT-710、<code>/etc/usb-mode=host</code>；rootfs 已精简（去掉 docker/containerd、LLVM/Mesa、gcc/g++/binutils、git、pip 缓存、开发头文件与 venv 的 pip/tests）—— 使用量 ~900 MB（原 1.9 GB），空闲块已清零</td></tr>
 <tr><td><a href="downloads/jz02v10-mrrc-flash-tools.tar.zst"><code>jz02v10-mrrc-flash-tools.tar.zst</code></a></td><td data-label="说明">刷机工具：<code>flash.sh</code>、打过补丁的 <code>edl/</code>（PBL Sahara 特判）、<code>sahara_host.py</code></td></tr>
 </tbody></table></div>
 
@@ -391,7 +391,9 @@ bash flash.sh /path/to/jz02v10-mrrc-full.img.zst</code></pre>
 <pre class="sl-out">MRRC_WEB_HOST=0.0.0.0
 MRRC_WEB_PORT=8888
 MRRC_WEB_PASSWORD=xy.cheenle
-MRRC_RADIO_MODEL=sunsdr2dx
+MRRC_RADIO_MODEL=ft710
+MRRC_SERIAL_PORT=/dev/ttyUSB0
+MRRC_BAUD_RATE=38400
 MRRC_SUNSDR_HOST=192.168.1.53
 MRRC_SUNSDR_SEC=1
 MRRC_SUNSDR_IF_OFFSET=0
@@ -399,7 +401,9 @@ MRRC_SUNSDR_SAMPLE_RATE=96000
 MRRC_SUNSDR_DSP_WORKER=1
 MRRC_ALLOW_UNVERIFIED_TX=1</pre>
 <div class="sl-table"><table class="kv"><thead><tr><th>变量</th><th>含义</th></tr></thead><tbody>
-<tr><td><code>MRRC_RADIO_MODEL=sunsdr2dx</code></td><td data-label="含义">SunSDR2 DX 后端（纯网络，无串口/声卡）</td></tr>
+<tr><td><code>MRRC_RADIO_MODEL=ft710</code></td><td data-label="含义"><strong>镜像默认</strong>：FT-710（USB 串口 + 声卡）；改 <code>sunsdr2dx</code> 回 SunSDR2 DX（配 <code>MRRC_SUNSDR_HOST</code>）</td></tr>
+<tr><td><code>MRRC_SERIAL_PORT=/dev/ttyUSB0</code></td><td data-label="含义">FT-710 的 CAT 口（CP2105 的 ttyUSB0；ttyUSB1 静默）</td></tr>
+<tr><td><code>MRRC_BAUD_RATE=38400</code></td><td data-label="含义">FT-710 出厂 CAT 速率</td></tr>
 <tr><td><code>MRRC_SUNSDR_HOST</code></td><td data-label="含义">电台 IP（<strong>换电台改这里</strong>）</td></tr>
 <tr><td><code>MRRC_SUNSDR_SEC=1</code></td><td data-label="含义">MCU 97 / ExpertSDR3 2.0 的 SEC 产品密钥通道（必须）</td></tr>
 <tr><td><code>MRRC_SUNSDR_IF_OFFSET=0</code></td><td data-label="含义">对齐 <code>SEC_PREFERRED_IF_HZ</code>（24100），频谱 VFO 居中</td></tr>
@@ -411,13 +415,30 @@ MRRC_ALLOW_UNVERIFIED_TX=1</pre>
 <h3>开机后怎么确认活着</h3>
 <pre><code>systemctl status mrrc-modern
 tail -f /opt/mrrc_modern/logs/server-stdout.log
-# 期望看到：
+# FT-710（镜像默认）：
+#   Connected to FT-710 (ID=0800) on /dev/ttyUSB0
+#   IF poll: vfo_a=7050000 Hz
+#   scope_pipe: first frame received — spectrum active (span=7, s_meter=124, wf1_max=148)
+#   Using radio USB audio input: [0] USB Audio Device: - (hw:0,0)
+#   RX audio broadcast active: Opus, 1 clients, peak=…
+# SunSDR2 DX：
 #   SunSDR engine: DSP worker started (pid …)
 #   SunSDR DSP worker ready (import ~5.5 s)
-#   RX audio broadcast active: Opus, 1 clients, peak=…
 #   RX loop shape: 50.0 ticks/s, 20 ms of audio per tick (real-time), read 0.1 ms avg, tick work ~25 ms max</code></pre>
 <p><code>RX loop shape</code> 是这条链路最有用的一行：<code>20 ms of audio per tick (real-time)</code> = 实时，
 <code>QUANTIZED burst</code> / <code>backlog</code> 说明音频路径被堵住了。</p>
+
+<h3>接 FT-710（USB，镜像默认配置）</h3>
+<ol>
+<li><code>usb-mode host</code>（已写进镜像）；插 FT-710（经 hub）→ <code>lsusb</code> 应见
+<code>10c4:ea70</code> CP2105 · <code>0403:601c</code> FT4222 · <code>0d8c:0013</code> C-Media</li>
+<li><code>/dev/ttyUSB0</code> = CAT（<code>ID;</code>→<code>ID0800;</code>；ttyUSB1 静默）；<code>/proc/asound/cards</code> = C-Media</li>
+<li>env 已是 <code>MRRC_RADIO_MODEL=ft710</code> / <code>MRRC_SERIAL_PORT=/dev/ttyUSB0</code> / <code>MRRC_BAUD_RATE=38400</code>
+→ <code>systemctl restart mrrc-modern</code></li>
+<li>成功判据 = 上面那几行（Connected to FT-710 / IF poll / scope_pipe first frame / RX audio broadcast）</li>
+<li>回 SunSDR2 DX：env 改 <code>MRRC_RADIO_MODEL=sunsdr2dx</code> + <code>MRRC_SUNSDR_HOST=&lt;IP&gt;</code> → restart；
+<code>usb-mode device</code> 可拿回 USB ACM 控制台</li>
+</ol>
 
 <h3>改电台地址 / 换 WiFi</h3>
 <pre><code>nano /opt/mrrc_modern/env/mrrc.env     # 改 MRRC_SUNSDR_HOST 或 MRRC_WEB_PASSWORD 等

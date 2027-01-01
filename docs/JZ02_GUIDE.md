@@ -3,7 +3,7 @@
 > 对外网页版：<https://www.vlsc.net/mrrc_modern/jz02.html>（内容与本文一致）
 >
 > 刷机镜像：<https://www.vlsc.net/mrrc_modern/downloads/jz02v10-mrrc-full.img.zst>
-> （386,241,825 B ≈ 368 MB，sha256 `2d8f440eb9db39c6be14120933606c950da3ff2e20ab5cb587dfc3f5e16d6b16`）
+> （435,446,313 B ≈ 415 MB，sha256 `0210ee6b6ea400c0cae6f073d3b5f7ef6dea39310db6d21e8af5d65afe8bfa32`）
 > 刷机工具包：<https://www.vlsc.net/mrrc_modern/downloads/jz02v10-mrrc-flash-tools.tar.zst>
 
 一台 $20 级别的 4G WiFi 棒（高通 MSM8916），刷上 mainline Debian 13，跑 MRRC Modern
@@ -144,7 +144,7 @@ IQ 抽取到固定的低速率（~48 kHz），再在低速域解调**——解�
 
 | 文件 | 说明 |
 | --- | --- |
-| `jz02v10-mrrc-full.img.zst` | **整盘镜像**：解压 3,909,091,328 B（全盘 raw），zstd 压缩 **368 MB**（386,241,825 B）；sha256 `2d8f440e…6d6b16`。rootfs 已精简（去掉 docker/containerd、LLVM/Mesa、gcc/g++/binutils、git、pip 缓存、开发头文件与 venv 的 pip/tests）—— 使用量 ~900 MB（原 1.9 GB），空闲块已清零 |
+| `jz02v10-mrrc-full.img.zst` | **整盘镜像**：解压 3,909,091,328 B（全盘 raw），zstd 压缩 **415 MB**（435,446,313 B）；sha256 `0210ee6b…fe8bfa32`。内含：Debian 13 + MRRC Modern + SunSDR 优化；**重编内核**（`CONFIG_SND_USB_AUDIO=y` + `CONFIG_USB_SERIAL_CP210X=y`，FT-710 USB 可用）、Ninethree 补丁的 wcn36xx 模块、FT4222 udev 规则、mrrc 在 dialout/audio/plugdev 组、`RuntimeWatchdogSec=30s`、`/usr/local/lib/libsdr_dsp.so`、librtlsdr0；env 默认 FT-710（`MRRC_RADIO_MODEL=ft710`、`/dev/ttyUSB0`、38400）、`/etc/usb-mode=host`；rootfs 已精简（去掉 docker/containerd、LLVM/Mesa、gcc/g++/binutils、git、pip 缓存、开发头文件与 venv 的 pip/tests）—— 使用量 ~900 MB（原 1.9 GB），空闲块已清零 |
 | `jz02v10-mrrc-flash-tools.tar.zst` | 刷机工具：`flash.sh`、打过补丁的 `edl/`（PBL Sahara 要特判）、`sahara_host.py`、README |
 
 ### 4.2 步骤（EDL / 9008）
@@ -209,8 +209,12 @@ sudo -n ~/jz02/venv/bin/python edl/edl.py rf backup_before.img   # 整盘 3.9 GB
   MRRC_WEB_HOST=0.0.0.0
   MRRC_WEB_PORT=8888
   MRRC_WEB_PASSWORD=xy.cheenle
-  MRRC_RADIO_MODEL=sunsdr2dx
-  MRRC_SUNSDR_HOST=192.168.1.53
+  MRRC_RADIO_MODEL=ft710
+  MRRC_SERIAL_PORT=/dev/ttyUSB0
+  MRRC_BAUD_RATE=38400
+  MRRC_AUDIO_RX_DEVICE=
+  MRRC_AUDIO_TX_DEVICE=
+  MRRC_SUNSDR_HOST=192.168.1.53     # SunSDR2 DX 的（切回 sunsdr2dx 时用）
   MRRC_SUNSDR_SEC=1
   MRRC_SUNSDR_IF_OFFSET=0
   MRRC_SUNSDR_SAMPLE_RATE=96000
@@ -220,7 +224,9 @@ sudo -n ~/jz02/venv/bin/python edl/edl.py rf backup_before.img   # 整盘 3.9 GB
 
   | 变量 | 含义 |
   | --- | --- |
-  | `MRRC_RADIO_MODEL=sunsdr2dx` | SunSDR2 DX 后端（纯网络，无串口/声卡） |
+  | `MRRC_RADIO_MODEL=ft710` | **镜像默认**：FT-710（USB 串口 + 声卡）；改 `sunsdr2dx` 回 SunSDR2 DX（配 `MRRC_SUNSDR_HOST`） |
+  | `MRRC_SERIAL_PORT=/dev/ttyUSB0` | FT-710 的 CAT 口（CP2105 的 `ttyUSB0`；`ttyUSB1` 静默） |
+  | `MRRC_BAUD_RATE=38400` | FT-710 出厂 CAT 速率 |
   | `MRRC_SUNSDR_HOST` | 电台 IP（**换电台改这里**） |
   | `MRRC_SUNSDR_SEC=1` | MCU 97 / ExpertSDR3 2.0 的 SEC 产品密钥通道（必须） |
   | `MRRC_SUNSDR_IF_OFFSET=0` | 已对齐 `SEC_PREFERRED_IF_HZ`（24100），频谱 VFO 居中 |
@@ -229,19 +235,27 @@ sudo -n ~/jz02/venv/bin/python edl/edl.py rf backup_before.img   # 整盘 3.9 GB
   | `MRRC_ALLOW_UNVERIFIED_TX=1` | sunsdr2dx 是未验机型，默认只收不发——这里显式打开发射 |
 
 - WiFi：NetworkManager profile `CMCC-cnham`，开机自动连；`wifi-ap` / `wifi-relay` 已禁用
-- USB gadget：`usb-gadget-setup` 里 RNDIS 网卡已注释（只留 ACM 串口 `/dev/ttyACM*`）
+- USB gadget：`usb-gadget-setup` 里 RNDIS 网卡已注释（只留 ACM 串口 `/dev/ttyACM*`）；`/etc/usb-mode=host`
+  —— 插 FT-710 用的 host 模式（此时 ACM 串口不在；`usb-mode device` 切回）
+- **FT-710 USB 已就绪**：内核内置 `CONFIG_SND_USB_AUDIO=y` + `CONFIG_USB_SERIAL_CP210X=y`
+  （`/dev/ttyUSB0` + C-Media 声卡），`/etc/udev/rules.d/60-ft4222.rules` 给 FT4222，
+  `mrrc` 在 `dialout,audio,plugdev` 组；`RuntimeWatchdogSec=30s`（硬冻结 30 s 自复位）
 
 ### 5.2 开机后怎么确认活着
 
 ```bash
 systemctl status mrrc-modern
 tail -f /opt/mrrc_modern/logs/server-stdout.log
-# 期望看到：
+# FT-710 的期望日志（镜像默认）：
+#   Connected to FT-710 (ID=0800) on /dev/ttyUSB0
+#   IF poll: vfo_a=7050000 Hz
+#   scope_pipe: first frame received — spectrum active (span=7, s_meter=124, wf1_max=148)
+#   Using radio USB audio input: [0] USB Audio Device: - (hw:0,0)
+#   RX audio broadcast active: Opus, 1 clients, peak=…
+# SunSDR2 DX 的期望日志：
 #   SunSDR engine: DSP worker started (pid …)
 #   SunSDR DSP worker ready (import ~5.5 s)
-#   RX audio broadcast active: Opus, 1 clients, peak=…
-#   以及周期性一行：
-#   RX loop shape: 50.0 ticks/s, 20 ms of audio per tick (real-time), read 0.1 ms avg, tick work ~25 ms max
+#   以及周期性一行：RX loop shape: 50.0 ticks/s, 20 ms of audio per tick (real-time) …
 ```
 
 `RX loop shape` 是这条链路最有用的一行：`20 ms of audio per tick (real-time)` = 实时；
@@ -264,6 +278,19 @@ WiFi 用 `nmcli device wifi list` + `nmcli device wifi connect <SSID> password <
 - SPAN 下拉：48k / 96k / 192k / 384k / 768k —— 按 §3.4 的 CPU 预算选
 - 已知无害的日志：`RX gain +8 dB is clipping the signal`（音频电平里 RX 增益设太高，
   网页里调回去就好）；`remote not found`（没插蓝牙遥控器）
+
+### 5.4 接 FT-710（USB，镜像默认配置）
+
+1. `usb-mode host`（已写进镜像）；插 FT-710（经 hub）→ `lsusb` 应看到
+   `10c4:ea70` CP2105、`0403:601c` FT4222、`0d8c:0013` C-Media
+2. `/dev/ttyUSB0` = CAT（`ID;`→`ID0800;`；ttyUSB1 静默）；`/proc/asound/cards` = C-Media
+3. env 已是 `MRRC_RADIO_MODEL=ft710` / `MRRC_SERIAL_PORT=/dev/ttyUSB0` / `MRRC_BAUD_RATE=38400`
+   → `systemctl restart mrrc-modern`
+4. 成功判据就是 §5.2 那几行（Connected to FT-710 … / IF poll … / scope_pipe first frame … / RX audio broadcast …）
+5. 回 SunSDR2 DX：env 改 `MRRC_RADIO_MODEL=sunsdr2dx` + `MRRC_SUNSDR_HOST=<IP>` → restart；
+   `usb-mode device` 可拿回 USB ACM 控制台
+6. 排障：`/dev/ttyUSB*` 没有/`no soundcards` → 内核没带 CP210X/SND_USB_AUDIO（要 §3 重编）；
+   FT4222 打不开 → 60-ft4222.rules + udev trigger；Permission → mrrc 组
 
 ---
 

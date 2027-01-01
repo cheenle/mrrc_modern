@@ -237,7 +237,7 @@
 <div class="sl-tldr">
   <div class="sl-tldr-row"><span class="n">1</span><span><strong>设备</strong>：<code>jz02-v10</code>（<code>thwc,jz02v10</code>），MSM8916 4×A53 / 512 MB RAM / 3.6 GiB eMMC。选 MSM8916 是因为 OpenStick 主线支持最成熟（lk2nd/lk1st、mainline 内核、Debian 镜像）。</span></div>
   <div class="sl-tldr-row"><span class="n">2</span><span><strong>性能</strong>：多速率抽取（96k–768k → 48k）+ DSP 子进程 worker 后，384k 从「单核打满 105 %」变成 主 80 % + worker 63 %（两个核），768k 也不再卡死事件循环。</span></div>
-  <div class="sl-tldr-row"><span class="n">3</span><span><strong>刷机</strong>：整盘镜像 <a href="downloads/jz02v10-mrrc-full.img.zst">jz02v10-mrrc-full.img.zst</a>（965 MB / 解压 3.9 GB）走 EDL (9008) <code>edl.py wf</code> 一把写；工具包 <a href="downloads/jz02v10-mrrc-flash-tools.tar.zst">jz02v10-mrrc-flash-tools.tar.zst</a>。</span></div>
+  <div class="sl-tldr-row"><span class="n">3</span><span><strong>刷机</strong>：整盘镜像 <a href="downloads/jz02v10-mrrc-full.img.zst">jz02v10-mrrc-full.img.zst</a>（368 MB / 解压 3.9 GB）走 EDL (9008) <code>edl.py wf</code> 一把写；工具包 <a href="downloads/jz02v10-mrrc-flash-tools.tar.zst">jz02v10-mrrc-flash-tools.tar.zst</a>。</span></div>
   <div class="sl-tldr-row"><span class="n">4</span><span><strong>4G</strong>：<strong>待完成</strong> —— 原厂基带分区与固件都在，但 MSS remoteproc 没被拉起、rmtfs 的 <code>modem</code> 分区条件不满足。现在这台只是 WiFi 上的 SunSDR 小盒子。</span></div>
 </div><nav class="sl-toc">
   <a href="#s1">1 设备选择</a><a href="#s2">2 系统与分区</a><a href="#s3">3 性能</a>
@@ -344,7 +344,7 @@ WFM（±100 kHz）保持原率；抽取后 work_rate == audio_rate，跳过原�
 
 <h2 id="s4"><span class="num">4</span>刷机（EDL / 9008）</h2>
 <div class="sl-table"><table class="kv"><thead><tr><th>文件</th><th>说明</th></tr></thead><tbody>
-<tr><td><a href="downloads/jz02v10-mrrc-full.img.zst"><code>jz02v10-mrrc-full.img.zst</code></a></td><td data-label="说明"><strong>整盘镜像</strong>：解压 3,909,091,328 B（全盘 raw），zstd 压缩 965 MB；sha256 <code>9d0e3810…dd408b9</code>（<a href="downloads/jz02v10-mrrc-full.img.zst.sha256">.sha256</a>）</td></tr>
+<tr><td><a href="downloads/jz02v10-mrrc-full.img.zst"><code>jz02v10-mrrc-full.img.zst</code></a></td><td data-label="说明"><strong>整盘镜像</strong>：解压 3,909,091,328 B（全盘 raw），zstd 压缩 <strong>368 MB</strong>；sha256 <code>2d8f440e…6d6b16</code>（<a href="downloads/jz02v10-mrrc-full.img.zst.sha256">.sha256</a>）。rootfs 已精简（去掉 docker/containerd、LLVM/Mesa、gcc/g++/binutils、git、pip 缓存、开发头文件与 venv 的 pip/tests）—— 使用量 ~900 MB（原 1.9 GB），空闲块已清零</td></tr>
 <tr><td><a href="downloads/jz02v10-mrrc-flash-tools.tar.zst"><code>jz02v10-mrrc-flash-tools.tar.zst</code></a></td><td data-label="说明">刷机工具：<code>flash.sh</code>、打过补丁的 <code>edl/</code>（PBL Sahara 特判）、<code>sahara_host.py</code></td></tr>
 </tbody></table></div>
 

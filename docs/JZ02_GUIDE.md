@@ -3,7 +3,7 @@
 > 对外网页版：<https://www.vlsc.net/mrrc_modern/jz02.html>（内容与本文一致）
 >
 > 刷机镜像：<https://www.vlsc.net/mrrc_modern/downloads/jz02v10-mrrc-full.img.zst>
-> （965,418,645 B，sha256 `9d0e3810f4d42d2c33dc5866e40ded1a92564bb02032c0dcd106371e2dd408b9`）
+> （386,241,825 B ≈ 368 MB，sha256 `2d8f440eb9db39c6be14120933606c950da3ff2e20ab5cb587dfc3f5e16d6b16`）
 > 刷机工具包：<https://www.vlsc.net/mrrc_modern/downloads/jz02v10-mrrc-flash-tools.tar.zst>
 
 一台 $20 级别的 4G WiFi 棒（高通 MSM8916），刷上 mainline Debian 13，跑 MRRC Modern
@@ -144,7 +144,7 @@ IQ 抽取到固定的低速率（~48 kHz），再在低速域解调**——解�
 
 | 文件 | 说明 |
 | --- | --- |
-| `jz02v10-mrrc-full.img.zst` | **整盘镜像**：解压 3,909,091,328 B（全盘 raw），zstd 压缩 965 MB；sha256 `9d0e3810…dd408b9` |
+| `jz02v10-mrrc-full.img.zst` | **整盘镜像**：解压 3,909,091,328 B（全盘 raw），zstd 压缩 **368 MB**（386,241,825 B）；sha256 `2d8f440e…6d6b16`。rootfs 已精简（去掉 docker/containerd、LLVM/Mesa、gcc/g++/binutils、git、pip 缓存、开发头文件与 venv 的 pip/tests）—— 使用量 ~900 MB（原 1.9 GB），空闲块已清零 |
 | `jz02v10-mrrc-flash-tools.tar.zst` | 刷机工具：`flash.sh`、打过补丁的 `edl/`（PBL Sahara 要特判）、`sahara_host.py`、README |
 
 ### 4.2 步骤（EDL / 9008）

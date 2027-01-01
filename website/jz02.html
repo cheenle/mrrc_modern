@@ -350,7 +350,8 @@ WFM（±100 kHz）保持原率；抽取后 work_rate == audio_rate，跳过原�
 
 <div class="sl-step">
   <div class="sl-step-head"><span class="badge">第 1 步</span>让棒子进 9008</div>
-  <p>断电，按住复位键（或短接）同时插 USB —— 主机 <code>lsusb</code> 出现 <code>05c6:9008</code>。</p>
+  <p>断电，按住复位键（或短接）同时插 USB —— 主机 <code>lsusb</code> 出现 <code>05c6:9008</code>。<br>
+  如果出现的是 <code>05c6:9091</code>（Qualcomm diag 模式）：<code>cd ~/jz02/edl &amp;&amp; sudo -n ~/jz02/venv/bin/python qc_diag.py sahara</code> 一键切到 <code>05c6:9008</code>。</p>
 </div>
 <div class="sl-step">
   <div class="sl-step-head"><span class="badge">第 2 步</span>整盘写入</div>
@@ -359,7 +360,9 @@ cd jz02v10-flash-tools
 bash flash.sh /path/to/jz02v10-mrrc-full.img.zst</code></pre>
   <p>它做：<code>zstd -d</code> 解压（要 ~4 GB 临时空间）→ <code>sudo python edl/edl.py wf &lt;raw&gt;</code>
   （从 sector 0 整盘写 → 含主/备 GPT + 全部分区）→ <code>edl.py reset</code>。
-  中途失败不要紧：设备还在 9008，重跑即可。</p>
+  中途失败不要紧：设备还在 9008，重跑即可。<br>
+  <strong>实测</strong>（2027-01-01 第二根新棒子）：<code>edl.py rf</code> 备份 4 分 26 秒（3.9 GB，~18 MB/s）；
+  <code>flash.sh</code> 全程 <strong>12 分 47 秒</strong>（解压 + 整盘写 3.9 GB + 复位）。</p>
 </div>
 <div class="sl-step">
   <div class="sl-step-head"><span class="badge">第 3 步</span>重启，等首启</div>

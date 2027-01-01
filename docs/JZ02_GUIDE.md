@@ -150,6 +150,7 @@ IQ 抽取到固定的低速率（~48 kHz），再在低速域解调**——解�
 ### 4.2 步骤（EDL / 9008）
 
 1. **进 9008**：断电，按住复位键（或短接）同时插 USB，主机 `lsusb` 出现 `05c6:9008`。
+   （如果出现的是 `05c6:9091`（Qualcomm diag 模式）：`cd ~/jz02/edl && sudo -n ~/jz02/venv/bin/python qc_diag.py sahara` 一键切到 `05c6:9008`）
 2. **刷**：
 
    ```bash
@@ -161,6 +162,8 @@ IQ 抽取到固定的低速率（~48 kHz），再在低速域解调**——解�
    它做：`zstd -d` 解压（要 ~4 GB 临时空间）→ `sudo python edl/edl.py wf <raw>`
    （从 sector 0 整盘写 → 含主/备 GPT + 全部分区）→ `edl.py reset`。
    中途失败不要紧：设备还在 9008，重跑即可。
+   **实测**（2027-01-01 第二根新棒子）：`edl.py rf` 备份 4 分 26 秒（3.9 GB，~18 MB/s）；
+   `flash.sh` 全程 **12 分 47 秒**（解压 + 整盘写 3.9 GB + 复位）。
 3. 拔插重启：首启 1–2 分钟（systemd 生成 machine-id、NetworkManager 连 WiFi），
    然后 `https://<IP>:8888` 可访问。
 

@@ -82,5 +82,32 @@ class FallbackSeedDoesNotOutliveTheFrameTests(unittest.TestCase):
         self.assertEqual(scope.s_meter, -1)      # sentinel survives
 
 
+class SpectrumBinarySourceShapeTests(unittest.TestCase):
+    """get_spectrum_binary must take both source shapes: lists of ints
+    (FT-710 / SunSDR frames) and raw 0..255 bytes (the RTL-SDR producer puts
+    the engine's uint8 snapshot straight in).  Passing bytes into the numpy
+    int32 path raised ``invalid literal for int() with base 10: b'…'`` on
+    every spectrum tick after the fast-path rewrite (field hit, .69 box,
+    2027-01-01)."""
+
+    def test_bytes_spectrum_produces_the_1701_byte_frame(self):
+        scope = ScopeHandler()
+        scope.spectrum_rx1 = bytes(range(256)) * 4          # 1024 B, as RTL-SDR
+        scope.spectrum_rx2 = bytes(WF_SIZE)
+        frame = scope.get_spectrum_binary()
+        self.assertEqual(len(frame), 1 + WF_SIZE + WF_SIZE)
+        self.assertEqual(frame[0], 1)
+        self.assertEqual(frame[1:1 + WF_SIZE], (bytes(range(256)) * 4)[:WF_SIZE])
+
+    def test_list_spectrum_still_works(self):
+        scope = ScopeHandler()
+        scope.spectrum_rx1 = [0] * 400 + [255] * 450  # list of ints, 850 long
+        scope.spectrum_rx2 = [0] * WF_SIZE
+        frame = scope.get_spectrum_binary()
+        self.assertEqual(len(frame), 1 + WF_SIZE * 2)
+        self.assertEqual(frame[1 + 400], 255)
+        self.assertEqual(frame[1], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

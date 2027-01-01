@@ -447,14 +447,24 @@ class ScopeHandler:
         # numpy clip→uint8→tobytes is one C pass; the old per-element
         # generator (min/max over 2×850 Python ints) measured ~1.9 ms per
         # call on the jz02v10's Cortex-A53 — at 15 fps that is 3 % of a core.
+        #
+        # Two source shapes exist: a list of ints (FT-710 / SunSDR scope
+        # frames) and raw 0..255 bytes — the RTL-SDR producer puts the
+        # engine's uint8 snapshot straight in (and its test pins that).
+        # Passing bytes to numpy as dtype int32 made it int() each element:
+        # ValueError "invalid literal for int() with base 10: b'…'" on every
+        # spectrum tick (field hit on the .69 box, 2027-01-01).  Bytes need
+        # no clipping.
         import numpy as _np
-        wf1 = _np.clip(
-            _np.asarray(self.spectrum_rx1[:WF_SIZE], dtype=_np.int32),
-            0, 255).astype(_np.uint8).tobytes()
-        if self.spectrum_rx2:
-            wf2 = _np.clip(
-                _np.asarray(self.spectrum_rx2[:WF_SIZE], dtype=_np.int32),
-                0, 255).astype(_np.uint8).tobytes()
-        else:
-            wf2 = bytes(WF_SIZE)
+
+        def _u8(seq) -> bytes:
+            if isinstance(seq, (bytes, bytearray, memoryview)):
+                b = bytes(seq[:WF_SIZE])
+            else:
+                b = _np.clip(_np.asarray(seq[:WF_SIZE], dtype=_np.int32),
+                             0, 255).astype(_np.uint8).tobytes()
+            return b if len(b) == WF_SIZE else b.ljust(WF_SIZE, b'\x00')
+
+        wf1 = _u8(self.spectrum_rx1)
+        wf2 = _u8(self.spectrum_rx2) if self.spectrum_rx2 else bytes(WF_SIZE)
         return struct.pack('B', 1) + wf1 + wf2

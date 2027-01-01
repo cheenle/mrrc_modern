@@ -260,9 +260,17 @@ int sdr_dsp_set_channel(sdr_dsp_t *d, int ch, double offset_hz, int mode, double
     c->p1re = 1.0; c->p1im = 0.0;
     c->p1sre = cos( 2.0 * M_PI * offset_hz * (double)d->dec1 / d->fs_in);
     c->p1sim = sin( 2.0 * M_PI * offset_hz * (double)d->dec1 / d->fs_in);
+    /*
+     * 输出移相：只有 CW 需要（把 600 Hz 拍频搬到基带）。USB/LSB 的选边带已经
+     * 由复数抽头 h2 完成，滤波后的音频仍在原来的频偏上（f − 0 = f）；再乘
+     * e^{-j2πf0t} 会把整个边带折回 |f − bw/2|（+1 kHz → 500 Hz），并把 0 Hz
+     * 的 IQ 直流偏置搬到 bw/2 —— RTL2832U 的 DC 偏置因此在 3 kHz 滤波下变成
+     * 1500 Hz 纯音，盖住全部信号（2027-01-01 W103D 现场）。取实部就是正确解调。
+     */
+    double bfo = (mode == SDR_CW) ? f0 : 0.0;
     c->p2re = 1.0; c->p2im = 0.0;
-    c->p2sre = cos(-2.0 * M_PI * f0 * (double)dec2 / fs_mid_ch);
-    c->p2sim = sin(-2.0 * M_PI * f0 * (double)dec2 / fs_mid_ch);
+    c->p2sre = cos(-2.0 * M_PI * bfo * (double)dec2 / fs_mid_ch);
+    c->p2sim = sin(-2.0 * M_PI * bfo * (double)dec2 / fs_mid_ch);
     c->dc = 0.0f; c->agc = 1.0f; c->prev_i = c->prev_q = 0.0f;
     c->active = 1;
 

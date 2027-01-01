@@ -100,6 +100,35 @@ class SdrDspTests(unittest.TestCase):
         lib.sdr_dsp_destroy(d)
         return np.concatenate(chunks), rms[0]
 
+    def _run_stream(self, z, mode, bw, blocks=100):
+        """连续 IQ 流（块间相位连续）→ 48 kHz int16 音频。"""
+        lib = self.lib
+        n_all = len(z)
+        d = lib.sdr_dsp_create(self.FS, self.OUT, 4)
+        self.assertIsNotNone(d)
+        self.assertEqual(lib.sdr_dsp_set_channel(d, 0, 0.0, mode, bw), 0)
+        out_n = ctypes.c_int(0)
+        rms = (ctypes.c_float * 4)()
+        out = (ctypes.c_short * 8192)()
+        chunks = []
+        for b in range(min(blocks, n_all // self.BLK)):
+            seg = z[b * self.BLK:(b + 1) * self.BLK]
+            iq = np.empty(self.BLK * 2, np.int16)
+            iq[0::2] = np.clip(seg.real, -32768, 32767).astype(np.int16)
+            iq[1::2] = np.clip(seg.imag, -32768, 32767).astype(np.int16)
+            c_iq = (ctypes.c_short * len(iq))(*iq)
+            rc = lib.sdr_dsp_process(d, c_iq, self.BLK, 1, out, 8192,
+                                     ctypes.byref(out_n), rms)
+            self.assertEqual(rc, 0)
+            chunks.append(np.array(out[:out_n.value], dtype=np.int16))
+        lib.sdr_dsp_destroy(d)
+        return np.concatenate(chunks), rms[0]
+
+    def _peak_hz(self, audio):
+        x = audio.astype(np.float64)
+        spec = np.abs(np.fft.rfft(x * np.hanning(len(x))))
+        freqs = np.fft.rfftfreq(len(x), 1 / self.OUT)
+        return float(freqs[int(np.argmax(spec))])
     @property
     def lib(self):
         return build_lib()
@@ -144,6 +173,46 @@ class SdrDspTests(unittest.TestCase):
         pu = self._tone_power(up, 800, 1200)
         pd = self._tone_power(dn, 800, 1200)
         self.assertGreater(pu, 100 * pd, "USB did not reject the lower sideband")
+
+    def test_usb_audio_keeps_frequency(self):
+        """USB：选边带后不得再位移/镜像 —— +1 kHz 进、1 kHz 出（不是 |f−bw/2|=500）。"""
+        n_all = self.BLK * 150
+        t = np.arange(n_all) / self.FS
+        z = 8000 * np.exp(2j * np.pi * 1000.0 * t)
+        audio, _ = self._run_stream(z, mode=1, bw=3000)
+        tail = audio[2400:]
+        self.assertAlmostEqual(self._peak_hz(tail), 1000.0, delta=30)
+
+    def test_lsb_audio_keeps_frequency(self):
+        """LSB：-1 kHz 进、1 kHz 出。"""
+        n_all = self.BLK * 150
+        t = np.arange(n_all) / self.FS
+        z = 8000 * np.exp(-2j * np.pi * 1000.0 * t)
+        audio, _ = self._run_stream(z, mode=2, bw=3000)
+        tail = audio[2400:]
+        self.assertAlmostEqual(self._peak_hz(tail), 1000.0, delta=30)
+
+    def test_ssb_dc_offset_does_not_become_a_tone(self):
+        """RTL-SDR 的直流偏置（调谐中心 = 0 Hz）在 SSB 下不得变成 bw/2 单音。
+
+        现场 2027-01-01 W103D：RTL2832U 的 IQ 直流偏置经 USB/LSB 的 b/2
+        移相后落成 1500 Hz 纯音（99% 能量），把真正的信号全盖住。
+        """
+        n_all = self.BLK * 400          # 800 ms
+        z = np.full(n_all, 10000 + 0j)  # 恒定直流偏置
+        audio, _ = self._run_stream(z, mode=1, bw=3000, blocks=400)
+        tail = audio[int(self.OUT * 0.4):]   # 跳过输出 DC 阻断器建立
+        rms = float(np.sqrt(np.mean(tail.astype(np.float64) ** 2)))
+        self.assertLess(rms, 300.0, f"DC offset still rings as audio (rms={rms:.0f})")
+        peak = self._peak_hz(tail)
+        # 若残余仍落在 1500 Hz 附近，就是老毛病
+        spec = np.abs(np.fft.rfft(tail.astype(np.float64) * np.hanning(len(tail))))
+        freqs = np.fft.rfftfreq(len(tail), 1 / self.OUT)
+        m = (freqs > 1400) & (freqs < 1600)
+        band = float(np.sum(spec[m] ** 2))
+        total = float(np.sum(spec[(freqs > 30) & (freqs < 6000)] ** 2)) + 1e-9
+        self.assertLess(band / total, 0.05,
+                        f"DC offset made a {peak:.0f} Hz tone ({100*band/total:.0f}%)")
 
     def test_nfm_discriminator(self):
         """NFM：750 Hz 调频音应恢复出 750 Hz 基带。"""

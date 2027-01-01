@@ -63,6 +63,7 @@ REQUIRED_FILES=(
 	"g7250.html"
 	"ftx1.html"
 	"scu-lan10.html"
+	"jz02.html"
 	"flex.html"
 	"esp32.html"
 )

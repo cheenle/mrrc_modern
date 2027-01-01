@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="description" content="JZ02_V10 4G WiFi 棒（MSM8916）刷 mainline Debian 13 跑 MRRC Modern 的 SunSDR2 DX 网络后端：设备选择、性能实测（多速率抽取 + DSP 子进程）、刷机镜像与 EDL 刷机、使用；4G 待完成">
+    <meta name="theme-color" content="#0e0e10">
+    <title>JZ02_V10 4G WiFi 棒 — 设备指南 — MRRC Modern</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/octen.css?v=5">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+    :root {
+      --sl-bg: #0e0e10;
+      --sl-card: #17171a;
+      --sl-card-2: #1e1e22;
+      --sl-line: #2c2c31;
+      --sl-text: #e8e8ea;
+      --sl-muted: #a3a3ad;
+      --sl-dim: #7c7c88;
+      --sl-accent: #f0a020;
+      --sl-ok: #4ec97a;
+      --sl-bad: #ef6461;
+      --sl-radius: 14px;
+    }
+    html, body { overflow-x: hidden; }
+    body {
+      background: var(--sl-bg); color: var(--sl-text);
+      font-family: "Inter", -apple-system, "PingFang SC", "Hiragino Sans GB",
+                   "Microsoft YaHei", sans-serif;
+      -webkit-text-size-adjust: 100%;
+      margin: 0;
+    }
+    .sl-main { padding-top: calc(var(--nav-h, 64px) + .35rem); }
+    .sl {
+      max-width: 44rem; margin: 0 auto;
+      padding: 0 clamp(1.05rem, 5vw, 2rem) 4.5rem;
+      font-size: 16.5px; line-height: 1.78;
+      overflow-wrap: anywhere;
+    }
+    .sl > * { max-width: 100%; }
+
+    /* ── hero ─────────────────────────────────────────────── */
+    .sl-hero { padding: clamp(1.6rem, 7vw, 2.8rem) 0 1.1rem; }
+    .sl-badge {
+      display: inline-flex; align-items: center; gap: .45rem;
+      font-size: .78rem; letter-spacing: .04em; font-weight: 600;
+      color: var(--sl-accent); background: rgba(240,160,32,.1);
+      border: 1px solid rgba(240,160,32,.3); border-radius: 999px;
+      padding: .3rem .7rem; margin-bottom: 1rem;
+    }
+    .sl-hero h1 {
+      font-size: clamp(1.55rem, 7.2vw, 2.35rem); line-height: 1.28;
+      margin: 0 0 .7rem; letter-spacing: -.01em; font-weight: 700;
+    }
+    .sl-hero p { margin: 0 0 1.1rem; color: var(--sl-muted); font-size: 1rem; }
+    .sl-hero strong { color: var(--sl-text); }
+
+    /* ── 结论卡（hero 正下方三句） ───────────────────────── */
+    .sl-tldr {
+      display: grid; gap: .6rem; margin: 0 0 .5rem;
+    }
+    .sl-tldr-row {
+      display: flex; gap: .7rem; align-items: flex-start;
+      background: var(--sl-card); border: 1px solid var(--sl-line);
+      border-radius: 12px; padding: .7rem .85rem; font-size: .95rem;
+    }
+    .sl-tldr-row .n {
+      flex: 0 0 auto; width: 1.35rem; height: 1.35rem; border-radius: 50%;
+      background: rgba(240,160,32,.15); color: var(--sl-accent);
+      display: grid; place-items: center; font-size: .8rem; font-weight: 700;
+      margin-top: .1rem;
+    }
+    .sl-tldr-row span:last-child { color: var(--sl-muted); }
+    .sl-tldr-row strong { color: var(--sl-text); }
+
+    /* ── 章节跳转 ─────────────────────────────────────────── */
+    .sl-toc {
+      position: sticky; top: var(--nav-h, 64px); z-index: 5;
+      display: flex; gap: .4rem; overflow-x: auto; padding: .55rem 0 .6rem;
+      margin: 1rem 0 1.5rem; background: var(--sl-bg);
+      box-shadow: 0 1px 0 var(--sl-line);
+      -webkit-overflow-scrolling: touch; scrollbar-width: none;
+    }
+    .sl-toc::-webkit-scrollbar { display: none; }
+    @media (min-width: 720px) { .sl-toc { flex-wrap: wrap; overflow: visible; } }
+    .sl-toc a {
+      flex: 0 0 auto; font-size: .82rem; font-weight: 500;
+      color: var(--sl-muted); text-decoration: none;
+      background: var(--sl-card); border: 1px solid var(--sl-line);
+      border-radius: 999px; padding: .32rem .7rem;
+    }
+    .sl-toc a:active, .sl-toc a:hover { color: var(--sl-accent); border-color: rgba(240,160,32,.45); }
+
+    /* ── 标题 / 正文 ──────────────────────────────────────── */
+    .sl h2 {
+      font-size: clamp(1.12rem, 4.6vw, 1.32rem); line-height: 1.4;
+      margin: 2.6rem 0 .9rem; padding-left: .7rem;
+      border-left: 3px solid var(--sl-accent); color: var(--sl-text);
+      scroll-margin-top: calc(var(--nav-h, 64px) + 3.2rem);
+    }
+    .sl h2 .num { color: var(--sl-accent); font-variant-numeric: tabular-nums; margin-right: .35rem; }
+    .sl h3 { font-size: 1rem; margin: 1.6rem 0 .6rem; color: var(--sl-text); }
+    .sl p { margin: 0 0 .9rem; color: var(--sl-muted); }
+    .sl strong { color: var(--sl-text); font-weight: 600; }
+    .sl ul, .sl ol { margin: 0 0 .95rem; padding-left: 1.15rem; color: var(--sl-muted); }
+    .sl li { margin: .3rem 0; }
+    .sl li::marker { color: var(--sl-accent); }
+
+    code {
+      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: .86em; background: #232329; color: #ffd79a;
+      border-radius: 5px; padding: .1rem .35rem;
+      /* 行内代码整段保留：本页最长的是 MRRC_SCU_LAN_HOST 与
+         http://<盒子地址>/settings，都远小于一行宽；被拆成「-- / spans」
+         反而像是打错了。 */
+      white-space: nowrap;
+    }
+    /* 手机上命令块换行，不横滚：一条 curl/ python 命令被切掉右半边，
+       看起来就像「文档写错了」，比换行难读得多。 */
+    .sl pre {
+      background: #121215; border: 1px solid var(--sl-line); border-radius: 12px;
+      padding: .85rem .95rem; margin: 1rem 0;
+      font-size: .84rem; line-height: 1.75;
+      white-space: pre-wrap; overflow-wrap: anywhere;
+    }
+    .sl pre code { background: none; padding: 0; color: #cfcfd6; font-size: inherit; }
+
+    /* 接线图：竖排流程，窄屏也不横滚 */
+    .sl-flow { display: grid; gap: .5rem; margin: 1rem 0 1.1rem; }
+    .sl-flow .box {
+      background: var(--sl-card); border: 1px solid var(--sl-line);
+      border-radius: 12px; padding: .7rem .9rem; text-align: center; font-size: .95rem;
+    }
+    .sl-flow .box small { display: block; color: var(--sl-dim); font-size: .78rem; margin-top: .15rem; }
+    .sl-flow .arrow { text-align: center; color: var(--sl-accent); font-size: .95rem; line-height: 1; }
+
+    /* ── 表格：移动端每行一张卡 ───────────────────────────── */
+    .sl-table { margin: 1.1rem 0 1.4rem; }
+    .sl-table table { width: 100%; border-collapse: collapse; font-size: .93rem; }
+    .sl-table th, .sl-table td {
+      text-align: left; padding: .55rem .7rem; vertical-align: top;
+      border-bottom: 1px solid var(--sl-line); color: var(--sl-muted);
+    }
+    .sl-table th { color: var(--sl-dim); font-size: .78rem; font-weight: 600; letter-spacing: .03em; }
+    .sl-table td:first-child { color: var(--sl-text); }
+    /* 中文短语被拆成「把单位接 / 到电台」是因为第一列没有下限：给个最小宽度，
+       它宁愿收窄别的列也不会把一行的第一个词掰开。 */
+    .sl-table th:first-child, .sl-table td:first-child { min-width: 8.5rem; word-break: keep-all; }
+    .sl-table tr:last-child td { border-bottom: none; }
+
+    @media (max-width: 640px) {
+      .sl-table table, .sl-table tbody, .sl-table tr, .sl-table td { display: block; width: auto; }
+      .sl-table thead { display: none; }
+      .sl-table tr {
+        background: var(--sl-card); border: 1px solid var(--sl-line);
+        border-radius: 12px; margin: 0 0 .65rem; padding: .35rem 0;
+      }
+      .sl-table td { border: none; padding: .38rem .85rem; }
+      .sl-table td + td { border-top: 1px solid rgba(255,255,255,.05); }
+      .sl-table td::before {
+        content: attr(data-label); display: block;
+        color: var(--sl-dim); font-size: .72rem; letter-spacing: .03em;
+        margin-bottom: .1rem;
+      }
+      .sl-table td:first-child { color: var(--sl-text); font-weight: 600; }
+      .sl-table td:first-child::before { display: none; }
+      /* 两列的表（项 / 值）本就是一问一答：每行再重复一遍「填什么」只是噪音 */
+      .sl-table table.kv td::before { display: none; }
+      .sl-table table.kv td + td { padding-top: .1rem; }
+    }
+
+    /* 示例输出：能换行的等宽块（行内 code 是 nowrap，长句子会被切） */
+    .sl pre.sl-out {
+      background: #121215; border: 1px solid var(--sl-line); border-radius: 10px;
+      padding: .6rem .75rem; margin: .5rem 0 .8rem;
+      font-family: "JetBrains Mono", ui-monospace, Menlo, monospace;
+      font-size: .78rem; line-height: 1.8; color: #cfcfd6;
+      white-space: pre-wrap; overflow-wrap: anywhere;
+    }
+
+    /* ── 步骤卡：两步走的顺序必须一眼看出来 ───────────────── */
+    .sl-step {
+      background: var(--sl-card); border: 1px solid var(--sl-line);
+      border-radius: var(--sl-radius); padding: .9rem 1rem 1.1rem; margin: 1.1rem 0;
+    }
+    .sl-step-head {
+      display: flex; align-items: center; gap: .55rem; flex-wrap: wrap;
+      font-size: 1.02rem; font-weight: 700; color: var(--sl-text); margin-bottom: .7rem;
+    }
+    .sl-step-head .badge {
+      background: var(--sl-accent); color: #17130a; font-size: .76rem; font-weight: 700;
+      border-radius: 999px; padding: .18rem .55rem; letter-spacing: .02em;
+    }
+    .sl-step p { margin: .55rem 0; font-size: .95rem; }
+    .sl-step .sl-table { margin: .7rem 0; }
+
+    /* ── 提示块 ───────────────────────────────────────────── */
+    .sl-note {
+      border-left: 3px solid var(--sl-accent); background: rgba(240,160,32,.07);
+      border-radius: 0 12px 12px 0; padding: .75rem .9rem; margin: 1.1rem 0;
+      font-size: .94rem; color: var(--sl-muted);
+    }
+    .sl-note b { color: var(--sl-text); }
+    .sl-warn { border-left-color: var(--sl-bad); background: rgba(239,100,97,.08); }
+    .sl-ok { border-left-color: var(--sl-ok); background: rgba(78,201,122,.08); }
+
+    .sl-kicker { color: var(--sl-dim); font-size: .82rem; letter-spacing: .04em; }
+    </style>
+</head>
+<body>
+<nav class="navbar">
+    <div class="container navbar-content">
+        <a href="index.html" class="logo">
+            <span class="logo-icon"><i class="fas fa-microchip"></i></span>
+            <span>MRRC <span style="color: var(--accent)">Modern</span></span>
+        </a>
+        <ul class="nav-links">
+            <li><a href="index.html#features">Features</a></li>
+            <li><a href="index.html#download">Download</a></li>
+            <li><a href="guide.html">操作指南</a></li>
+            <li><a href="sdd.html">SDD</a></li>
+            <li><a href="https://github.com/cheenle/mrrc_modern" target="_blank"><i class="fab fa-github"></i></a></li>
+        </ul>
+    </div>
+</nav>
+<main class="sl-main"><div class="sl"><div class="sl-hero">
+  <span class="sl-badge"><i class="fas fa-microchip"></i> JZ02_V10 · MSM8916 · 4G WiFi 棒</span>
+  <h1>一台 20 美元的 4G WiFi 棒，跑 MRRC Modern 的 SunSDR2 DX 后端</h1>
+  <p>高通 MSM8916 随身 WiFi 棒刷 mainline <strong>Debian 13</strong>，只走 <strong>WiFi</strong> 连到 SunSDR2 DX
+  的 UDP 端口：服务端自己收 IQ、解调、出频谱和音频。这一页讲清楚<strong>设备怎么选、性能做到什么程度、
+  镜像怎么刷、刷完怎么用</strong> —— 以及<strong>4G 调制解调器还没通（待完成）</strong>。</p>
+</div>
+
+<div class="sl-tldr">
+  <div class="sl-tldr-row"><span class="n">1</span><span><strong>设备</strong>：<code>jz02-v10</code>（<code>thwc,jz02v10</code>），MSM8916 4×A53 / 512 MB RAM / 3.6 GiB eMMC。选 MSM8916 是因为 OpenStick 主线支持最成熟（lk2nd/lk1st、mainline 内核、Debian 镜像）。</span></div>
+  <div class="sl-tldr-row"><span class="n">2</span><span><strong>性能</strong>：多速率抽取（96k–768k → 48k）+ DSP 子进程 worker 后，384k 从「单核打满 105 %」变成 主 80 % + worker 63 %（两个核），768k 也不再卡死事件循环。</span></div>
+  <div class="sl-tldr-row"><span class="n">3</span><span><strong>刷机</strong>：整盘镜像 <a href="downloads/jz02v10-mrrc-full.img.zst">jz02v10-mrrc-full.img.zst</a>（965 MB / 解压 3.9 GB）走 EDL (9008) <code>edl.py wf</code> 一把写；工具包 <a href="downloads/jz02v10-mrrc-flash-tools.tar.zst">jz02v10-mrrc-flash-tools.tar.zst</a>。</span></div>
+  <div class="sl-tldr-row"><span class="n">4</span><span><strong>4G</strong>：<strong>待完成</strong> —— 原厂基带分区与固件都在，但 MSS remoteproc 没被拉起、rmtfs 的 <code>modem</code> 分区条件不满足。现在这台只是 WiFi 上的 SunSDR 小盒子。</span></div>
+</div><nav class="sl-toc">
+  <a href="#s1">1 设备选择</a><a href="#s2">2 系统与分区</a><a href="#s3">3 性能</a>
+  <a href="#s4">4 刷机</a><a href="#s5">5 使用</a><a href="#s6">6 4G（待完成）</a>
+</nav>
+
+<h2 id="s1"><span class="num">1</span>设备选择</h2>
+<div class="sl-table"><table><thead><tr><th>项</th><th>值</th></tr></thead><tbody>
+<tr><td>设备树 model</td><td data-label="值"><code>jz02-v10 4G Modem Stick</code>（<code>thwc,jz02v10</code>）</td></tr>
+<tr><td>SoC</td><td data-label="值">高通 <strong>MSM8916</strong>（4× Cortex-A53，aarch64）</td></tr>
+<tr><td>内存</td><td data-label="值">512 MB（可用 378 MiB —— 85 MiB 留给 modem <code>mpss</code>）</td></tr>
+<tr><td>存储</td><td data-label="值">3.6 GiB eMMC（3,909,091,328 B）</td></tr>
+<tr><td>无线</td><td data-label="值">4G LTE（<strong>未通</strong>）+ 2.4 GHz WiFi（WCNSS，已通）</td></tr>
+<tr><td>接口</td><td data-label="值">USB（OTG / 串口 ACM）、SIM 卡槽</td></tr>
+</tbody></table></div>
+
+<h3>为什么是 MSM8916 的棒子</h3>
+<ul>
+<li>这类「4G 随身 WiFi / 网卡棒」里最便宜的一票硬件，恰好是<strong>主线 Linux 支持最成熟</strong>的一票：
+<a href="https://github.com/msm8916-mainline">msm8916-mainline</a> 已经跑通 <code>lk2nd/lk1st</code> 引导 +
+mainline 内核（这台 <code>6.18.70-msm8916-ninethree</code>）+ Debian 镜像（Ninethree093 <code>MSM8916-Linux-Actions</code>）。</li>
+<li>同方案棒子很多（UFI001C、UZ801、MF601 …），<strong>dtb / boot.img 按机型生成</strong>：先确认板子
+（<code>/proc/device-tree/model</code>），再找对应 dtb。这台用 <code>msm8916-thwc-jz02v10.dtb</code>。</li>
+<li>选 <strong>512 MB RAM</strong> 的版本（还有别的内存配置）；379 MiB 可用对纯网络 SDR 后端够用，但跑不了重东西。</li>
+</ul>
+
+<h3>这台的用途</h3>
+<p>一个「把 SunSDR2 DX 挂到网上」的小盒子：不接 USB、不接网线，<strong>只走 WiFi</strong> 到家里的路由器；
+SunSDR2 DX 在同一个 LAN 上，通过 UDP 全网络收 IQ、解调、出音频和频谱。浏览器打开盒子上的
+MRRC Modern 网页即可听、看、调谐。</p>
+
+<h2 id="s2"><span class="num">2</span>系统与分区</h2>
+<div class="sl-flow">
+  <div class="box">PBL → sbl1<small>高通 BootROM + 小核启动</small></div>
+  <div class="arrow">↓</div>
+  <div class="box">aboot = 自建 lk1st<small>msm8916-mainline/lk2nd main 编译 + qtestsign 签名，1 MB</small></div>
+  <div class="arrow">↓</div>
+  <div class="box">boot = Debian boot.img<small>Android boot 格式：内核 6.18.70 + jz02v10 dtb + initramfs + cmdline</small></div>
+  <div class="arrow">↓</div>
+  <div class="box">rootfs（ext4 3.3 GiB）<small>Debian 13 trixie + MRRC Modern</small></div>
+</div>
+<div class="sl-table"><table><thead><tr><th>分区</th><th>起始扇区(512B)</th><th>大小</th><th>字节偏移</th></tr></thead><tbody>
+<tr><td>cdt</td><td data-label="起始扇区">131072</td><td data-label="大小">4</td><td data-label="字节偏移">0x4000000</td></tr>
+<tr><td>sbl1</td><td data-label="起始扇区">262144</td><td data-label="大小">1024</td><td data-label="字节偏移">0x8000000</td></tr>
+<tr><td>rpm</td><td data-label="起始扇区">263168</td><td data-label="大小">1024</td><td data-label="字节偏移">0x8080000</td></tr>
+<tr><td>tz</td><td data-label="起始扇区">264192</td><td data-label="大小">2048</td><td data-label="字节偏移">0x8100000</td></tr>
+<tr><td>hyp</td><td data-label="起始扇区">266240</td><td data-label="大小">1024</td><td data-label="字节偏移">0x8200000</td></tr>
+<tr><td>sec</td><td data-label="起始扇区">267264</td><td data-label="大小">32</td><td data-label="字节偏移">0x8280000</td></tr>
+<tr><td>modemst1</td><td data-label="起始扇区">267296</td><td data-label="大小">4096</td><td data-label="字节偏移">0x8284000</td></tr>
+<tr><td>modemst2</td><td data-label="起始扇区">271392</td><td data-label="大小">4096</td><td data-label="字节偏移">0x8484000</td></tr>
+<tr><td>fsc</td><td data-label="起始扇区">275488</td><td data-label="大小">2</td><td data-label="字节偏移">0x8684000</td></tr>
+<tr><td>fsg</td><td data-label="起始扇区">393216</td><td data-label="大小">4096</td><td data-label="字节偏移">0xc000000</td></tr>
+<tr><td>aboot</td><td data-label="起始扇区">524288</td><td data-label="大小">2048</td><td data-label="字节偏移">0x10000000</td></tr>
+<tr><td>boot</td><td data-label="起始扇区">526336</td><td data-label="大小">131072</td><td data-label="字节偏移">0x10100000</td></tr>
+<tr><td>devinfo</td><td data-label="起始扇区">657408</td><td data-label="大小">2048</td><td data-label="字节偏移">0x14100000</td></tr>
+<tr><td>rootfs</td><td data-label="起始扇区">659456</td><td data-label="大小">6975455</td><td data-label="字节偏移">0x14200000</td></tr>
+</tbody></table></div>
+<div class="sl-note">rootfs UUID <code>af0f3af3-5105-4f22-bdf0-29de1b83ff76</code>；基带分区（modemst1/2、fsc、fsg）已从原厂 EDL 备份恢复；
+53 个 modem 固件文件在 <code>/lib/firmware</code>。</div>
+
+<h2 id="s3"><span class="num">3</span>性能</h2>
+<h3>问题：一台 A53 跑 SDR 服务端</h3>
+<p>SunSDR2 DX 是<strong>纯网络</strong>后端：电台每秒往盒子推 96k–768k 采样率的 24-bit IQ 流
+（96k 时 480 包/秒 ≈ 576 KB/s），<strong>FFT 频谱、通道滤波、解调、去抽取全部在服务端算</strong>。
+Cortex-A53 单核跑 96k 解调就 ~65 %，384k/768k 直接打满单核 100 %，连 WebSocket 都开始迟到。</p>
+
+<h3>参考：孔雀石这类 DDC 架构</h3>
+<p>DDC 类 SDR（孔雀石、FlexRadio、SunSDR 的 PC 软件）有一条共同路线：<strong>前端先把宽带 IQ
+抽取到固定的低速率（~48 kHz），再在低速域解调</strong> —— 解调成本与显示带宽脱钩。
+我们照这个思路加了软件<strong>多速率抽取前端</strong>：非 WFM 且采样率是 48 kHz 整数倍时，
+先 <code>firwin</code>（通带 10 kHz / 阻带 24 kHz）+ <code>upfirdn</code> 流式抽取到 48 kHz 再解调；
+WFM（±100 kHz）保持原率；抽取后 work_rate == audio_rate，跳过原来的 soxr。</p>
+
+<h3>做了哪些优化（2027-01-01）</h3>
+<div class="sl-table"><table><thead><tr><th>项</th><th>效果</th></tr></thead><tbody>
+<tr><td><code>unpack_iq_24bit</code>：u16 字重组 + 移位符号扩展</td><td data-label="效果">476 → 235 µs / 包</td></tr>
+<tr><td><code>iq_to_spectrum</code>：Hann 窗/网格缓存、<code>scipy.fft</code>、<code>uint8.tolist()</code></td><td data-label="效果">4.1 → 1.5 ms / 帧</td></tr>
+<tr><td><code>get_spectrum_binary</code>：numpy clip → uint8 → tobytes</td><td data-label="效果">1.9 → 1.0 ms</td></tr>
+<tr><td><code>_FirFilter</code>：complex64 taps、复用缓冲</td><td data-label="效果">2.5 → 1.7 ms / 块</td></tr>
+<tr><td>FM/AM 音频 FIR 走 <code>np.convolve</code></td><td data-label="效果">3.7 → 1.4 ms</td></tr>
+<tr><td>S 表 <code>np.vdot</code> / <code>isfinite().all()</code></td><td data-label="效果">225 → 32 µs</td></tr>
+<tr><td><code>_sec_mode()</code> 记忆化（原来每包一次 <code>os.getenv</code>）</td><td data-label="效果">384k 省 6 % 核</td></tr>
+<tr><td><code>host_perf.read_procs</code>：进程名取 <code>/proc/&lt;pid&gt;/stat</code> 的 comm</td><td data-label="效果">性能页 ~12 % → &lt;1 %</td></tr>
+<tr><td><strong>DSP 子进程 worker</strong>（<code>MRRC_SUNSDR_DSP_WORKER=1</code>）</td><td data-label="效果">主进程只留 UDP 收包 / WS / HTTP / 轮询；worker 吃解包 + 频谱 + 解调（stdin/stdout 二进制帧）。<code>S_READY</code> 预热门：worker 起 ~5 s 导入 numpy/scipy，就绪前 IQ 直接丢，不排旧音频；积压 ≥64 块丢新 IQ</td></tr>
+</tbody></table></div>
+
+<h3>实测（单核百分比，jz02v10 上量）</h3>
+<div class="sl-table"><table><thead><tr><th>SPAN</th><th>拆分前（单进程单核）</th><th>现在 主进程</th><th>现在 worker</th></tr></thead><tbody>
+<tr><td>48k</td><td data-label="拆分前">~72 %</td><td data-label="主进程">61–62 %</td><td data-label="worker">18–19 %</td></tr>
+<tr><td>96k</td><td data-label="拆分前">~67 %</td><td data-label="主进程">58 %</td><td data-label="worker">34 %</td></tr>
+<tr><td>192k</td><td data-label="拆分前">~82 %</td><td data-label="主进程">67 %</td><td data-label="worker">38 %</td></tr>
+<tr><td>384k</td><td data-label="拆分前"><strong>~105 %（打满）</strong></td><td data-label="主进程">80 %</td><td data-label="worker">63 %</td></tr>
+<tr><td>768k</td><td data-label="拆分前"><strong>~100 %（打满）</strong></td><td data-label="主进程">87 %</td><td data-label="worker">86 %</td></tr>
+</tbody></table></div>
+<p><strong>实操建议</strong>：默认 96k；看宽带（WFM）才切 384k；768k 两核都 ~85 %，能跑但紧了。</p>
+
+<div class="sl-note"><b>路上修掉的两个现场 bug：</b>
+① <b>音频 0.9768× 越听越迟</b> —— IQ 批量是「≥ 下限」的存量（19200 B = 3200 样本）而解调块
+3125 样本，每批只取一块 → 每批泄漏 75 样本，客户端 jitter buffer 每分钟落后 ~1.4 s（4 分钟 5.5 s）。
+修法：每批消费所有完整块（engine <code>_handle_iq</code> 与 worker <code>_RxCore.feed_raw</code>）。
+② <b>S 表 221↔0 快速闪动</b> —— 合成频谱 fallback 的 <code>update_from_radio_state()</code>
+把 <code>scope.s_meter</code> 的 −1 哨兵永久改成具体值，<code>_on_scope_frame</code> 又把陈旧值
+盖回 radio state，跟 CAT 轮询交替。修法：fallback 帧生成完立即还原 <code>scope.s_meter</code>。</div>
+
+<h2 id="s4"><span class="num">4</span>刷机（EDL / 9008）</h2>
+<div class="sl-table"><table class="kv"><thead><tr><th>文件</th><th>说明</th></tr></thead><tbody>
+<tr><td><a href="downloads/jz02v10-mrrc-full.img.zst"><code>jz02v10-mrrc-full.img.zst</code></a></td><td data-label="说明"><strong>整盘镜像</strong>：解压 3,909,091,328 B（全盘 raw），zstd 压缩 965 MB；sha256 <code>9d0e3810…dd408b9</code>（<a href="downloads/jz02v10-mrrc-full.img.zst.sha256">.sha256</a>）</td></tr>
+<tr><td><a href="downloads/jz02v10-mrrc-flash-tools.tar.zst"><code>jz02v10-mrrc-flash-tools.tar.zst</code></a></td><td data-label="说明">刷机工具：<code>flash.sh</code>、打过补丁的 <code>edl/</code>（PBL Sahara 特判）、<code>sahara_host.py</code></td></tr>
+</tbody></table></div>
+
+<div class="sl-step">
+  <div class="sl-step-head"><span class="badge">第 1 步</span>让棒子进 9008</div>
+  <p>断电，按住复位键（或短接）同时插 USB —— 主机 <code>lsusb</code> 出现 <code>05c6:9008</code>。</p>
+</div>
+<div class="sl-step">
+  <div class="sl-step-head"><span class="badge">第 2 步</span>整盘写入</div>
+  <pre><code>tar -xf jz02v10-mrrc-flash-tools.tar.zst
+cd jz02v10-flash-tools
+bash flash.sh /path/to/jz02v10-mrrc-full.img.zst</code></pre>
+  <p>它做：<code>zstd -d</code> 解压（要 ~4 GB 临时空间）→ <code>sudo python edl/edl.py wf &lt;raw&gt;</code>
+  （从 sector 0 整盘写 → 含主/备 GPT + 全部分区）→ <code>edl.py reset</code>。
+  中途失败不要紧：设备还在 9008，重跑即可。</p>
+</div>
+<div class="sl-step">
+  <div class="sl-step-head"><span class="badge">第 3 步</span>重启，等首启</div>
+  <p>拔插重启：首启 1–2 分钟（systemd 生成 machine-id、NetworkManager 连 WiFi），
+  然后 <code>https://&lt;IP&gt;:8888</code> 可访问。</p>
+</div>
+
+<p><strong>手动等价命令</strong>：<code>zstd -d …</code> → <code>sudo -n ~/jz02/venv/bin/python edl/edl.py wf jz02v10-mrrc-full.img</code>
+→ <code>edl.py reset</code>。刷前想备份目标机：<code>sudo -n … edl.py rf backup_before.img</code>（整盘 3.9 GB）。</p>
+
+<div class="sl-note sl-warn"><b>注意</b>：整盘会覆盖一切（GPT、bootloader、基带分区、rootfs）。
+克隆到<strong>另一根</strong>同款棒子时，<code>modemst1/modemst2/fsc/fsg</code> 是这台设备的基带数据（含 IMEI）——
+目标机若有自己的原厂备份，刷完单独 <code>w</code> 回那 4 个分区。镜像里 <code>/etc/machine-id</code> 已清空
+（首启自动生成新 ID）；SSH host key 保留；WiFi profile 是 <code>CMCC-cnham</code>。</div>
+
+<h2 id="s5"><span class="num">5</span>使用</h2>
+<div class="sl-table"><table class="kv"><thead><tr><th>项</th><th>值</th></tr></thead><tbody>
+<tr><td>root 密码</td><td data-label="值"><code>12345678</code>（ttyMSM0 / SSH）；<code>/root/.ssh/authorized_keys</code> 带 ham 公钥</td></tr>
+<tr><td>Web</td><td data-label="值"><code>https://&lt;设备IP&gt;:8888</code>（自签证书），密码 <code>xy.cheenle</code></td></tr>
+<tr><td>服务</td><td data-label="值"><code>mrrc-modern.service</code>（User=mrrc，<code>EnvironmentFile=/opt/mrrc_modern/env/mrrc.env</code>）；日志 <code>/opt/mrrc_modern/logs/server-stdout.log</code></td></tr>
+<tr><td>WiFi</td><td data-label="值">NetworkManager profile <code>CMCC-cnham</code>，开机自动连；<code>wifi-ap</code>/<code>wifi-relay</code> 已禁用</td></tr>
+<tr><td>USB gadget</td><td data-label="值"><code>usb-gadget-setup</code> 里 RNDIS 网卡已注释（只留 ACM 串口 <code>/dev/ttyACM*</code>）</td></tr>
+</tbody></table></div>
+
+<h3><code>/opt/mrrc_modern/env/mrrc.env</code></h3>
+<pre class="sl-out">MRRC_WEB_HOST=0.0.0.0
+MRRC_WEB_PORT=8888
+MRRC_WEB_PASSWORD=xy.cheenle
+MRRC_RADIO_MODEL=sunsdr2dx
+MRRC_SUNSDR_HOST=192.168.1.53
+MRRC_SUNSDR_SEC=1
+MRRC_SUNSDR_IF_OFFSET=0
+MRRC_SUNSDR_SAMPLE_RATE=96000
+MRRC_SUNSDR_DSP_WORKER=1
+MRRC_ALLOW_UNVERIFIED_TX=1</pre>
+<div class="sl-table"><table class="kv"><thead><tr><th>变量</th><th>含义</th></tr></thead><tbody>
+<tr><td><code>MRRC_RADIO_MODEL=sunsdr2dx</code></td><td data-label="含义">SunSDR2 DX 后端（纯网络，无串口/声卡）</td></tr>
+<tr><td><code>MRRC_SUNSDR_HOST</code></td><td data-label="含义">电台 IP（<strong>换电台改这里</strong>）</td></tr>
+<tr><td><code>MRRC_SUNSDR_SEC=1</code></td><td data-label="含义">MCU 97 / ExpertSDR3 2.0 的 SEC 产品密钥通道（必须）</td></tr>
+<tr><td><code>MRRC_SUNSDR_IF_OFFSET=0</code></td><td data-label="含义">对齐 <code>SEC_PREFERRED_IF_HZ</code>（24100），频谱 VFO 居中</td></tr>
+<tr><td><code>MRRC_SUNSDR_SAMPLE_RATE=96000</code></td><td data-label="含义">初始 span 采样率；网页里还能改</td></tr>
+<tr><td><code>MRRC_SUNSDR_DSP_WORKER=1</code></td><td data-label="含义">DSP 子进程（§3）</td></tr>
+<tr><td><code>MRRC_ALLOW_UNVERIFIED_TX=1</code></td><td data-label="含义">sunsdr2dx 是未验机型，默认只收不发 —— 这里显式打开发射</td></tr>
+</tbody></table></div>
+
+<h3>开机后怎么确认活着</h3>
+<pre><code>systemctl status mrrc-modern
+tail -f /opt/mrrc_modern/logs/server-stdout.log
+# 期望看到：
+#   SunSDR engine: DSP worker started (pid …)
+#   SunSDR DSP worker ready (import ~5.5 s)
+#   RX audio broadcast active: Opus, 1 clients, peak=…
+#   RX loop shape: 50.0 ticks/s, 20 ms of audio per tick (real-time), read 0.1 ms avg, tick work ~25 ms max</code></pre>
+<p><code>RX loop shape</code> 是这条链路最有用的一行：<code>20 ms of audio per tick (real-time)</code> = 实时，
+<code>QUANTIZED burst</code> / <code>backlog</code> 说明音频路径被堵住了。</p>
+
+<h3>改电台地址 / 换 WiFi</h3>
+<pre><code>nano /opt/mrrc_modern/env/mrrc.env     # 改 MRRC_SUNSDR_HOST 或 MRRC_WEB_PASSWORD 等
+systemctl restart mrrc-modern
+nmcli device wifi connect &lt;SSID&gt; password &lt;pwd&gt;</code></pre>
+
+<h3>网页里</h3>
+<ul>
+<li>☰ 菜单 → 连接设置 → 电台型号应是 <strong>SunSDR2 DX</strong>；串口/音频设备都留空（纯网络后端）</li>
+<li>SPAN 下拉：48k / 96k / 192k / 384k / 768k —— 按 §3 的 CPU 预算选</li>
+<li>已知无害的日志：<code>RX gain +8 dB is clipping the signal</code>（音频电平里 RX 增益设太高，
+  网页里调回去就好）；<code>remote not found</code>（没插蓝牙遥控器）</li>
+</ul>
+
+<h2 id="s6"><span class="num">6</span>4G —— <span style="color:var(--sl-bad)">待完成</span></h2>
+<div class="sl-note sl-warn"><b>现状（2027-01-01）：4G 没通，<code>mmcli -L</code> 显示 <code>No modems were found</code>。</b>
+在此之前别把这张 SIM 卡当可用功能 —— 这台现在的定位是 WiFi 上的 SunSDR2 DX 小盒子。</div>
+
+<p><strong>已完成的准备</strong>：</p>
+<ul>
+<li>原厂 EDL 备份里的基带分区已写回：<code>modemst1</code> / <code>modemst2</code> / <code>fsc</code> / <code>fsg</code></li>
+<li>modem 固件 53 个文件放进 <code>/lib/firmware</code>（<code>mba.mbn</code>、<code>modem.mdt</code>、<code>modem.b00..</code>、<code>wcnss.*</code> …）</li>
+<li>内核 <code>CONFIG_QCOM_Q6V5_MSS=m</code>、<code>CONFIG_QRTR=y</code>、<code>CONFIG_QRTR_SMD=y</code>；
+<code>qcom_q6v5_mss</code> / <code>qcom_q6v5</code> 已加载，<code>/sys/class/remoteproc/</code> 里
+<strong>remoteproc1（4080000.remoteproc，MSS）可见</strong></li>
+<li>装了 <code>modemmanager</code>、<code>rmtfs</code>、<code>libqmi-utils</code>（<code>qmicli</code>）、<code>qrtr-tools</code></li>
+<li>85 MiB <code>mpss</code> 内存预留保留（内核 cmdline / 设备树）</li>
+</ul>
+
+<p><strong>缺的东西</strong>：</p>
+<ol>
+<li><strong>MSS remoteproc 没被拉起</strong>：<code>remoteproc1</code> 是 available 状态，
+但 dmesg 没有 <code>Booting fw image mba.mbn</code> / <code>modem.mdt</code> 那一串</li>
+<li><strong>rmtfs 是 inactive</strong>：它的 drop-in 条件是 <code>ConditionPathExists=/dev/disk/by-partlabel/modem</code>
+—— OpenStick 的新分区表<strong>没有叫 <code>modem</code> 的分区</strong>（原厂分区表有一个 64 MB 的 <code>modem</code>）；
+<code>fsg</code>/<code>modemst1</code>/<code>modemst2</code> 在，但 rmtfs 要的是 remoteproc 提供的文件服务</li>
+<li><strong><code>pd-mapper</code> / <code>tqftpserv</code> 没装</strong>（mainline 的 modem 链路一般要 <code>rmtfs</code> + <code>pd-mapper</code>）</li>
+<li>上述通了之后才轮到：SIM 识别 → 数据连接（rmnet/wwan）→ 最后才是「插卡上网」</li>
+</ol>
+
+<p><strong>下一步</strong>：弄清 mainline MSM8916 上让 <code>qcom_q6v5_mss</code> 真正 boot 的条件（firmware 命名/路径、
+<code>qcom,mss</code> 资源）→ 给 <code>rmtfs</code> 换条件/绑定分区（或把 <code>modem</code> 分区名对上）→
+装 <code>pd-mapper</code>，用 <code>qmicli -p --dms-get-ids</code> 验证 modem 出来 → 再串 ModemManager 的 SIM/数据。</p>
+
+<p class="sl-kicker">仓库内文档：<code>docs/JZ02_GUIDE.md</code> · 源码：<code>backends/sunsdr/</code> · 镜像与工具见 §4</p>
+</div></main>
+<footer style="border-top: 1px solid var(--sl-line); padding: 2rem 1.25rem; text-align: center; color: var(--sl-dim); font-size: .85rem; line-height: 2">
+    <p style="margin:0">MRRC Modern — 设备指南<br>
+       <a href="guide.html" style="color:var(--sl-muted);text-decoration:none">操作指南</a> ·
+       <a href="index.html#download" style="color:var(--sl-muted);text-decoration:none">下载页</a> ·
+       <a href="https://github.com/cheenle/mrrc_modern" style="color:var(--sl-muted);text-decoration:none" rel="noopener" target="_blank">GitHub</a></p>
+    <p style="margin:.6rem 0 0; color:#5d5d67; font-size:.78rem">一句话记法：<strong style="color:var(--sl-muted)">20 美元的 4G 棒子 = WiFi 上的 SunSDR2 DX 盒子；4G 还没通。</strong></p>
+</footer>
+</body>
+</html>

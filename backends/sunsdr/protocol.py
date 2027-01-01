@@ -313,17 +313,43 @@ def unpack_iq_24bit(data: bytes) -> np.ndarray:
             f"IQ payload length must be a multiple of 6, got {len(raw)}")
     if not raw:
         return np.zeros(0, dtype=np.complex64)
-    g = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 6)
+    # Byte layout per sample: i0 i1 i2 q0 q1 q2.  Re-group as three u16 words
+    # (i0|i1<<8, i2|q0<<8, q1|q2<<8): two fewer casts per component, and the
+    # sign extension is a shift pair instead of compare+where.  Measured on
+    # the jz02v10 (Cortex-A53 @1 GHz): 476 -> 235 us per 200-sample packet,
+    # and the RX path calls this 480x/s at 96 kHz — it was ~23 % of a core.
+    v = np.frombuffer(raw, dtype="<u2")
+    ilo = v[0::3].astype(np.int32)
+    mid = v[1::3].astype(np.int32)
+    qhi = v[2::3].astype(np.int32)
+    i = ilo | ((mid & 0xFF) << 16)
+    i = (i << 8) >> 8                      # sign-extend 24-bit
+    q = (mid >> 8) | (qhi << 8)
+    q = (q << 8) >> 8
+    f = np.empty(2 * i.size, dtype=np.float32)
+    f[0::2] = i
+    f[1::2] = q
+    f *= np.float32(1.0 / IQ_SCALE)        # 2^-23 is exact in binary32
+    return f.view(np.complex64)
 
-    def _dec(tri: np.ndarray) -> np.ndarray:
-        v = (tri[:, 0].astype(np.int32)
-             | (tri[:, 1].astype(np.int32) << 8)
-             | (tri[:, 2].astype(np.int32) << 16))
-        return np.where(tri[:, 2] & 0x80, v - (1 << 24), v)
 
-    i = _dec(g[:, :3]).astype(np.float32) / np.float32(IQ_SCALE)
-    q = _dec(g[:, 3:6]).astype(np.float32) / np.float32(IQ_SCALE)
-    return (i + 1j * q).astype(np.complex64)
+def iq_payload_of(data: bytes) -> Optional[bytes]:
+    """Return the 24-bit IQ payload of a stream packet, or None.
+
+    Cheap header test for the engine's IQ batching path: same acceptance
+    rules as :func:`parse_rx_packet` (magic, IQ subtypes, length % 6), but
+    without the per-packet dict and array decode — the caller appends the
+    payload bytes and decodes them in batches.
+    """
+    if len(data) < _STREAM_HEADER.size + 6:
+        return None
+    magic, sub, _counter, _flags = _STREAM_HEADER.unpack_from(data, 0)
+    if magic != MAGIC or sub not in IQ_SUBTYPES:
+        return None
+    payload = data[_STREAM_HEADER.size:]
+    if len(payload) % 6:
+        return None
+    return payload
 
 
 # ── RX packet / telemetry parsing (never raises) ──────────────────

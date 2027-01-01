@@ -53,5 +53,34 @@ class ScopeMeterSentinelTests(unittest.TestCase):
         self.assertIn("self.s_meter: int = -1", handler_src)
 
 
+class FallbackSeedDoesNotOutliveTheFrameTests(unittest.TestCase):
+    """The spectrum loop's synthetic fallback (server._spectrum_broadcast_loop)
+    seeds scope.s_meter from radio state so the curve scales with the meter.
+    That seed used to stick: on a backend whose real scope frames carry NO
+    S-meter byte (sunsdr leaves the -1 sentinel), every later real frame
+    merged the stale seeded value (0 when it ran at startup) through
+    _on_scope_frame's >= 0 gate, alternating with the CAT poll's true reading
+    (221↔0 at ~20 Hz — the S-meter flickered; jz02v10 2027-01-01). The
+    fallback must restore the previous field value before returning to the
+    real-scope path."""
+
+    def test_fallback_branch_restores_previous_scope_smeter(self):
+        source = (Path(__file__).resolve().parents[1] / "server.py").read_text(
+            encoding="utf-8")
+        self.assertIn("_sm_before = scope.s_meter", source)
+        self.assertIn("scope.s_meter = _sm_before", source)
+
+    def test_restore_keeps_the_sentinel_after_a_fallback_frame(self):
+        state = RadioState(vfo_a_freq=14_200_000, s_meter=0, mode=2)
+        scope = ScopeHandler()
+        self.assertEqual(scope.s_meter, -1)
+        # Exactly what the server's fallback branch now does:
+        sm_before = scope.s_meter
+        scope.update_from_radio_state(state)     # seeds 0 for the curve
+        _ = scope.get_spectrum_binary()
+        scope.s_meter = sm_before
+        self.assertEqual(scope.s_meter, -1)      # sentinel survives
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -303,11 +303,23 @@ def read_procs(read: Callable[[str], str], listdir: Callable[[str], list]) -> di
             continue
         # The comm field is parenthesised and may contain spaces: split after it.
         try:
-            rest = stat[stat.rindex(")") + 2:].split()
+            lparen = stat.index("(")
+            rparen = stat.rindex(")")
+            comm = stat[lparen + 1:rparen] or pid
+            rest = stat[rparen + 2:].split()
             ticks = int(rest[11]) + int(rest[12])
         except (ValueError, IndexError):
             continue
-        out[pid] = {"ticks": ticks, "name": _proc_name(pid, read)}
+        # `comm` is enough for almost every process; only the python family
+        # needs cmdline to tell server.py from scope_pipe.  Reading cmdline
+        # (and comm) for every pid made one /api/perf tick cost ~45 ms on the
+        # jz02v10's Cortex-A53 — 12 % of a core for the page that measures
+        # CPU (profile 2027-01-01).
+        if comm.startswith("python"):
+            name = _proc_name(pid, read)
+        else:
+            name = comm[:24]
+        out[pid] = {"ticks": ticks, "name": name}
     return out
 
 

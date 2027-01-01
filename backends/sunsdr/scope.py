@@ -124,7 +124,7 @@ class SunSDRScopeProducer:
             if self._scope is not None:
                 self._scope._connected = False
             return False
-        frame = self._engine.get_spectrum(WF_SIZE)
+        frame = await self._engine.get_spectrum_async(WF_SIZE)
         self.frames_emitted += 1
         scope = self._scope
         if scope is None:

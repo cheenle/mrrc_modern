@@ -2577,8 +2577,21 @@ async def _broadcast_spectrum_loop():
                     mode = "real scope"
                 else:
                     # No real scope data — use S-meter fallback.
+                    #
+                    # The synthetic seed must not outlive this one frame.
+                    # update_from_radio_state() copies radio.s_meter into
+                    # scope.s_meter; for a backend whose real scope frames
+                    # carry NO S-meter byte (sunsdr: the -1 sentinel is the
+                    # "no data" mark) that copy sticks, and from then on every
+                    # real scope frame merges the stale value via
+                    # _on_scope_frame (>= 0 gate) right over the CAT poll's
+                    # reading — the S-meter flickered 221↔0 at ~20 Hz
+                    # (jz02v10 field, 2027-01-01).  Restore whatever the
+                    # field held before the seed.
+                    _sm_before = scope.s_meter
                     scope.update_from_radio_state(radio)
                     binary = scope.get_spectrum_binary()
+                    scope.s_meter = _sm_before
                     mode = "S-meter fallback"
                     # A synthetic spectrum only changes when its inputs (the
                     # S-meter, and whatever the axis is derived from) change.

@@ -51,7 +51,7 @@ from typing import Optional, Union
 import numpy as np
 import soxr
 from scipy import fft as scipy_fft
-from scipy.signal import butter, firwin, hilbert, lfilter, sosfilt
+from scipy.signal import butter, firwin, hilbert, lfilter, sosfilt, upfirdn
 
 from . import wdsp as _wdsp_lib
 
@@ -130,6 +130,13 @@ def _wdsp_allowed() -> bool:
 
 # ── Spectrum ──────────────────────────────────────────────────────
 
+# The 15 Hz scope path rebuilt the Hann window and the interp grid on every
+# call (plus a Python-level rint→list loop): measured 4.1 ms per iq_to_spectrum
+# on the jz02v10's Cortex-A53 @1 GHz — 6 % of a core at 15 fps, and it was
+# recomputed 15x/s for constants.  Cache them per size.
+_HANN_CACHE: dict = {}
+_SPECTRUM_GRID: dict = {}
+
 def iq_to_spectrum(samples, sample_rate: float,
                    bins: int = 850,
                    fft_size: int = SPECTRUM_FFT_SIZE,
@@ -177,9 +184,8 @@ def iq_to_spectrum(samples, sample_rate: float,
     arr = np.asarray(samples, dtype=np.complex64).reshape(-1)
     if arr.size == 0:
         return [0] * bins
-    re = np.nan_to_num(arr.real, nan=0.0, posinf=0.0, neginf=0.0)
-    im = np.nan_to_num(arr.imag, nan=0.0, posinf=0.0, neginf=0.0)
-    arr = (re + 1j * im).astype(np.complex64)
+    if not np.isfinite(arr).all():
+        arr = np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
 
     if arr.size >= fft_size:
         frame = arr[-fft_size:]
@@ -195,16 +201,42 @@ def iq_to_spectrum(samples, sample_rate: float,
         frame = frame * np.exp(
             2j * math.pi * shift * n / fs).astype(np.complex64)
 
-    win = np.hanning(fft_size).astype(np.float32)
-    spec = np.fft.fftshift(np.abs(np.fft.fft(frame * win)))
-    db = 20.0 * np.log10(spec.astype(np.float64) + 1e-10)
+    win = _HANN_CACHE.get(fft_size)
+    if win is None:
+        win = np.hanning(fft_size).astype(np.float32)
+        _HANN_CACHE[fft_size] = win
+    spec = scipy_fft.fft(frame * win)      # scipy: ~1.6x faster than np.fft here
+    mag = np.fft.fftshift(np.abs(spec))
+    db = 20.0 * np.log10(mag + 1e-10)
     u = np.clip((db - SPECTRUM_DB_FLOOR) / (-SPECTRUM_DB_FLOOR), 0.0, 1.0)
-    xi = np.linspace(0.0, float(fft_size - 1), bins)
-    out = np.interp(xi, np.arange(fft_size, dtype=np.float64), u)
-    return [int(v) for v in np.rint(out * 255.0)]
+    key = (fft_size, bins)
+    grid = _SPECTRUM_GRID.get(key)
+    if grid is None:
+        grid = (np.linspace(0.0, float(fft_size - 1), bins),
+                np.arange(fft_size, dtype=np.float64))
+        _SPECTRUM_GRID[key] = grid
+    out = np.interp(grid[0], grid[1], u)
+    # uint8.tolist(): C-level, ~10x faster than [int(v) for v in rint(...)].
+    return np.rint(out * 255.0).clip(0, 255).astype(np.uint8).tolist()
 
 
 # ── RX demodulator ────────────────────────────────────────────────
+
+def _fir_audio(taps: np.ndarray, x: np.ndarray, tail: np.ndarray):
+    """FIR (a=[1.0]) with a carried input tail: np.convolve directly.
+
+    Syntax equal to ``lfilter(taps, [1.0], x, zi=tail)`` (max |diff| 4e-16)
+    but scipy's FIR branch goes through ``apply_along_axis`` — 3.7 ms vs
+    1.4 ms per 1562-sample block on the jz02v10's Cortex-A53 (profile
+    2027-01-01: 9.5 % of a core in FM at 96 kHz).
+    """
+    m = int(taps.size)
+    if m <= 1:
+        return (x * (taps[0] if m else 1.0)), tail
+    buf = np.concatenate((tail, x))
+    y = np.convolve(buf, taps, "valid")
+    return y, buf[-(m - 1):].copy()
+
 
 def _fir_lowpass(cutoff: float, transition: float, fs: float) -> np.ndarray:
     """Windowed-sinc lowpass, taps scaled to unity DC gain."""
@@ -243,9 +275,13 @@ class _FirFilter:
         if self.taps.ndim != 1:
             raise ValueError("taps must be 1-D")
         self.m = int(self.taps.size)
+        # complex64 for the whole filter: same passband to <1e-6, half the
+        # FFT work (the 407-tap USB filter at 96 kHz was 2.5 ms/block).
+        self._taps32 = self.taps.astype(np.complex64)
         self._fft_n = 0
         self._h = None
-        self._tail = np.zeros(max(0, self.m - 1), dtype=self.taps.dtype)
+        self._buf = None
+        self._tail = np.zeros(max(0, self.m - 1), dtype=np.complex64)
 
     def _ensure_fft(self, n_in: int) -> None:
         n = 1
@@ -253,24 +289,30 @@ class _FirFilter:
             n <<= 1
         if n != self._fft_n:
             self._fft_n = n
-            self._h = scipy_fft.fft(self.taps, n)
+            self._h = scipy_fft.fft(self._taps32, n)
+            self._buf = np.zeros(n, dtype=np.complex64)
 
     def filter(self, x: np.ndarray) -> np.ndarray:
         """Filter one block, returning the same samples lfilter would."""
-        x = np.asarray(x)
+        x = np.asarray(x, dtype=np.complex64)
         if x.size == 0:
-            return np.zeros(0, dtype=self.taps.dtype)
+            return np.zeros(0, dtype=np.complex64)
         if self.m == 1:
             return x * self.taps[0]
         n_in = int(x.size)
         self._ensure_fft(n_in)
-        inp = np.concatenate([self._tail, x])
-        if inp.size < self._fft_n:
-            inp = np.concatenate(
-                [inp, np.zeros(self._fft_n - inp.size, dtype=inp.dtype)])
-        y = scipy_fft.ifft(scipy_fft.fft(inp, self._fft_n) * self._h)
-        out = y[self.m - 1:self.m - 1 + n_in].copy()
-        self._tail = inp[n_in:n_in + self.m - 1].copy()
+        # Reuse one padded work buffer: [tail | x | zeros] — the two
+        # concatenates + allocation this replaces were a third of the cost.
+        m1 = self.m - 1
+        buf = self._buf
+        buf[:m1] = self._tail
+        buf[m1:m1 + n_in] = x
+        buf[m1 + n_in:] = 0
+        spec = scipy_fft.fft(buf)
+        spec *= self._h
+        y = scipy_fft.ifft(spec)
+        out = y[m1:m1 + n_in].copy()
+        self._tail[:] = buf[n_in:n_in + m1]
         return out
 
 
@@ -310,6 +352,7 @@ class AudioDemodulator:
         self._s_power_ema: Optional[float] = None
         self._fm_prev: Optional[complex] = None
         self._st_deemph = 0.0
+        self._plan_decimation()
         self._build_filters()
         self._rs = soxr.ResampleStream(float(self.sample_rate),
                                        float(self.audio_rate), 1,
@@ -335,13 +378,98 @@ class AudioDemodulator:
         self._wdsp_nr_pending = False
         self._init_wdsp()
 
-    # ── Filter construction ──────────────────────────────────────
+    # ── Multirate front-end (DDC-style) ──────────────────────────
+
+    def _plan_decimation(self):
+        """Decide the channel-filter work rate for the current span rate.
+
+        Every non-WFM mode needs ≤ 16 kHz of complex bandwidth (NFM ±8k,
+        AM ±6k, SSB ≤ 3.3k), but the channel filters used to be built for
+        the full span rate: a 2.7 kHz SSB filter at 384 kHz is 1627 taps
+        and an 8192-point overlap-save FFT per block — 32 % of a core in
+        the 2027-01-01 jz02v10 profile.  Like every DDC SDR (Malachite,
+        SDRplay, AD96xx-class front ends) the channel filters belong at
+        a fixed low rate: when the span rate is an integer multiple of
+        the audio rate (96k/192k/384k/768k → 48k) decimate first and run
+        the demodulator at 48 kHz.  Legacy rates (78125 etc.) and WFM
+        (±100 kHz channel, needs the span rate) stay undecimated.
+        """
+        fs = float(self.sample_rate)
+        ar = float(self.audio_rate)
+        d = 1
+        if ar > 0.0 and fs > ar:
+            ratio = fs / ar
+            r = int(round(ratio))
+            if r >= 2 and abs(ratio - r) < 1e-9:
+                d = r
+        self._decim = d
+        self._work_rate = fs / d
+        if d > 1:
+            self._build_decimator()
+        else:
+            self._dec_h = None
+            self._dec_tail = None
+            self._dec_pend = np.zeros(0, dtype=np.complex64)
+
+    def _build_decimator(self):
+        """Anti-alias FIR for the /D decimation (polyphase, streaming).
+
+        Passband 0–10 kHz (covers the widest non-WFM channel, NFM ±8k),
+        stopband from the new Nyquist (24 kHz).  The 14 kHz transition keeps
+        the filter short: 29 taps at 96k → 225 at 768k, i.e. ~14 MACs per
+        output sample after polyphase splitting.  The length is padded so
+        (len-1) % D == 0 — the output grid then stays aligned across block
+        boundaries (see _decimate).
+        """
+        fs = float(self.sample_rate)
+        d = self._decim
+        fp = 10000.0
+        fstop = float(self.audio_rate) / 2.0
+        cutoff = 0.5 * (fp + fstop)
+        transition = max(1000.0, fstop - fp)
+        ntaps = int(math.ceil(4.0 * fs / transition)) | 1
+        h = firwin(ntaps, cutoff, window="hamming", fs=fs).astype(np.float32)
+        while (h.size - 1) % d:
+            h = np.concatenate((h, np.zeros(1, dtype=np.float32)))
+        self._dec_h = h
+        self._dec_tail = np.zeros(h.size - 1, dtype=np.complex64)
+        self._dec_pend = np.zeros(0, dtype=np.complex64)
+
+    def _decimate(self, x: np.ndarray) -> np.ndarray:
+        """Streaming /D decimation of complex IQ (polyphase FIR).
+
+        Consumes a multiple of D samples per call (leftover kept in
+        _dec_pend), prepends the FIR tail, and reads the upfirdn output at
+        the indices that fall on the global D-grid: with (len(h)-1) % D == 0
+        and every call starting on a grid boundary those are simply
+        j0 = (len(h)-1)//D, j0+1, ...
+        """
+        d = self._decim
+        h = self._dec_h
+        m1 = h.size - 1
+        pend = self._dec_pend
+        buf = x if pend.size == 0 else np.concatenate((pend, x.astype(np.complex64)))
+        n = (buf.size // d) * d
+        if n <= 0:
+            self._dec_pend = buf.astype(np.complex64, copy=True)
+            return np.zeros(0, dtype=np.complex64)
+        use = buf[:n]
+        self._dec_pend = buf[n:].astype(np.complex64, copy=True)
+        work = np.concatenate((self._dec_tail, use))
+        y = upfirdn(h, work, 1, d)
+        j0 = m1 // d
+        out = y[j0:j0 + n // d]
+        self._dec_tail = work[-m1:].astype(np.complex64, copy=True)
+        return out.astype(np.complex64, copy=False)
+
+    # ── Filter construction ─────────────────────────────────────
 
     def _build_filters(self):
-        fs = float(self.sample_rate)
+        fs = float(self.sample_rate)          # span rate (WFM channel)
+        wr = float(self._work_rate)           # channel-filter work rate
         # SSB sideband pair: bp passes [lo, hi]; its conjugate is the same
         # real prototype modulated by -fc, i.e. passes [-hi, -lo].
-        bp = _complex_bandpass(self._bp_low, self._bp_high, fs)
+        bp = _complex_bandpass(self._bp_low, self._bp_high, wr)
         self._bp_usb = bp
         self._bp_lsb = np.conj(bp)
         self._fir_usb = _FirFilter(bp)
@@ -350,7 +478,7 @@ class AudioDemodulator:
         # AM: complex channel limit (±6 kHz) before the |.| envelope, then
         # a 5 kHz audio lowpass.  The abs() detector is nonlinear — without
         # the channel limit, adjacent signals fold in via cross-products.
-        am_ch = _fir_lowpass(6000.0, 2000.0, fs)
+        am_ch = _fir_lowpass(6000.0, 2000.0, wr)
         self._am_ch = am_ch.astype(np.complex128)
         self._fir_am_ch = _FirFilter(self._am_ch)
         am_audio = _fir_lowpass(5000.0, 1500.0, float(self.audio_rate))
@@ -361,13 +489,13 @@ class AudioDemodulator:
         # estimate block-alignment dependent — chunked vs one-shot output
         # diverged on slow fades; the IIR has a fixed frequency response
         # regardless of how the stream is chopped.)
-        r = math.exp(-2.0 * math.pi * 20.0 / fs)
+        r = math.exp(-2.0 * math.pi * 20.0 / wr)
         self._am_dc_b = np.array([1.0, -1.0], dtype=np.float64)
         self._am_dc_a = np.array([1.0, -r], dtype=np.float64)
         self._st_am_dc = 0.0
 
         # FM: complex channel limit before the discriminator.
-        nfm_ch = _fir_lowpass(8000.0, 2500.0, fs)
+        nfm_ch = _fir_lowpass(8000.0, 2500.0, wr)
         self._nfm_ch = nfm_ch.astype(np.complex128)
         self._fir_nfm_ch = _FirFilter(self._nfm_ch)
         nfm_audio = _fir_lowpass(3400.0, 1000.0, float(self.audio_rate))
@@ -408,6 +536,7 @@ class AudioDemodulator:
         self._st_deemph = 0.0
         self._agc_gain = None
         self._s_power_ema = None
+        self._plan_decimation()
         self._build_filters()
         self._rs = soxr.ResampleStream(float(self.sample_rate),
                                        float(self.audio_rate), 1,
@@ -417,13 +546,13 @@ class AudioDemodulator:
 
     def reconfigure_filter(self, low_hz: float = 300.0, high_hz: float = 3000.0):
         """New SSB passband edges (Hz); both sideband filters are rebuilt."""
-        fs = float(self.sample_rate)
+        fs = float(self._work_rate)
         lo, hi = float(low_hz), float(high_hz)
         if not (math.isfinite(lo) and math.isfinite(hi)):
             raise ValueError("filter edges must be finite")
         if lo <= 0.0 or hi <= lo or hi > 0.45 * fs:
             raise ValueError(
-                f"need 0 < low < high <= {0.45 * fs:g} Hz (0.45*fs),"
+                f"need 0 < low < high <= {0.45 * fs:g} Hz (0.45*work_rate),"
                 f" got ({low_hz}, {high_hz})")
         self._bp_low, self._bp_high = lo, hi
         self._build_filters()
@@ -451,6 +580,13 @@ class AudioDemodulator:
                 self._wdsp_iq.set_agc_mode(mode)
             except Exception as e:                   # noqa: BLE001
                 logger.warning("SunSDR WDSP AGC update failed: %s", e)
+
+    @staticmethod
+    def _band_power(band: np.ndarray) -> float:
+        """Mean |z|^2 of a complex block (S-meter input)."""
+        if band.size == 0:
+            return 0.0
+        return float(np.vdot(band, band).real) / band.size
 
     def _update_s_meter(self, power: float, n_samples: int,
                         tau_s: float = 0.25):
@@ -685,9 +821,8 @@ class AudioDemodulator:
         x = np.asarray(iq, dtype=np.complex64).reshape(-1)
         if x.size == 0:
             return b""
-        re = np.nan_to_num(x.real, nan=0.0, posinf=0.0, neginf=0.0)
-        im = np.nan_to_num(x.imag, nan=0.0, posinf=0.0, neginf=0.0)
-        x = (re + 1j * im).astype(np.complex64)
+        if not np.isfinite(x).all():
+            x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
 
         fs = float(self.sample_rate)
         n = x.size
@@ -713,7 +848,7 @@ class AudioDemodulator:
         if self._wdsp_active():
             # The WDSP path returns before the channel-filtered update below;
             # take its S-meter from the baseband once, still time-smoothed.
-            self._update_s_meter(float(np.mean(np.abs(bb) ** 2)), n)
+            self._update_s_meter(self._band_power(bb), n)
             try:
                 # The WDSP IQ processor's ring is one 1024-IQ block.  The
                 # engine delivers 3125-IQ blocks; handing it 3125 at once
@@ -749,14 +884,24 @@ class AudioDemodulator:
                 np.clip(out, -1.0, 1.0, out=out)
                 i16 = np.clip(np.rint(out * 32767.0), -32768, 32767).astype("<i2")
                 return i16.tobytes()
+        # ── Multirate front-end: decimate to the work rate (non-WFM) ──
+        # See _plan_decimation: the channel filters of SSB/CW/DIGI/AM/NFM
+        # are built at work_rate (48 kHz when the span rate is a multiple
+        # of the audio rate); WFM (±100 kHz) stays at the span rate.
+        work_rate = fs
+        if self._decim > 1 and mode != "WFM":
+            bb = self._decimate(bb)
+            if bb.size == 0:
+                return b""
+            work_rate = float(self._work_rate)
         if mode in ("USB", "CW", "DIGI"):
             filt = self._fir_usb.filter(bb)
             band = filt
-            audio = filt.real.copy()
+            audio = filt.real
         elif mode == "LSB":
             filt = self._fir_lsb.filter(bb)
             band = filt
-            audio = filt.real.copy()
+            audio = filt.real
         elif mode == "AM":
             ch = self._fir_am_ch.filter(bb)
             band = ch
@@ -785,20 +930,26 @@ class AudioDemodulator:
             self._fm_prev = complex(ch[-1])
 
         # S-meter from the passband (channel-filtered) IQ energy.
-        self._update_s_meter(float(np.mean(np.abs(band) ** 2)), n)
+        # vdot(b, b).real == sum |b|^2: 32 us vs 225 us for mean(abs()**2).
+        self._update_s_meter(self._band_power(band), n)
 
-        out = self._rs.resample_chunk(
-            audio.astype(np.float32)).astype(np.float64)
+        if self._decim > 1 and mode != "WFM":
+            # Already at audio_rate (work_rate == audio_rate): soxr would be
+            # an identity pass that still costs ~0.2 ms per call — skip it.
+            out = np.asarray(audio, dtype=np.float64)
+        else:
+            out = self._rs.resample_chunk(
+                audio.astype(np.float32)).astype(np.float64)
         if out.size == 0:
             return b""
         # Audio-rate FIRs are cheaper and independent of the IQ bandwidth.
         if mode == "AM":
-            out, self._st_am_audio = lfilter(
-                self._am_audio, [1.0], out, zi=self._st_am_audio)
+            out, self._st_am_audio = _fir_audio(
+                self._am_audio, out, self._st_am_audio)
         elif mode in ("NFM", "FM", "WFM"):
             st_name = "_st_wfm_audio" if mode == "WFM" else "_st_nfm_audio"
             taps = self._wfm_audio if mode == "WFM" else self._nfm_audio
-            out, new_st = lfilter(taps, [1.0], out, zi=getattr(self, st_name))
+            out, new_st = _fir_audio(taps, out, getattr(self, st_name))
             setattr(self, st_name, new_st)
 
         if mode in ("NFM", "FM", "WFM"):
@@ -807,11 +958,12 @@ class AudioDemodulator:
             # are phase increments per IQ sample (full deviation peaks at
             # 2*pi*dev/IQ_fs radians), and the streaming resampler above
             # preserves sample VALUES — so the scale factor must use the
-            # IQ rate fs, NOT audio_rate (which would read low by the
-            # fs/48000 ratio).  Pinned by
+            # rate the discriminator ran at (work_rate; == span rate for
+            # WFM, the decimated rate otherwise — NOT audio_rate, which
+            # would read low by the fs/48000 ratio).  Pinned by
             # test_fm_peak_deviation_amplitude.
             dev = 75000.0 if mode == "WFM" else 5000.0
-            out *= fs / (2.0 * math.pi * dev) * 0.85
+            out *= work_rate / (2.0 * math.pi * dev) * 0.85
             # De-emphasis (one-pole at the AUDIO rate, state carried).
             tau = 50e-6 if mode == "WFM" else 75e-6
             a = math.exp(-1.0 / (tau * float(self.audio_rate)))

@@ -87,8 +87,10 @@ from .protocol import (
     build_rx_frequency,
     build_tx_frequency,
     drive_byte,
+    iq_payload_of,
     parse_rx_packet,
     parse_sec_sensors,
+    unpack_iq_24bit,
 )
 from . import sec, sec_boot
 from . import discovery
@@ -225,6 +227,7 @@ class SunSDREngine:
                  ptt_release_retry_s: float = 0.25,
                  ptt_confirm_timeout_s: Optional[float] = None,
                  ptt_confirm_retries: int = 1,
+                 use_dsp_worker: bool = False,
                  on_event: Optional[Callable[[str, dict], None]] = None):
         self.host = str(host).strip() if host else ""
         # "auto" = 自己找电台：先发厂家的发现广播，再按 MAC 查 ARP。
@@ -271,6 +274,13 @@ class SunSDREngine:
             else default_ptt_confirm_s))
         self.ptt_confirm_retries = max(0, int(ptt_confirm_retries))
         self.on_event = on_event
+        # Optional DSP subprocess (dsp_worker.py): the demodulate + unpack +
+        # spectrum chain runs on a second core.  The local demodulator stays
+        # as the state mirror (setters apply to both); _handle_iq is only
+        # used on the in-process path.
+        self._use_dsp_worker = bool(use_dsp_worker)
+        self._dsp_worker = None
+        self._worker_smeter: Optional[float] = None
 
         self._rate_key = _rate_key(sample_rate)
         self._freq = DEFAULT_FREQ_HZ
@@ -297,6 +307,13 @@ class SunSDREngine:
         self._rx_buf = np.empty(
             self.rx_demod_block + IQ_SAMPLES_PER_PACKET, dtype=np.complex64)
         self._rx_len = 0
+        # IQ batch buffer: raw 24-bit payloads accumulate here and decode in
+        # ~20 ms batches instead of once per 200-sample packet.  Per-packet
+        # numpy call overhead dominated the RX path at 96 kHz+ (480 pkt/s ×
+        # ~470 us unpack on the jz02v10's Cortex-A53; one 1920-sample decode
+        # costs roughly the same as one 200-sample decode).
+        self._iq_raw = bytearray()
+        self._iq_batch_bytes = self._batch_bytes()
         self._spec_iq = np.zeros(SPECTRUM_FFT_SIZE, dtype=np.complex64)
         self._spec_head = 0
         self._spec_count = 0
@@ -420,6 +437,8 @@ class SunSDREngine:
 
     @property
     def s_meter(self) -> Optional[float]:
+        if self._dsp_worker is not None:
+            return self._worker_smeter
         return self.demodulator.get_s_meter()
 
     @property
@@ -453,6 +472,12 @@ class SunSDREngine:
         # (vfo - scope_start_freq) 画成红线，不再把整幅图平移。
         return iq_to_spectrum(self._spec_ordered(), self.sample_rate,
                               bins=bins, if_shift_hz=0.0)
+
+    async def get_spectrum_async(self, bins: int = 850) -> list:
+        """Spectrum from the DSP worker when active, else computed locally."""
+        if self._dsp_worker is not None:
+            return await self._dsp_worker.request_spectrum(bins)
+        return self.get_spectrum(bins)
 
     def _new_tx_modulator(self) -> TXModulator:
         # Device fact (PROTOCOL.md §17.3): TX IQ runs at HALF the RX rate.
@@ -562,9 +587,45 @@ class SunSDREngine:
                                     name="sunsdr-keepalive"),
             ]
             self._emit("connected", {})
+            if self._use_dsp_worker:
+                await self._start_dsp_worker()
             logger.info("SunSDR engine: started (device %s, rate %s)",
                         self.host, self._rate_key)
             return True
+
+    async def _start_dsp_worker(self) -> None:
+        """Spawn the DSP subprocess (optional; see dsp_worker.py).
+
+        A failed spawn is not fatal: the engine stays on its in-process
+        demodulator (one warning), so the radio keeps working either way.
+        """
+        from .dsp_worker import DspWorkerClient
+        d = self.demodulator
+        client = DspWorkerClient(
+            on_audio=self._on_worker_audio,
+            on_smeter=self._on_worker_smeter,
+            log=logger.warning,
+        )
+        if not await client.start():
+            logger.warning(
+                "SunSDR engine: DSP worker failed to start — staying in-process")
+            return
+        client.send_rate(float(self.sample_rate))
+        client.send_mode(d.mode)
+        client.send_filter(d._bp_low, d._bp_high)
+        client.send_agc(d._agc_mode)
+        client.send_if_offset(float(d.if_offset_hz))
+        client.send_block(self.rx_demod_block)
+        self._dsp_worker = client
+        logger.info("SunSDR engine: DSP worker started (pid %s)", client.pid)
+
+    def _on_worker_audio(self, pcm: bytes) -> None:
+        if len(self.rx_audio) == self.rx_audio.maxlen:
+            self.rx_drops += 1
+        self.rx_audio.append(pcm)
+
+    def _on_worker_smeter(self, db: Optional[float]) -> None:
+        self._worker_smeter = db
 
     async def stop(self) -> None:
         """Idempotent stop.  Releases PTT before closing the transports.
@@ -636,6 +697,12 @@ class SunSDREngine:
         # transports are already closed and the tasks will die with the loop.
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        worker, self._dsp_worker = self._dsp_worker, None
+        if worker is not None:
+            try:
+                await worker.close()
+            except Exception:                          # noqa: BLE001
+                pass
 
     async def _resolve(self, port: int) -> tuple:
         """Resolve the device host ONCE (getaddrinfo) and keep the numeric
@@ -712,11 +779,20 @@ class SunSDREngine:
     # ── SEC（MCU 97 受保护通道）───────────────────────────────────
 
     def _sec_mode(self) -> bool:
-        """SEC 通道开关；默认关闭，靠 ``MRRC_SUNSDR_SEC=1`` 开启。"""
-        import os
+        """SEC 通道开关；默认关闭，靠 ``MRRC_SUNSDR_SEC=1`` 开启。
 
-        return os.getenv("MRRC_SUNSDR_SEC", "").strip().lower() not in (
-            "", "0", "false", "no", "off")
+        Memoised: the old form ran os.getenv on every datagram (~1900/s at
+        384k) — 6 % of a core in the 2027-01-01 worker profile.  The env is
+        read once per engine instance (tests patch it before constructing).
+        """
+        cached = self.__dict__.get("_sec_mode_cached")
+        if cached is None:
+            import os
+
+            cached = os.getenv("MRRC_SUNSDR_SEC", "").strip().lower() not in (
+                "", "0", "false", "no", "off")
+            self.__dict__["_sec_mode_cached"] = cached
+        return cached
 
     def _sec_state(self) -> dict:
         """惰性初始化 SEC 状态（握手对象、通道、待取回包）。"""
@@ -1144,6 +1220,11 @@ class SunSDREngine:
                 logger.exception("SunSDR engine: TX request reply error")
             return
         try:
+            if self._feed_raw_iq(data):
+                return
+        except Exception:
+            logger.exception("SunSDR engine: RX processing error")
+        try:
             parsed = parse_rx_packet(data)
         except Exception:
             parsed = None
@@ -1165,6 +1246,42 @@ class SunSDREngine:
         except Exception:
             # The receive path must never die on a processing error.
             logger.exception("SunSDR engine: RX processing error")
+
+    def _batch_bytes(self) -> int:
+        """Payload bytes per IQ decode batch: exactly one demod block.
+
+        Keeping the batch equal to ``rx_demod_block`` decodes once per
+        demodulated block (no extra look-ahead latency) and keeps every
+        demod block at the exact design size: letting the block grow to
+        ~2x (3200+ samples) pushes the channel filter's overlap-save FFT
+        from 4096 to 8192, which *doubles* its cost — the jz02v10 profile
+        showed the FIR FFT at 18 % of a core right after batching was added
+        with a 20 ms batch.
+        """
+        return self.rx_demod_block * 6
+
+    def _feed_raw_iq(self, data: bytes) -> bool:
+        """Fast IQ path: append the packet's 24-bit payload, decode in batches.
+
+        Returns True when the packet was an IQ stream packet and has been
+        consumed (appended, maybe decoded); False for anything else so the
+        generic :func:`parse_rx_packet` path handles telemetry and errors.
+        """
+        payload = iq_payload_of(data)
+        if payload is None:
+            return False
+        self._iq_raw += payload
+        if len(self._iq_raw) >= self._iq_batch_bytes:
+            raw = bytes(self._iq_raw)
+            self._iq_raw.clear()
+            worker = self._dsp_worker
+            if worker is not None:
+                self._last_iq_ts = time.monotonic()
+                if not worker.send_iq(raw):
+                    self.rx_drops += 1
+            else:
+                self._handle_iq(unpack_iq_24bit(raw))
+        return True
 
     def _handle_iq(self, samples: np.ndarray):
         self._last_iq_ts = time.monotonic()
@@ -1193,9 +1310,26 @@ class SunSDREngine:
                 self._rx_buf = grown
             self._rx_buf[self._rx_len:self._rx_len + n] = samples
             self._rx_len += n
-        if self._rx_len < self.rx_demod_block:
-            return
-        block = self._rx_buf[:self._rx_len].copy()
+        # Consume EVERY complete demod block; the remainder stays < one
+        # block.  Taking a single block per call let the remainder grow by
+        # (batch − block) samples every call: _iq_batch_bytes is a lower
+        # bound, so batches arrive as 16 packets = 19200 B = 3200 samples
+        # against the 3125-sample block — 75 samples leaked per batch, the
+        # audio ran at 0.977x real time and the client's jitter buffer slid
+        # further behind every second (measured 5.5 s late after ~4 min,
+        # jz02v10 2027-01-01).  Every block stays exactly rx_demod_block
+        # samples, so the channel filter's FFT size is unaffected.
+        while self._rx_len >= self.rx_demod_block:
+            n_take = self.rx_demod_block
+            block = self._rx_buf[:n_take].copy()
+            remain = self._rx_len - n_take
+            if remain:
+                self._rx_buf[:remain] = self._rx_buf[n_take:n_take + remain]
+            self._rx_len = remain
+            self._demod_block(block)
+
+    def _demod_block(self, block):
+        """Demodulate one rx_demod_block-sized IQ block into rx_audio."""
         # 设备输出的 IQ 只有满量程 1e-5 量级（ExpertSDR3 实测同量级 —— 接收
         # 链路本身没问题），靠 DSP 放大。这里按**峰值自适应**归一到 1/4 满量程，
         # 让解调器的电平器工作在它设计的区间；换天线/波段不用重标常量。
@@ -1213,7 +1347,6 @@ class SunSDREngine:
                 float(np.corrcoef(block.real, block.imag)[0, 1]) if block.size > 8 else 0.0)
         if peak > 1e-12:
             block *= 0.25 / peak
-        self._rx_len = 0
         try:
             pcm = self.demodulator.demodulate(block)
         except Exception as e:
@@ -1298,6 +1431,8 @@ class SunSDREngine:
                 self._if_offset = 0.0
                 self._dds_freq = freq
                 self.demodulator.if_offset_hz = 0.0
+                if self._dsp_worker is not None:
+                    self._dsp_worker.send_if_offset(0.0)
                 self._emit("frequency", {"freq_hz": freq})
                 self._emit("lo_frequency", {"freq_hz": float(freq)})
                 return True
@@ -1580,6 +1715,8 @@ class SunSDREngine:
         leaving the previous sideband keyed (the reference TXModulator only
         implements USB/LSB for this backend)."""
         self.demodulator.set_mode(mode)
+        if self._dsp_worker is not None:
+            self._dsp_worker.send_mode(self.demodulator.mode)
         self._apply_tx_mode()
 
     def _apply_tx_mode(self) -> bool:
@@ -1604,13 +1741,21 @@ class SunSDREngine:
 
     async def set_filter(self, low_hz: float, high_hz: float):
         self.demodulator.reconfigure_filter(low_hz, high_hz)
+        if self._dsp_worker is not None:
+            self._dsp_worker.send_filter(self.demodulator._bp_low,
+                                         self.demodulator._bp_high)
 
     async def set_agc_mode(self, mode):
         self.demodulator.set_agc_mode(mode)
+        if self._dsp_worker is not None:
+            self._dsp_worker.send_agc(self.demodulator._agc_mode)
 
     # ── RX noise processing (WDSP + software NB) ────────────────
 
     def wdsp_available(self) -> bool:
+        if self._dsp_worker is not None:
+            # WDSP is an in-process optional library; the worker path leaves it off.
+            return False
         return self.demodulator.wdsp_available()
 
     async def _prepare_wdsp_audio(self) -> bool:
@@ -1630,7 +1775,10 @@ class SunSDREngine:
                 and self.demodulator.set_noise_reduction(on))
 
     async def set_noise_blanker(self, on: bool) -> bool:
-        return self.demodulator.set_noise_blanker(on)
+        ok = self.demodulator.set_noise_blanker(on)
+        if ok and self._dsp_worker is not None:
+            self._dsp_worker.send_nb(bool(on))
+        return ok
 
     async def set_auto_notch(self, on: bool) -> bool:
         return (await self._prepare_wdsp_audio()
@@ -1644,7 +1792,10 @@ class SunSDREngine:
         return self.demodulator.get_nr_level()
 
     async def set_nb_level(self, level: int) -> bool:
-        return self.demodulator.set_nb_level(level)
+        ok = self.demodulator.set_nb_level(level)
+        if ok and self._dsp_worker is not None:
+            self._dsp_worker.send_nb_level(self.demodulator._nb_level)
+        return ok
 
     async def get_nb_level(self) -> Optional[int]:
         return self.demodulator.get_nb_level()
@@ -1674,6 +1825,8 @@ class SunSDREngine:
             self._rate_key = key
             hz = self.sample_rate
             self.demodulator.set_sample_rate(hz)
+            if self._dsp_worker is not None:
+                self._dsp_worker.send_rate(float(hz))
             # Old-rate IQ must not leak into the first frames of the new
             # span: the reference server resets its FFT accumulation buffer
             # on a rate switch for exactly this reason (2026-07-03 field
@@ -1682,6 +1835,8 @@ class SunSDREngine:
             self._spec_head = 0
             self._spec_count = 0
             self._rx_len = 0
+            self._iq_raw.clear()
+            self._iq_batch_bytes = self._batch_bytes()
             # TX runs at RX/2 — rebuild the whole chain for the new rate,
             # then re-apply the RX mode's TX sideband.  The fresh modulator
             # defaults to USB; without this a span change silently flipped

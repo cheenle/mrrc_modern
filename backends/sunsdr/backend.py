@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 from typing import Any, Awaitable, Callable, Optional
 
@@ -782,6 +783,17 @@ class SunSDR2DXController:
         return {k: v for k, v in sync.items() if v is not None}
 
 
+def _dsp_worker_enabled() -> bool:
+    """DSP subprocess opt-in: MRRC_SUNSDR_DSP_WORKER=1/on/true/yes.
+
+    Off by default so engine tests (and diagnostics) keep the in-process
+    path; the box profile enables it to get the DSP chain off the event
+    loop (see backends/sunsdr/dsp_worker.py).
+    """
+    return os.getenv("MRRC_SUNSDR_DSP_WORKER", "").strip().lower() in (
+        "1", "on", "true", "yes")
+
+
 class SunSDR2DXBackend(RadioBackend):
     """RadioBackend for the Expert Electronics SunSDR2 DX (LAN control)."""
 
@@ -801,6 +813,7 @@ class SunSDR2DXBackend(RadioBackend):
                 control_port=int(getattr(config, "SUNSDR_CONTROL_PORT", 50001)),
                 iq_port=int(getattr(config, "SUNSDR_IQ_PORT", 50002)),
                 sample_rate=int(getattr(config, "SUNSDR_SAMPLE_RATE", 78125)),
+                use_dsp_worker=_dsp_worker_enabled(),
             )
         self._engine = engine
         self._engine.on_event = self._on_engine_event

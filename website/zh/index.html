@@ -701,6 +701,48 @@
             font-size: 0.85rem;
             margin-top: 1.25rem;
           ">
+          <div style="
+            background: var(--scope-surface);
+            border: 1px solid var(--scope-primary);
+            border-radius: 14px;
+            padding: 1.75rem 2rem;
+            max-width: 720px;
+            margin: 0 auto;
+          ">
+          <p style="margin: 0 0 0.25rem; font-size: 1.15rem">
+          <i class="fas fa-microchip" style="color: var(--scope-primary)"></i>
+          <strong> jz02v10-mrrc-full.img.zst — JZ02_V10 4G WiFi 棒（MSM8916）</strong>
+          </p>
+          <p style="color: var(--scope-text-muted); margin: 0 0 1rem">
+              415 MB（435,446,313 字节）· arm64 · JZ02_V10（MSM8916，512 MB 内存，3.6 GiB eMMC）· Debian 13 trixie · 内核 6.18.70<br/>
+          <code style="font-size: 0.76rem">SHA-256: 0210ee6b6ea400c0cae6f073d3b5f7ef6dea39310db6d21e8af5d65afe8bfa32</code>
+          </p>
+          <p style="color: var(--scope-text-muted); margin: 0 0 1.25rem">
+              20 美元的 4G WiFi 棒变身 MRRC Modern 服务端：整盘镜像，随包 <code>flash.sh</code> 走 EDL（9008）一整盘写入（约 13 分钟）。
+              Debian 13 + MRRC + 全套 SunSDR2 DX 性能优化（多速率抽取 + DSP 子进程）。<strong>USB 直连 FT-710 开箱即用</strong> ——
+              重编内核带 CP2105 串口 + USB 音频（<code>SND_USB_AUDIO</code>/<code>CP210X</code>）、FT4222 udev 规则、
+              <code>mrrc</code> 在 dialout/audio/plugdev、env 默认 <code>ft710</code>（<code>/dev/ttyUSB0</code> @38400，
+              <code>usb-mode host</code>）；改 <code>MRRC_RADIO_MODEL=sunsdr2dx</code> 即用网络后端。<strong>4G 部分待完成。</strong>
+          </p>
+          <div style="display: flex; gap: 1rem; flex-wrap: wrap; justify-content: center">
+          <a class="btn btn-primary btn-large" href="../downloads/jz02v10-mrrc-full.img.zst">
+          <i class="fas fa-download"></i> 下载 JZ02 镜像
+              </a>
+          <a class="btn btn-secondary btn-large" href="../downloads/jz02v10-mrrc-flash-tools.tar.zst">
+          <i class="fas fa-wrench"></i> 刷机工具（EDL）
+              </a>
+          <a class="btn btn-secondary btn-large" href="../jz02.html">
+          <i class="fas fa-book"></i> JZ02_V10 设备指南
+              </a>
+          </div>
+          </div>
+        </p>
+        <p style="
+            text-align: center;
+            color: var(--scope-text-muted);
+            font-size: 0.85rem;
+            margin-top: 1.25rem;
+          ">
           缺少 FTDI DLL 时 FT-710 后端自动回退到 S 表合成频谱，CAT 控制与音频不受影响（IC-7300 后端完全不需要 FTDI）。macOS / Windows：请使用
           上方安装包。树莓派：烧录上方镜像。通用 Linux：从源码运行（见下方
           快速上手）。
@@ -1373,6 +1415,11 @@
           <td data-label="设备 / 硬件">ESP32 手持终端</td>
           <td data-label="内容">本地旋钮/按钮的外设方案（设计草案）</td>
           <td data-label="手册"><a href="../esp32.html">ESP32 终端</a></td>
+        </tr>
+        <tr>
+          <td data-label="设备 / 硬件">JZ02_V10 4G WiFi 棒</td>
+          <td data-label="内容">MSM8916 棒子：设备选择、性能、EDL 刷机、使用；FT-710 USB 就绪；4G 待完成</td>
+          <td data-label="手册"><a href="../jz02.html">JZ02_V10 设备指南</a></td>
         </tr>
         <tr>
           <td data-label="设备 / 硬件">固件与镜像刷写</td>

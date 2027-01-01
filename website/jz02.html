@@ -228,17 +228,19 @@
 </nav>
 <main class="sl-main"><div class="sl"><div class="sl-hero">
   <span class="sl-badge"><i class="fas fa-microchip"></i> JZ02_V10 · MSM8916 · 4G WiFi 棒</span>
-  <h1>一台 20 美元的 4G WiFi 棒，跑 MRRC Modern 的 SunSDR2 DX 后端</h1>
-  <p>高通 MSM8916 随身 WiFi 棒刷 mainline <strong>Debian 13</strong>，只走 <strong>WiFi</strong> 连到 SunSDR2 DX
-  的 UDP 端口：服务端自己收 IQ、解调、出频谱和音频。这一页讲清楚<strong>设备怎么选、性能做到什么程度、
-  镜像怎么刷、刷完怎么用</strong> —— 以及<strong>4G 调制解调器还没通（待完成）</strong>。</p>
+  <h1>一台 20 美元的 4G WiFi 棒，跑 MRRC Modern 的 SunSDR2 DX / FT-710</h1>
+  <p>高通 MSM8916 随身 WiFi 棒刷 mainline <strong>Debian 13</strong>：只走 <strong>WiFi</strong> 连 SunSDR2 DX
+  的 UDP 端口（服务端自己收 IQ、解调、出频谱和音频），<strong>或者 USB 直连 FT-710</strong>（CP2105 串口 + USB 声卡，
+  镜像默认配置）。这一页讲清楚<strong>设备怎么选、性能做到什么程度、镜像怎么刷、刷完怎么用</strong> ——
+  以及<strong>4G 调制解调器还没通（待完成）</strong>。</p>
 </div>
 
 <div class="sl-tldr">
   <div class="sl-tldr-row"><span class="n">1</span><span><strong>设备</strong>：<code>jz02-v10</code>（<code>thwc,jz02v10</code>），MSM8916 4×A53 / 512 MB RAM / 3.6 GiB eMMC。选 MSM8916 是因为 OpenStick 主线支持最成熟（lk2nd/lk1st、mainline 内核、Debian 镜像）。</span></div>
   <div class="sl-tldr-row"><span class="n">2</span><span><strong>性能</strong>：多速率抽取（96k–768k → 48k）+ DSP 子进程 worker 后，384k 从「单核打满 105 %」变成 主 80 % + worker 63 %（两个核），768k 也不再卡死事件循环。</span></div>
   <div class="sl-tldr-row"><span class="n">3</span><span><strong>刷机</strong>：整盘镜像 <a href="downloads/jz02v10-mrrc-full.img.zst">jz02v10-mrrc-full.img.zst</a>（415 MB / 解压 3.9 GB）走 EDL (9008) <code>edl.py wf</code> 一把写；工具包 <a href="downloads/jz02v10-mrrc-flash-tools.tar.zst">jz02v10-mrrc-flash-tools.tar.zst</a>。</span></div>
-  <div class="sl-tldr-row"><span class="n">4</span><span><strong>4G</strong>：<strong>待完成</strong> —— 原厂基带分区与固件都在，但 MSS remoteproc 没被拉起、rmtfs 的 <code>modem</code> 分区条件不满足。现在这台只是 WiFi 上的 SunSDR 小盒子。</span></div>
+<div class="sl-tldr-row"><span class="n">4</span><span><strong>4G</strong>：<strong>待完成</strong> —— 原厂基带分区与固件都在，但 MSS remoteproc 没被拉起、rmtfs 的 <code>modem</code> 分区条件不满足。现在这台只是 WiFi 上的 SunSDR 小盒子。</span></div>
+  <div class="sl-tldr-row"><span class="n">5</span><span><strong>FT-710 USB</strong>：镜像已含重编内核（<code>CONFIG_SND_USB_AUDIO</code> + <code>CONFIG_USB_SERIAL_CP210X</code>）、FT4222 udev 规则、<code>mrrc</code> 在 dialout/audio/plugdev；<code>usb-mode host</code> + env 默认 <code>ft710</code>（<code>/dev/ttyUSB0</code> @38400）→ 插上就能用（CAT / 真频谱 / RX 音频）。切回 SunSDR2 DX 只改 env 的 <code>MRRC_RADIO_MODEL</code>。</span></div>
 </div><nav class="sl-toc">
   <a href="#s1">1 设备选择</a><a href="#s2">2 系统与分区</a><a href="#s3">3 性能</a>
   <a href="#s4">4 刷机</a><a href="#s5">5 使用</a><a href="#s6">6 4G（待完成）</a>

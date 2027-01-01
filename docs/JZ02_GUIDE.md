@@ -190,7 +190,7 @@ sudo -n ~/jz02/venv/bin/python edl/edl.py rf backup_before.img   # 整盘 3.9 GB
 - **克隆到另一根同款棒子**时 `modemst1/modemst2/fsc/fsg` 是这台设备的基带数据（含 IMEI）；
   目标机若有自己的原厂备份，刷完单独 `w` 回那 4 个分区。
 - 镜像里 `/etc/machine-id` 已清空（首启自动生成新 ID）；SSH host key 保留。
-- 镜像里 WiFi profile 是 `CMCC-cnham`（WPA2，密码 `xy.cheenle`）——换了环境要重配。
+- 镜像里 WiFi profile 是 `CMCC-cnham`（WPA2，密码 `********`，已脱敏）——换了环境要重配。
 - 4G 未通（见 §6），不必期待插 SIM 就能上网。
 
 ---
@@ -199,8 +199,8 @@ sudo -n ~/jz02/venv/bin/python edl/edl.py rf backup_before.img   # 整盘 3.9 GB
 
 ### 5.1 镜像里带的默认配置
 
-- **root 密码** `12345678`（串口/ttyMSM0/SSH）；`/root/.ssh/authorized_keys` 有 ham 的公钥
-- **Web**：`https://<设备IP>:8888`（自签证书），密码 `xy.cheenle`
+- **root 密码** `********`（串口/ttyMSM0/SSH；已脱敏，见镜像内 `/etc/shadow`）；`/root/.ssh/authorized_keys` 有 ham 的公钥
+- **Web**：`https://<设备IP>:8888`（自签证书），密码 `********`（已脱敏，见 env 的 `MRRC_WEB_PASSWORD`）
 - **服务**：`mrrc-modern.service`（User=mrrc，`EnvironmentFile=/opt/mrrc_modern/env/mrrc.env`）
   日志 `/opt/mrrc_modern/logs/server-stdout.log`
 - **`/opt/mrrc_modern/env/mrrc.env`**：
@@ -208,7 +208,7 @@ sudo -n ~/jz02/venv/bin/python edl/edl.py rf backup_before.img   # 整盘 3.9 GB
   ```
   MRRC_WEB_HOST=0.0.0.0
   MRRC_WEB_PORT=8888
-  MRRC_WEB_PASSWORD=xy.cheenle
+  MRRC_WEB_PASSWORD=********
   MRRC_RADIO_MODEL=ft710
   MRRC_SERIAL_PORT=/dev/ttyUSB0
   MRRC_BAUD_RATE=38400
@@ -240,6 +240,9 @@ sudo -n ~/jz02/venv/bin/python edl/edl.py rf backup_before.img   # 整盘 3.9 GB
 - **FT-710 USB 已就绪**：内核内置 `CONFIG_SND_USB_AUDIO=y` + `CONFIG_USB_SERIAL_CP210X=y`
   （`/dev/ttyUSB0` + C-Media 声卡），`/etc/udev/rules.d/60-ft4222.rules` 给 FT4222，
   `mrrc` 在 `dialout,audio,plugdev` 组；`RuntimeWatchdogSec=30s`（硬冻结 30 s 自复位）
+
+> 文档/网页里所有凭据已脱敏为 `********`。镜像里的实际值：Web 密码 = `/opt/mrrc_modern/env/mrrc.env` 的
+> `MRRC_WEB_PASSWORD`；root 密码 = `/etc/shadow`；WiFi PSK = `/etc/NetworkManager/system-connections/CMCC-cnham.nmconnection`。
 
 ### 5.2 开机后怎么确认活着
 
@@ -273,7 +276,7 @@ WiFi 用 `nmcli device wifi list` + `nmcli device wifi connect <SSID> password <
 
 ### 5.4 网页里
 
-- 地址 `https://<IP>:8888`，登录密码 `xy.cheenle`（自签证书，浏览器要手动信任）
+- 地址 `https://<IP>:8888`，登录密码 `********`（自签证书，浏览器要手动信任）
 - ☰ 菜单 → 连接设置 → 电台型号应是 **SunSDR2 DX**；串口/音频设备都留空（纯网络后端）
 - SPAN 下拉：48k / 96k / 192k / 384k / 768k —— 按 §3.4 的 CPU 预算选
 - 已知无害的日志：`RX gain +8 dB is clipping the signal`（音频电平里 RX 增益设太高，
@@ -337,4 +340,4 @@ WiFi 用 `nmcli device wifi list` + `nmcli device wifi connect <SSID> password <
 | ham 上的刷机套件 | `~/jz02/image/jz02v10-mrrc-flash/` |
 | 原厂整盘备份 | `ham:~/jz02/backup/stock_full.bin`（+ `parts/`） |
 | 本机源码 | 本仓库（`backends/sunsdr/`、`host_perf.py`、`scope_handler.py`、`server.py`） |
-| 设备 | `root@192.168.1.69`（密码 `12345678`）；Web `https://192.168.1.69:8888` |
+| 设备 | `root@192.168.1.69`（密码 `********`）；Web `https://192.168.1.69:8888` |

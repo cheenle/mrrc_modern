@@ -15,7 +15,7 @@ Usage:
     python3 atr_config_tool.py --host 192.168.1.6 read wifi       # one block
     python3 atr_config_tool.py --host 192.168.1.6 backup cfg.json # snapshot
     python3 atr_config_tool.py --host 192.168.1.6 restore cfg.json
-    python3 atr_config_tool.py --host 192.168.1.6 set-wifi --route-name CMCC-cnham --route-pass xy.cheenle
+    python3 atr_config_tool.py --host 192.168.1.6 set-wifi --route-name CMCC-cnham --route-pass '********'
     python3 atr_config_tool.py --host 192.168.1.6 set-hotspot --name ATR-1000 --pass 12345678
     python3 atr_config_tool.py --host 192.168.1.6 reboot
 

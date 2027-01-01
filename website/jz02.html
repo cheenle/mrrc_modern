@@ -382,8 +382,8 @@ bash flash.sh /path/to/jz02v10-mrrc-full.img.zst</code></pre>
 
 <h2 id="s5"><span class="num">5</span>使用</h2>
 <div class="sl-table"><table class="kv"><thead><tr><th>项</th><th>值</th></tr></thead><tbody>
-<tr><td>root 密码</td><td data-label="值"><code>12345678</code>（ttyMSM0 / SSH）；<code>/root/.ssh/authorized_keys</code> 带 ham 公钥</td></tr>
-<tr><td>Web</td><td data-label="值"><code>https://&lt;设备IP&gt;:8888</code>（自签证书），密码 <code>xy.cheenle</code></td></tr>
+<tr><td>root 密码</td><td data-label="值"><code>********</code>（ttyMSM0 / SSH；已脱敏，见镜像内 <code>/etc/shadow</code>）；<code>/root/.ssh/authorized_keys</code> 带 ham 公钥</td></tr>
+<tr><td>Web</td><td data-label="值"><code>https://&lt;设备IP&gt;:8888</code>（自签证书），密码 <code>********</code>（已脱敏，见 env 的 <code>MRRC_WEB_PASSWORD</code>）</td></tr>
 <tr><td>服务</td><td data-label="值"><code>mrrc-modern.service</code>（User=mrrc，<code>EnvironmentFile=/opt/mrrc_modern/env/mrrc.env</code>）；日志 <code>/opt/mrrc_modern/logs/server-stdout.log</code></td></tr>
 <tr><td>WiFi</td><td data-label="值">NetworkManager profile <code>CMCC-cnham</code>，开机自动连；<code>wifi-ap</code>/<code>wifi-relay</code> 已禁用</td></tr>
 <tr><td>USB gadget</td><td data-label="值"><code>usb-gadget-setup</code> 里 RNDIS 网卡已注释（只留 ACM 串口 <code>/dev/ttyACM*</code>）</td></tr>
@@ -392,7 +392,7 @@ bash flash.sh /path/to/jz02v10-mrrc-full.img.zst</code></pre>
 <h3><code>/opt/mrrc_modern/env/mrrc.env</code></h3>
 <pre class="sl-out">MRRC_WEB_HOST=0.0.0.0
 MRRC_WEB_PORT=8888
-MRRC_WEB_PASSWORD=xy.cheenle
+MRRC_WEB_PASSWORD=********
 MRRC_RADIO_MODEL=ft710
 MRRC_SERIAL_PORT=/dev/ttyUSB0
 MRRC_BAUD_RATE=38400
@@ -413,6 +413,8 @@ MRRC_ALLOW_UNVERIFIED_TX=1</pre>
 <tr><td><code>MRRC_SUNSDR_DSP_WORKER=1</code></td><td data-label="含义">DSP 子进程（§3）</td></tr>
 <tr><td><code>MRRC_ALLOW_UNVERIFIED_TX=1</code></td><td data-label="含义">sunsdr2dx 是未验机型，默认只收不发 —— 这里显式打开发射</td></tr>
 </tbody></table></div>
+
+<p class="sl-kicker">凭据已脱敏为 <code>********</code>；镜像里的实际值：Web 密码 = <code>/opt/mrrc_modern/env/mrrc.env</code> 的 <code>MRRC_WEB_PASSWORD</code>，root = <code>/etc/shadow</code>，WiFi PSK = <code>/etc/NetworkManager/system-connections/CMCC-cnham.nmconnection</code>。</p>
 
 <h3>开机后怎么确认活着</h3>
 <pre><code>systemctl status mrrc-modern
